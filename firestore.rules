@@ -149,7 +149,7 @@ service cloud.firestore {
       // ----- columns -----
       function validColumn(d) {
         return d.keys().hasOnly(['name', 'position', 'isDone', 'color', 'createdAt'])
-          && (!('color' in d) || d.color in ['slate', 'red', 'amber', 'emerald', 'sky', 'indigo', 'violet', 'pink'])
+          && (!('color' in d) || d.color in ['slate', 'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'pink'])
           && d.name is string && d.name.size() >= 1 && d.name.size() <= 40
           && d.position is number
           && d.isDone is bool
