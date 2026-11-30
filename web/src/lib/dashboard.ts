@@ -27,12 +27,27 @@ export function watchAllTasks(onNext: (t: TaskDoc[]) => void, onError: OnError):
   );
 }
 
-/** The most recent activity entry on a task, or null if it has none. */
-export async function latestActivity(taskId: string): Promise<ActivityDoc | null> {
+/**
+ * On the dashboard an "update" is a comment or a status change (moving the task to another list),
+ * not every edit. Returns the entry trimmed to just that part, or null if it isn't an update.
+ */
+export function asUpdate<T extends ActivityDoc>(a: T): T | null {
+  if (a.type === "commented") return a;
+  if (a.type !== "updated") return null;
+  const status = a.changes.filter((c) => c.field === "column");
+  return status.length ? { ...a, changes: status } : null;
+}
+
+/** The most recent comment or status change on a task, or null if there's none yet. */
+export async function latestUpdate(taskId: string): Promise<ActivityDoc | null> {
   const s = await getDocs(
-    query(collection(db, "tasks", taskId, "activity").withConverter(idConverter<ActivityDoc>()), orderBy("createdAt", "desc"), limit(1))
+    query(collection(db, "tasks", taskId, "activity").withConverter(idConverter<ActivityDoc>()), orderBy("createdAt", "desc"), limit(40))
   );
-  return s.empty ? null : s.docs[0].data();
+  for (const d of s.docs) {
+    const u = asUpdate(d.data());
+    if (u) return u;
+  }
+  return null;
 }
 
 /** The last few activity entries on a task, newest first. */
