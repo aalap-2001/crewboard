@@ -429,12 +429,26 @@ export type TaskPatch = Partial<
  * Saves a task change. Pass the task as it was before (`before`) and the change is also written
  * to the task's Activity log in the same atomic batch. Position-only moves aren't logged.
  */
-export async function updateTask(uid: string, taskId: string, patch: TaskPatch, before?: TaskDoc) {
+export async function updateTask(uid: string, taskId: string, patch: TaskPatch, before?: TaskDoc, boardName?: string) {
   const batch = writeBatch(db);
   batch.update(doc(db, "tasks", taskId), { ...patch, updatedBy: uid, updatedAt: serverTimestamp() });
   if (before) {
     const changes = diffTask(before, { ...before, ...patch } as TaskDoc);
     if (changes.length) logActivity(batch, uid, taskId, { type: "updated", changes });
+    // Notify people newly assigned, or newly @mentioned in the description.
+    const assigned = patch.assigneeIds ? patch.assigneeIds.filter((id) => !before.assigneeIds.includes(id)) : [];
+    const mentioned =
+      patch.mentionedUserIds && patch.description !== undefined
+        ? patch.mentionedUserIds.filter((id) => !before.mentionedUserIds.includes(id))
+        : [];
+    if (assigned.length || mentioned.length) {
+      addNotifications(
+        batch,
+        uid,
+        { taskId, boardId: before.boardId, taskTitle: patch.title ?? before.title, boardName: boardName ?? "" },
+        { assigned, mentioned, source: "description", snippet: mentioned.length ? commentSnippet(patch.description ?? "") : "" }
+      );
+    }
   }
   await batch.commit();
 }
@@ -477,7 +491,53 @@ export function watchActivity(taskId: string, onNext: (a: ActivityDoc[]) => void
   return onSnapshot(query(activityCol(taskId), orderBy("createdAt", "desc")), (s) => onNext(s.docs.map((d) => d.data())), onError);
 }
 
-export async function addComment(uid: string, taskId: string, body: string, mentionedUserIds: string[] = []) {
+// ---------- notifications (written by the app in the same batch as the change) ----------
+/** What a notification needs to say and link to. */
+export interface NotifyContext {
+  taskId: string;
+  boardId: string;
+  taskTitle: string;
+  boardName: string;
+}
+
+const MAX_NOTIFY = 10;
+
+/**
+ * Queues "assigned" / "mentioned" notifications in a batch. Never notifies the actor themself;
+ * someone both assigned and mentioned gets one notification.
+ */
+function addNotifications(
+  batch: WriteBatch,
+  uid: string,
+  ctx: NotifyContext,
+  opts: { assigned?: string[]; mentioned?: string[]; source: "task" | "description" | "comment"; snippet?: string; commentId?: string | null }
+) {
+  const assigned = new Set((opts.assigned ?? []).filter((id) => id !== uid));
+  const mentioned = new Set((opts.mentioned ?? []).filter((id) => id !== uid));
+  const recipients = [...new Set([...assigned, ...mentioned])].slice(0, MAX_NOTIFY);
+  for (const r of recipients) {
+    const isAssigned = assigned.has(r);
+    batch.set(doc(collection(db, "notifications")), {
+      recipientId: r,
+      type: isAssigned ? "assigned" : "mentioned",
+      alsoMentioned: isAssigned && mentioned.has(r),
+      actorId: uid,
+      taskId: ctx.taskId,
+      boardId: ctx.boardId,
+      taskTitle: ctx.taskTitle.slice(0, 200),
+      boardName: ctx.boardName.slice(0, 80),
+      source: isAssigned ? "task" : opts.source,
+      commentId: opts.commentId ?? null,
+      snippet: (opts.snippet ?? "").slice(0, 300),
+      read: false,
+      readAt: null,
+      emailStatus: "skipped",
+      createdAt: serverTimestamp(),
+    });
+  }
+}
+
+export async function addComment(uid: string, taskId: string, body: string, mentionedUserIds: string[] = [], ctx?: NotifyContext) {
   const ref = doc(collection(db, "tasks", taskId, "comments"));
   const batch = writeBatch(db);
   batch.set(ref, {
@@ -489,10 +549,19 @@ export async function addComment(uid: string, taskId: string, body: string, ment
     updatedAt: serverTimestamp(),
   });
   logActivity(batch, uid, taskId, { type: "commented", commentId: ref.id, changes: [{ field: "comment", text: commentSnippet(body) }] });
+  if (ctx) addNotifications(batch, uid, ctx, { mentioned: mentionedUserIds, source: "comment", snippet: commentSnippet(body), commentId: ref.id });
   await batch.commit();
 }
 
-export async function editComment(uid: string, taskId: string, commentId: string, body: string, mentionedUserIds: string[] = []) {
+export async function editComment(
+  uid: string,
+  taskId: string,
+  commentId: string,
+  body: string,
+  mentionedUserIds: string[] = [],
+  ctx?: NotifyContext,
+  previouslyMentioned: string[] = []
+) {
   const batch = writeBatch(db);
   batch.update(doc(db, "tasks", taskId, "comments", commentId), {
     body,
@@ -501,6 +570,9 @@ export async function editComment(uid: string, taskId: string, commentId: string
     updatedAt: serverTimestamp(),
   });
   logActivity(batch, uid, taskId, { type: "comment_edited", commentId, changes: [{ field: "comment", text: commentSnippet(body) }] });
+  // Only people newly @mentioned by the edit are notified.
+  const added = mentionedUserIds.filter((id) => !previouslyMentioned.includes(id));
+  if (ctx && added.length) addNotifications(batch, uid, ctx, { mentioned: added, source: "comment", snippet: commentSnippet(body), commentId });
   await batch.commit();
 }
 
