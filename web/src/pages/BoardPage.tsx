@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, ChevronLeft, Columns3, List, Lock, Settings } from "lucide-react";
+import { AlertTriangle, ChevronLeft, Columns3, List, Lock, LogIn, Settings } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { watchBoard, watchBoardTasks, watchColumns } from "@/lib/firestore";
+import { setBoardMembers, watchBoard, watchBoardTasks, watchColumns } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { useUsers } from "@/lib/users";
 import type { BoardDoc, ColumnDoc, TaskDoc, UserDoc } from "@/lib/types";
@@ -28,6 +28,8 @@ export function BoardPage() {
   const [tasks, setTasks] = useState<TaskDoc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const isAdmin = role === "admin";
 
   useEffect(() => {
     setBoard(undefined);
@@ -75,6 +77,31 @@ export function BoardPage() {
         title="You can't open this board"
         body="It doesn't exist, or you aren't a member. Ask a manager to add you."
         action={<Link to="/" className="text-sm font-semibold text-brand-600 dark:text-brand-400">Back to your boards</Link>}
+      />
+    );
+  }
+  if (board && isAdmin && !board.memberIds.includes(user.uid)) {
+    const join = async () => {
+      setJoining(true);
+      try {
+        await setBoardMembers(user.uid, board.id, [...board.memberIds, user.uid], true);
+      } catch (e) {
+        setError(errorMessage(e as Error));
+      } finally {
+        setJoining(false);
+      }
+    };
+    return (
+      <StateMessage
+        icon={LogIn}
+        title={`Join “${board.name}”?`}
+        body="You're an admin, so you can see this board. Join it to view and work on its tasks. Its members will see you on the board."
+        action={
+          <div className="flex flex-wrap justify-center gap-3">
+            <Button icon={LogIn} loading={joining} onClick={() => void join()}>Join board</Button>
+            <Link to="/" className="self-center text-sm font-semibold text-brand-600 dark:text-brand-400">Back to boards</Link>
+          </div>
+        }
       />
     );
   }
