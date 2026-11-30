@@ -6,7 +6,7 @@ import { CheckCircle2, GripVertical, MoreHorizontal, Palette, Pencil, Plus, Tras
 import { useSignedIn } from "@/auth/AuthProvider";
 import { createTask, deleteColumn, updateColumn } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
-import { endPosition } from "@/lib/position";
+import { STEP } from "@/lib/position";
 import { LABEL_COLORS, type ColumnDoc, type LabelColor } from "@/lib/types";
 import { COLUMN_CLASSES, LABEL_CLASSES } from "@/components/chips";
 import { Popover, menuItemCls } from "@/components/Popover";
@@ -14,11 +14,11 @@ import { useToast } from "@/components/Toast";
 import { useBoard } from "./BoardContext";
 import { SortableTaskCard, TaskCardBody } from "./TaskCard";
 
-function QuickAdd({ column }: { column: ColumnDoc }) {
+/** Add-task form shown at the top of a column; new tasks go to the top of the list. */
+function QuickAdd({ column, onClose }: { column: ColumnDoc; onClose: () => void }) {
   const { board, tasks } = useBoard();
   const { user } = useSignedIn();
   const toast = useToast();
-  const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -29,7 +29,8 @@ function QuickAdd({ column }: { column: ColumnDoc }) {
     setBusy(true);
     try {
       const positions = tasks.filter((x) => x.columnId === column.id).map((x) => x.position);
-      await createTask(user.uid, { board, columnId: column.id, columnIsDone: column.isDone, position: endPosition(positions), title: t });
+      const position = positions.length ? Math.min(...positions) - STEP : STEP;
+      await createTask(user.uid, { board, columnId: column.id, columnIsDone: column.isDone, position, title: t });
       setTitle("");
     } catch (err) {
       toast(errorMessage(err), "error");
@@ -38,16 +39,6 @@ function QuickAdd({ column }: { column: ColumnDoc }) {
     }
   }
 
-  if (!open) {
-    return (
-      <button
-        onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-      >
-        <Plus className="h-4 w-4" aria-hidden /> Add task
-      </button>
-    );
-  }
   return (
     <form onSubmit={submit}>
       <label htmlFor={`qa-${column.id}`} className="sr-only">New task title in {column.name}</label>
@@ -66,11 +57,11 @@ function QuickAdd({ column }: { column: ColumnDoc }) {
             void submit(e as unknown as FormEvent);
           }
           if (e.key === "Escape") {
-            setOpen(false);
             setTitle("");
+            onClose();
           }
         }}
-        onBlur={() => !title.trim() && setOpen(false)}
+        onBlur={() => !title.trim() && onClose()}
         className="block w-full resize-none rounded-lg border-0 bg-white p-2.5 text-sm shadow-sm ring-1 ring-brand-400 focus:ring-2 focus:ring-brand-500 dark:bg-slate-900"
       />
       <p className="mt-1 px-1 text-xs text-slate-500">Enter to add · Esc to close</p>
@@ -95,7 +86,7 @@ function ColumnMenu({ column, taskCount, onRename, canManage }: { column: Column
         <>
           <div className="px-3 pb-2 pt-1.5">
             <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-500"><Palette className="h-3.5 w-3.5" aria-hidden /> Column colour</p>
-            <div role="radiogroup" aria-label={`Colour for ${column.name}`} className="flex flex-wrap gap-1.5">
+            <div role="radiogroup" aria-label={`Colour for ${column.name}`} className="grid w-max grid-cols-8 gap-1.5">
               {LABEL_COLORS.map((c: LabelColor) => (
                 <button
                   key={c}
@@ -107,7 +98,7 @@ function ColumnMenu({ column, taskCount, onRename, canManage }: { column: Column
                     close();
                     if (c !== current) void run(() => updateColumn(board.id, column.id, { color: c }), `“${column.name}” colour updated`);
                   }}
-                  className={clsx("h-6 w-6 rounded-full ring-offset-2 dark:ring-offset-slate-900", LABEL_CLASSES[c].dot, current === c && "ring-2 ring-slate-900 dark:ring-white")}
+                  className={clsx("h-5 w-5 rounded-full ring-offset-2", LABEL_CLASSES[c].dot, current === c && "ring-2 ring-slate-900")}
                 />
               ))}
             </div>
@@ -167,6 +158,7 @@ export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: st
   const { board, tasksById, canManage } = useBoard();
   const toast = useToast();
   const [renaming, setRenaming] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [name, setName] = useState(column.name);
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `col:${column.id}`,
@@ -230,8 +222,23 @@ export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: st
         )}
         {column.isDone && <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-label="Done column" />}
         <span className="rounded-full bg-white/70 px-2 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-400">{taskIds.length}</span>
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          aria-label={`Add task to ${column.name}`}
+          title="Add task"
+          className="rounded-md p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
         <ColumnMenu column={column} taskCount={taskIds.length} canManage={canManage} onRename={() => setRenaming(true)} />
       </header>
+
+      {adding && (
+        <div className="px-2 pb-2">
+          <QuickAdd column={column} onClose={() => setAdding(false)} />
+        </div>
+      )}
 
       <SortableContext items={taskIds.map((id) => `task:${id}`)} strategy={verticalListSortingStrategy}>
         <ul className="flex min-h-[3rem] flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
@@ -246,8 +253,6 @@ export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: st
           )}
         </ul>
       </SortableContext>
-
-      <div className="px-2 pb-2"><QuickAdd column={column} /></div>
     </section>
   );
 }

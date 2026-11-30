@@ -23,7 +23,7 @@ export function BoardCardMenu({ board }: { board: BoardDoc }) {
   const [busy, setBusy] = useState(false);
 
   const isMember = board.memberIds.includes(user.uid);
-  const canManage = role === "admin" || role === "manager";
+  const canManage = role === "admin";
   const canRename = canManage && (isMember || role === "admin");
   const canCopy = canManage && isMember;
   const canDelete = canManage && isMember;

@@ -10,7 +10,7 @@ export interface BoardData {
   /** Board members in name order (may include deactivated people). */
   members: UserDoc[];
   usersById: Map<string, UserDoc>;
-  /** Admin or manager: can edit board details, members and columns. */
+  /** Admin: can edit board details, members and columns. */
   canManage: boolean;
 }
 

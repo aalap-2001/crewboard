@@ -19,7 +19,7 @@ import { Alert } from "@/components/ui";
 
 export function ColorPicker({ value, onChange }: { value: LabelColor; onChange: (c: LabelColor) => void }) {
   return (
-    <div role="radiogroup" aria-label="Label color" className="flex flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label="Label color" className="grid w-max grid-cols-8 gap-1.5">
       {LABEL_COLORS.map((c) => (
         <button
           key={c}
@@ -28,7 +28,7 @@ export function ColorPicker({ value, onChange }: { value: LabelColor; onChange: 
           aria-checked={value === c}
           aria-label={c}
           onClick={() => onChange(c)}
-          className={clsx("h-6 w-6 rounded-full ring-offset-2 dark:ring-offset-slate-900", LABEL_CLASSES[c].dot, value === c && "ring-2 ring-slate-900 dark:ring-white")}
+          className={clsx("h-5 w-5 rounded-full ring-offset-2", LABEL_CLASSES[c].dot, value === c && "ring-2 ring-slate-900")}
         />
       ))}
     </div>
