@@ -178,7 +178,7 @@ export async function createBoard(uid: string, input: { name: string; descriptio
 
 export function updateBoard(
   boardId: string,
-  patch: Partial<{ name: string; description: string; memberIds: string[]; labels: BoardLabel[] }>
+  patch: Partial<{ name: string; description: string; memberIds: string[]; labels: BoardLabel[]; color: LabelColor }>
 ) {
   return updateDoc(doc(db, "boards", boardId), { ...patch, updatedAt: serverTimestamp() });
 }
@@ -381,6 +381,7 @@ export async function copyBoard(uid: string, source: BoardDoc, name: string) {
     description: source.description,
     memberIds,
     labels: source.labels,
+    ...(source.color ? { color: source.color } : {}),
     createdBy: uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),

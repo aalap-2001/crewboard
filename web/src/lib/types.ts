@@ -57,6 +57,8 @@ export interface BoardDoc extends WithId {
   description: string;
   memberIds: string[];
   labels: BoardLabel[];
+  /** Card colour on the Boards page, to tell boards apart. Brand colour when unset. */
+  color?: LabelColor;
   createdBy: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
