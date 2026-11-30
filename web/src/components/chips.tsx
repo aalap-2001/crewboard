@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { AlertCircle, CalendarDays, ChevronDown, ChevronUp, ChevronsUp, Equal } from "lucide-react";
-import { dueState, formatDue } from "@/lib/dates";
+import { dueTone, formatDue, type DueTone } from "@/lib/dates";
 import type { BoardLabel, LabelColor, Priority } from "@/lib/types";
 import { PRIORITY_LABELS } from "@/lib/types";
 
@@ -14,6 +14,24 @@ export const LABEL_CLASSES: Record<LabelColor, { chip: string; dot: string }> = 
   indigo: { chip: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200", dot: "bg-indigo-500" },
   violet: { chip: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200", dot: "bg-violet-500" },
   pink: { chip: "bg-pink-100 text-pink-800 dark:bg-pink-950 dark:text-pink-200", dot: "bg-pink-500" },
+};
+
+export const DUE_TONE_CLASSES: Record<DueTone, string> = {
+  green: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  orange: "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200",
+  red: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
+};
+
+/** Column background tints (full strings so Tailwind keeps them). */
+export const COLUMN_CLASSES: Record<LabelColor, string> = {
+  slate: "bg-slate-100 dark:bg-slate-900/60",
+  red: "bg-red-100 dark:bg-red-950/50",
+  amber: "bg-amber-100 dark:bg-amber-950/50",
+  emerald: "bg-emerald-100 dark:bg-emerald-950/50",
+  sky: "bg-sky-100 dark:bg-sky-950/50",
+  indigo: "bg-indigo-100 dark:bg-indigo-950/50",
+  violet: "bg-violet-100 dark:bg-violet-950/50",
+  pink: "bg-pink-100 dark:bg-pink-950/50",
 };
 
 export function LabelChip({ label, small }: { label: BoardLabel; small?: boolean }) {
@@ -45,19 +63,11 @@ export function PriorityIcon({ priority, withLabel }: { priority: Priority; with
 
 export function DueChip({ dueDate, done }: { dueDate: string | null; done: boolean }) {
   if (!dueDate) return <span className="text-xs text-slate-400">—</span>;
-  const state = dueState(dueDate, done);
+  const tone = dueTone(dueDate, done) ?? "green";
   return (
-    <span
-      className={clsx(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold",
-        state === "overdue" && "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
-        state === "today" && "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
-        state === "soon" && "text-amber-700 dark:text-amber-300",
-        (state === "later" || state === "none") && "text-slate-600 dark:text-slate-400"
-      )}
-    >
-      {state === "overdue" ? <AlertCircle className="h-3.5 w-3.5" aria-hidden /> : <CalendarDays className="h-3.5 w-3.5" aria-hidden />}
-      {state === "overdue" ? "Overdue · " : state === "today" ? "Today · " : ""}
+    <span className={clsx("inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold", DUE_TONE_CLASSES[tone])}>
+      {tone === "red" ? <AlertCircle className="h-3.5 w-3.5" aria-hidden /> : <CalendarDays className="h-3.5 w-3.5" aria-hidden />}
+      {tone === "red" ? "Overdue · " : ""}
       {formatDue(dueDate)}
     </span>
   );
