@@ -1,19 +1,20 @@
 // Keep in sync with functions/src/lib/types.ts
 import type { Timestamp } from "firebase/firestore";
 
-export const ROLES = ["admin", "manager", "member"] as const;
+export const ROLES = ["admin", "member"] as const;
 export type Role = (typeof ROLES)[number];
+
+/** Older accounts may still say "manager"; that role no longer exists and counts as member. */
+export const normalizeRole = (r: string | null | undefined): Role => (r === "admin" ? "admin" : "member");
 
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Admin",
-  manager: "Manager",
   member: "Member",
 };
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  admin: "Manages people, roles and every board",
-  manager: "Creates boards and manages their members",
-  member: "Works on the boards they're added to",
+  admin: "Manages people, boards and lists, and sees the dashboard",
+  member: "Works on tasks in the boards they're added to",
 };
 
 export interface NotificationPrefs {
@@ -155,15 +156,3 @@ export interface NotificationDoc extends WithId {
   createdAt: Timestamp | null;
 }
 
-// ---------- Daily updates ----------
-/** A person's written stand-up note for one day. Doc id: `${uid}_${date}`. */
-export interface DailyUpdateDoc extends WithId {
-  uid: string;
-  /** Calendar day, YYYY-MM-DD. */
-  date: string;
-  done: string;
-  plan: string;
-  blockers: string;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
-}

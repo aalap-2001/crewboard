@@ -80,13 +80,13 @@ export interface ProfilePatch {
   notificationPrefs: NotificationPrefs;
 }
 
-/** Self sign-up: creates the signed-in (verified) user's own profile. Rules allow role "manager" only. */
+/** Self sign-up: creates the signed-in (verified) user's own profile. Rules allow role "member" only. */
 export function createMyProfile(uid: string, email: string, displayName: string) {
   return setDoc(doc(db, "users", uid), {
     uid,
     email: email.toLowerCase(),
     displayName: displayName.trim().slice(0, 80) || email.split("@")[0],
-    role: "manager",
+    role: "member",
     active: true,
     avatarUrl: null,
     notificationPrefs: { emailOnAssignment: true, emailOnMention: true, dailyDigest: true },
