@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Info, Search, Users } from "lucide-react";
-import { ALLOWED_DOMAINS, appUrl, useSignedIn } from "@/auth/AuthProvider";
+import { appUrl, useSignedIn } from "@/auth/AuthProvider";
 import { setUserAccess, watchUsers } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
-import { ROLES, ROLE_LABELS, type Role, type UserDoc } from "@/lib/types";
+import { ROLES, ROLE_LABELS, normalizeRole, type Role, type UserDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
@@ -29,7 +29,7 @@ export function AdminUsersPage() {
     const q = search.trim().toLowerCase();
     return (users ?? []).filter(
       (u) =>
-        (roleFilter === "all" || u.role === roleFilter) &&
+        (roleFilter === "all" || normalizeRole(u.role) === roleFilter) &&
         (statusFilter === "all" || (statusFilter === "active" ? u.active : !u.active)) &&
         (!q || u.displayName.toLowerCase().includes(q) || u.email.includes(q))
     );
@@ -58,7 +58,7 @@ export function AdminUsersPage() {
   const isLastAdmin = (u: UserDoc) => u.role === "admin" && u.active && activeAdmins <= 1;
 
   const changeRole = (u: UserDoc, role: Role) => {
-    if (role === u.role) return;
+    if (role === normalizeRole(u.role)) return;
     if (isLastAdmin(u)) return toast("Crewboard needs at least one admin. Make someone else an admin first.", "error");
     void run(u.uid, "role", () => setUserAccess(u.uid, { role }), `${u.displayName} is now ${ROLE_LABELS[role].toLowerCase()}`);
   };
@@ -83,10 +83,9 @@ export function AdminUsersPage() {
       <div className="mt-4 flex gap-3 rounded-xl bg-brand-50 p-4 text-sm text-brand-900 dark:bg-brand-950/60 dark:text-brand-100">
         <Info className="h-5 w-5 shrink-0" aria-hidden />
         <p>
-          People join by creating an account at <strong>{appUrl("/signup")}</strong> with their{" "}
-          {ALLOWED_DOMAINS.map((d) => "@" + d).join(" or ")} email. New accounts start as <strong>Manager</strong>.{" "}
-          <strong>Admin</strong>: manages people and can see and join every board. <strong>Manager</strong>: creates boards and
-          manages the ones they're on. <strong>Member</strong>: works on boards they're added to.
+          People join by creating an account at <strong>{appUrl("/signup")}</strong> and verifying their email. New accounts
+          start as <strong>Member</strong>. <strong>Admin</strong>: manages people, creates and manages boards, sees the
+          dashboard and can join every board. <strong>Member</strong>: works on tasks in the boards they're added to.
         </p>
       </div>
 
@@ -148,7 +147,7 @@ export function AdminUsersPage() {
                   <SelectField
                     label={`Role for ${u.displayName}`}
                     hideLabel
-                    value={u.role}
+                    value={normalizeRole(u.role)}
                     disabled={isMe || !u.active || !!busy}
                     title={isMe ? "You can't change your own role" : undefined}
                     onChange={(e) => changeRole(u, e.target.value as Role)}

@@ -1,12 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { ALLOWED_DOMAINS, isAllowedEmail, useAuth } from "@/auth/AuthProvider";
+import { isAllowedEmail, useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { Alert, Button, TextField } from "@/components/ui";
 import { AuthLayout } from "./AuthLayout";
 
 const MIN_LENGTH = 8;
-const domains = ALLOWED_DOMAINS.map((d) => "@" + d).join(" or ");
 
 export function SignUpPage() {
   const { status, signUp } = useAuth();
@@ -19,7 +18,7 @@ export function SignUpPage() {
 
   if (status === "signedIn" || status === "unverified") return <Navigate to="/" replace />;
 
-  const badDomain = email.includes("@") && !isAllowedEmail(email);
+  const badDomain = email.includes("@") && email.includes(".") && !isAllowedEmail(email);
   const tooShort = password.length > 0 && password.length < MIN_LENGTH;
   const mismatch = confirm.length > 0 && confirm !== password;
   const ok = name.trim() && isAllowedEmail(email) && password.length >= MIN_LENGTH && password === confirm;
@@ -37,7 +36,7 @@ export function SignUpPage() {
         code === "auth/email-already-in-use"
           ? "An account with this email already exists. Sign in or reset your password."
           : code === "crewboard/domain"
-            ? `Use your ${domains} email.`
+            ? "Enter a valid email address."
             : errorMessage(err)
       );
       setBusy(false);
@@ -45,7 +44,7 @@ export function SignUpPage() {
   }
 
   return (
-    <AuthLayout title="Create your account" subtitle={`Use your ${domains} work email.`}>
+    <AuthLayout title="Create your account" subtitle="We'll send a link to verify your email.">
       <form onSubmit={onSubmit} className="space-y-5" noValidate>
         {error && <Alert>{error}</Alert>}
         <TextField label="Full name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
@@ -56,7 +55,7 @@ export function SignUpPage() {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          error={badDomain ? `Only ${domains} addresses can sign up.` : null}
+          error={badDomain ? "Enter a valid email address." : null}
         />
         <TextField
           label="Password"

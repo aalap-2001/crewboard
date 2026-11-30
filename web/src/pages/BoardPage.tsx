@@ -65,7 +65,7 @@ export function BoardPage() {
       columnsById: new Map(columns.map((c) => [c.id, c])),
       members,
       usersById,
-      canManage: role === "admin" || role === "manager",
+      canManage: role === "admin",
     };
   }, [board, columns, tasks, usersById, role]);
 
@@ -75,7 +75,7 @@ export function BoardPage() {
       <StateMessage
         icon={Lock}
         title="You can't open this board"
-        body="It doesn't exist, or you aren't a member. Ask a manager to add you."
+        body="It doesn't exist, or you aren't a member. Ask an admin to add you."
         action={<Link to="/" className="text-sm font-semibold text-brand-600 dark:text-brand-400">Back to your boards</Link>}
       />
     );

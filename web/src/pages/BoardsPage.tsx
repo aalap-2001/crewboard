@@ -17,7 +17,7 @@ export function BoardsPage() {
   const [boards, setBoards] = useState<BoardDoc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const canCreate = role === "admin" || role === "manager";
+  const canCreate = role === "admin";
 
   const isAdmin = role === "admin";
 
@@ -48,7 +48,7 @@ export function BoardsPage() {
             <StateMessage
               icon={LayoutGrid}
               title="No boards yet"
-              body={canCreate ? "Create a board for a project or team, then add the people working on it." : "When a manager adds you to a board, it shows up here."}
+              body={canCreate ? "Create a board for a project or team, then add the people working on it." : "When an admin adds you to a board, it shows up here."}
               action={canCreate ? <Button icon={Plus} onClick={() => setCreating(true)}>New board</Button> : undefined}
             />
           </div>
