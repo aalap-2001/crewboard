@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, Mail, Search, UserPlus, Users } from "lucide-react";
-import { useSignedIn } from "@/auth/AuthProvider";
-import { watchUsers } from "@/lib/firestore";
-import { api, errorMessage } from "@/lib/api";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Info, Search, Users } from "lucide-react";
+import { ALLOWED_DOMAINS, appUrl, useSignedIn } from "@/auth/AuthProvider";
+import { setUserAccess, watchUsers } from "@/lib/firestore";
+import { errorMessage } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
-import { ROLES, ROLE_DESCRIPTIONS, ROLE_LABELS, type Role, type UserDoc } from "@/lib/types";
+import { ROLES, ROLE_LABELS, type Role, type UserDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
-import { Alert, Badge, Button, SelectField, Spinner, StateMessage, TextField } from "@/components/ui";
+import { Badge, Button, SelectField, Spinner, StateMessage } from "@/components/ui";
 
 type StatusFilter = "all" | "active" | "deactivated";
 
@@ -20,7 +20,6 @@ export function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<Role | "all">("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
-  const [inviteOpen, setInviteOpen] = useState(false);
   const [pending, setPending] = useState<Record<string, string>>({}); // uid → action label
   const [confirmTarget, setConfirmTarget] = useState<UserDoc | null>(null);
 
@@ -42,18 +41,31 @@ export function AdminUsersPage() {
       await fn();
       toast(success);
     } catch (err) {
-      toast(errorMessage(err), "error");
+      const code = (err as { code?: string }).code;
+      toast(
+        code === "permission-denied"
+          ? "Only admins can change roles, and you can't change your own role or deactivate yourself."
+          : errorMessage(err),
+        "error"
+      );
     } finally {
       setPending(({ [uid]: _, ...rest }) => rest);
     }
   }
 
-  const changeRole = (u: UserDoc, role: Role) =>
-    run(u.uid, "role", () => api.setUserRole({ uid: u.uid, role }), `${u.displayName} is now ${ROLE_LABELS[role].toLowerCase()}`);
-  const setActive = (u: UserDoc, active: boolean) =>
-    run(u.uid, "active", () => api.setUserActive({ uid: u.uid, active }), `${u.displayName} ${active ? "reactivated" : "deactivated"}`);
-  const resend = (u: UserDoc) =>
-    run(u.uid, "invite", () => api.resendInvite({ uid: u.uid }), `Invite resent to ${u.email}`);
+  // Crewboard must always keep at least one active admin.
+  const activeAdmins = users?.filter((u) => u.active && u.role === "admin").length ?? 0;
+  const isLastAdmin = (u: UserDoc) => u.role === "admin" && u.active && activeAdmins <= 1;
+
+  const changeRole = (u: UserDoc, role: Role) => {
+    if (role === u.role) return;
+    if (isLastAdmin(u)) return toast("Crewboard needs at least one admin. Make someone else an admin first.", "error");
+    void run(u.uid, "role", () => setUserAccess(u.uid, { role }), `${u.displayName} is now ${ROLE_LABELS[role].toLowerCase()}`);
+  };
+  const setActive = (u: UserDoc, active: boolean) => {
+    if (!active && isLastAdmin(u)) return toast("Crewboard needs at least one active admin.", "error");
+    void run(u.uid, "active", () => setUserAccess(u.uid, { active }), `${u.displayName} ${active ? "reactivated" : "deactivated"}`);
+  };
 
   const activeCount = users?.filter((u) => u.active).length ?? 0;
 
@@ -63,10 +75,19 @@ export function AdminUsersPage() {
         <div>
           <h1 className="text-2xl font-bold">People</h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            {users ? `${activeCount} active ${activeCount === 1 ? "member" : "members"}` : "Invite your team and manage their roles."}
+            {users ? `${activeCount} active ${activeCount === 1 ? "member" : "members"}` : "Manage your team's roles."}
           </p>
         </div>
-        <Button icon={UserPlus} onClick={() => setInviteOpen(true)}>Invite people</Button>
+      </div>
+
+      <div className="mt-4 flex gap-3 rounded-xl bg-brand-50 p-4 text-sm text-brand-900 dark:bg-brand-950/60 dark:text-brand-100">
+        <Info className="h-5 w-5 shrink-0" aria-hidden />
+        <p>
+          People join by creating an account at <strong>{appUrl("/signup")}</strong> with their{" "}
+          {ALLOWED_DOMAINS.map((d) => "@" + d).join(" or ")} email. New accounts start as <strong>Manager</strong>.{" "}
+          <strong>Admin</strong>: manages people and can see and join every board. <strong>Manager</strong>: creates boards and
+          manages the ones they're on. <strong>Member</strong>: works on boards they're added to.
+        </p>
       </div>
 
       <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_auto_auto]">
@@ -101,9 +122,8 @@ export function AdminUsersPage() {
         ) : filtered.length === 0 ? (
           <StateMessage
             icon={Users}
-            title={users.length <= 1 ? "Invite your first teammate" : "No one matches these filters"}
-            body={users.length <= 1 ? "They'll get an email with a link to set their password." : "Try a different search or filter."}
-            action={users.length <= 1 ? <Button icon={UserPlus} onClick={() => setInviteOpen(true)}>Invite people</Button> : undefined}
+            title={users.length <= 1 ? "No teammates yet" : "No one matches these filters"}
+            body={users.length <= 1 ? "Share the sign-up link above with your team." : "Try a different search or filter."}
           />
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -121,7 +141,7 @@ export function AdminUsersPage() {
                         {!u.active && <Badge tone="muted">Deactivated</Badge>}
                       </p>
                       <p className="truncate text-sm text-slate-500">{u.email}</p>
-                      <p className="text-xs text-slate-400">Invite sent {relativeTime(u.lastInviteSentAt)}</p>
+                      <p className="text-xs text-slate-400">Joined {relativeTime(u.createdAt)}</p>
                     </div>
                   </div>
 
@@ -137,11 +157,6 @@ export function AdminUsersPage() {
                   </SelectField>
 
                   <div className="flex flex-wrap gap-2 sm:justify-end">
-                    {u.active && (
-                      <Button size="sm" variant="ghost" icon={Mail} loading={busy === "invite"} disabled={!!busy} onClick={() => resend(u)}>
-                        Resend invite
-                      </Button>
-                    )}
                     {!isMe &&
                       (u.active ? (
                         <Button size="sm" variant="secondary" disabled={!!busy} loading={busy === "active"} onClick={() => setConfirmTarget(u)}>
@@ -159,8 +174,6 @@ export function AdminUsersPage() {
           </ul>
         )}
       </div>
-
-      <InviteModal open={inviteOpen} onClose={() => setInviteOpen(false)} />
 
       <Modal
         open={!!confirmTarget}
@@ -183,56 +196,5 @@ export function AdminUsersPage() {
         }
       />
     </>
-  );
-}
-
-function InviteModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const toast = useToast();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("member");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setName("");
-      setEmail("");
-      setRole("member");
-      setError(null);
-    }
-  }, [open]);
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await api.inviteUser({ name: name.trim(), email: email.trim(), role });
-      if (res.emailSent) toast(`Invite sent to ${email.trim()}`);
-      else toast(`${name.trim()} was added, but the email didn't send. Use Resend invite once SMTP is working.`, "error");
-      onClose();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal open={open} onClose={onClose} title="Invite someone to Crewboard" description="They'll get a welcome email with a link to set their password.">
-      <form onSubmit={onSubmit} className="space-y-4" noValidate>
-        {error && <Alert>{error}</Alert>}
-        <TextField label="Full name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" required />
-        <TextField label="Work email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" required />
-        <SelectField label="Role" value={role} onChange={(e) => setRole(e.target.value as Role)} hint={ROLE_DESCRIPTIONS[role]}>
-          {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-        </SelectField>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" loading={busy} disabled={!name.trim() || !email.trim()}>Send invite</Button>
-        </div>
-      </form>
-    </Modal>
   );
 }
