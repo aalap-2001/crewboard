@@ -177,10 +177,10 @@ export function KanbanBoard() {
       if (task.columnId === col && list.join() === serverItems[col].join()) return; // no-op drop
 
       if (needsRebalance(prev, next)) {
-        await updateTask(user.uid, taskId, { columnId: col, done: column.isDone });
+        await updateTask(user.uid, taskId, { columnId: col, done: column.isDone }, task);
         await rebalanceColumn(user.uid, list);
       } else {
-        await updateTask(user.uid, taskId, { columnId: col, position, done: column.isDone });
+        await updateTask(user.uid, taskId, { columnId: col, position, done: column.isDone }, task);
       }
     } catch (err) {
       setDrag(null);
