@@ -59,6 +59,19 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    // An admin's invite for an email address (doc id = the email, lower-case).
+    function invitePath(email) {
+      return /databases/$(database)/documents/invites/$(email);
+    }
+
+    // New profiles are members, unless an admin invited this (verified) email with a role.
+    function validJoinRole(d) {
+      return (d.role == 'member' && d.invitedBy == null)
+        || (exists(invitePath(d.email))
+            && d.role == get(invitePath(d.email)).data.role
+            && d.invitedBy == get(invitePath(d.email)).data.invitedBy);
+    }
+
     // ---------- users ----------
     match /users/{uid} {
       // Every active teammate can read the directory (needed for assignees and @mentions).
@@ -73,9 +86,8 @@ service cloud.firestore {
              'notificationPrefs', 'invitedBy', 'lastInviteSentAt', 'claimsUpdatedAt', 'createdAt', 'updatedAt'])
         && request.resource.data.uid == uid
         && request.resource.data.email == request.auth.token.email.lower()
-        && request.resource.data.role == 'member'
+        && validJoinRole(request.resource.data)
         && request.resource.data.active == true
-        && request.resource.data.invitedBy == null
         && request.resource.data.lastInviteSentAt == null
         && request.resource.data.claimsUpdatedAt == null
         && request.resource.data.createdAt == request.time
@@ -175,7 +187,10 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'boardId', 'columnId', 'position', 'title', 'description', 'priority', 'labelIds', 'dueDate',
           'assigneeIds', 'mentionedUserIds', 'memberIds', 'checklist', 'attachments', 'done',
+          'deleted', 'deletedBy', 'deletedAt', 'fileCount',
           'commentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.get('deleted', false) is bool
+        && d.get('fileCount', 0) is int && d.get('fileCount', 0) >= 0 && d.get('fileCount', 0) <= 50
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
         && d.description is string && d.description.size() <= 20000
         && d.priority in ['low', 'medium', 'high', 'urgent']
@@ -211,6 +226,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.commentCount == 0
+        && request.resource.data.get('deleted', false) == false
         && validTask(request.resource.data, request.resource.data.memberIds);
 
       // memberIds may only change to match the board's members after the same batch
@@ -221,12 +237,23 @@ service cloud.firestore {
         && (!changedKeys().hasAny(['memberIds'])
             || request.resource.data.memberIds == boardDataAfter(resource.data.boardId).memberIds)
         && (!changedKeys().hasAny(['columnId']) || columnExists(resource.data.boardId, request.resource.data.columnId))
+        // Only admins delete or reopen (soft delete), and that change is made on its own.
+        && (!changedKeys().hasAny(['deleted', 'deletedBy', 'deletedAt'])
+            || (isAdmin() && changedKeys().hasOnly(['deleted', 'deletedBy', 'deletedAt', 'updatedBy', 'updatedAt'])
+                && ((request.resource.data.deleted == true
+                     && request.resource.data.deletedBy == request.auth.uid && request.resource.data.deletedAt == request.time)
+                    || (request.resource.data.deleted == false
+                     && request.resource.data.deletedBy == null && request.resource.data.deletedAt == null))))
+        // A deleted task is read-only until it's reopened. Membership sync still applies.
+        && (resource.data.get('deleted', false) == false
+            || changedKeys().hasOnly(['deleted', 'deletedBy', 'deletedAt', 'updatedBy', 'updatedAt'])
+            || changedKeys().hasOnly(['memberIds', 'assigneeIds', 'mentionedUserIds', 'updatedBy', 'updatedAt'])
+            || changedKeys().hasOnly(['position', 'updatedBy', 'updatedAt']))
         && validTask(request.resource.data, request.resource.data.memberIds);
 
-      // Task creator, or an admin on the board.
-      allow delete: if isActive()
-        && request.auth.uid in resource.data.memberIds
-        && (resource.data.createdBy == request.auth.uid || isManager());
+      // Tasks are never deleted one by one (admins soft-delete instead). They're only removed
+      // when an admin has already deleted their whole board.
+      allow delete: if isAdmin() && !exists(boardPath(resource.data.boardId));
 
       function taskData() {
         return get(/databases/$(database)/documents/tasks/$(taskId)).data;
@@ -260,6 +287,44 @@ service cloud.firestore {
         allow delete: if isActive() && resource.data.authorId == request.auth.uid;
       }
 
+      // ----- uploaded files -----
+      // Stored in Firestore (no Cloud Storage on the free plan): metadata + byte chunks under 1 MB.
+      // Max 5 MB per file, uploaded by task members while the task isn't deleted.
+      match /files/{fileId} {
+        allow read: if isTaskMember() || isAdmin();
+        allow create: if isActive()
+          && request.auth.uid in getAfter(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds
+          && getAfter(/databases/$(database)/documents/tasks/$(taskId)).data.get('deleted', false) == false
+          && request.resource.data.keys().hasOnly(['name', 'size', 'contentType', 'chunkCount', 'uploadedBy', 'createdAt'])
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 200
+          && request.resource.data.contentType is string && request.resource.data.contentType.size() <= 200
+          && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 5242880
+          && request.resource.data.chunkCount is int && request.resource.data.chunkCount >= 1 && request.resource.data.chunkCount <= 6
+          && request.resource.data.uploadedBy == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        // The uploader or an admin can remove a file (recorded in the task's activity).
+        allow delete: if isActive()
+          && (resource.data.uploadedBy == request.auth.uid || isAdmin())
+          && (isTaskMember() || isAdmin())
+          && taskData().get('deleted', false) == false;
+
+        match /chunks/{chunkId} {
+          allow read: if isTaskMember() || isAdmin();
+          // No document lookups here, so a 6-chunk upload stays within the per-request rules limits.
+          // Chunks are only reachable through their file's metadata, which is checked above.
+          allow create: if signedIn()
+            && request.resource.data.keys().hasOnly(['i', 'data', 'uploadedBy'])
+            && request.resource.data.uploadedBy == request.auth.uid
+            && request.resource.data.i == int(chunkId)
+            && int(chunkId) >= 0 && int(chunkId) < 6
+            && request.resource.data.data is bytes
+            && request.resource.data.data.size() <= 900000;
+          allow update: if false;
+          allow delete: if signedIn() && (resource.data.uploadedBy == request.auth.uid || isAdmin());
+        }
+      }
+
       // ----- activity log -----
       // Written by the app in the same batch as each change. An entry must name the signed-in
       // user as the actor, carry the server time, and can never be edited or deleted.
@@ -268,7 +333,7 @@ service cloud.firestore {
         allow create: if isActive()
           && request.auth.uid in getAfter(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds
           && request.resource.data.keys().hasOnly(['type', 'actorId', 'changes', 'commentId', 'createdAt'])
-          && request.resource.data.type in ['created', 'updated', 'commented', 'comment_edited', 'comment_deleted']
+          && request.resource.data.type in ['created', 'updated', 'commented', 'comment_edited', 'comment_deleted', 'deleted', 'restored']
           && request.resource.data.actorId == request.auth.uid
           && request.resource.data.changes is list
           && request.resource.data.changes.size() <= 50
@@ -281,6 +346,21 @@ service cloud.firestore {
     // Admins read task activity across every task (admin dashboard: last update per task).
     match /{path=**}/activity/{eventId} {
       allow read: if isAdmin();
+    }
+
+    // ---------- invites ----------
+    // Admins invite people by email; the invited person can read their own invite at first sign-in.
+    match /invites/{email} {
+      allow read: if isAdmin()
+        || (signedIn() && request.auth.token.email_verified == true && request.auth.token.email.lower() == email);
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['email', 'displayName', 'role', 'invitedBy', 'createdAt', 'lastSentAt'])
+        && request.resource.data.email == email
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80
+        && request.resource.data.role in ['admin', 'member']
+        && request.resource.data.invitedBy is string
+        && request.resource.data.lastSentAt == request.time;
+      allow delete: if isAdmin();
     }
 
     // ---------- notifications ----------
