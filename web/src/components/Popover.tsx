@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 
 /**
@@ -25,6 +25,31 @@ export function Popover({
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+
+  // Nudge the panel sideways so it never gets cut off by the window or a scrolling parent.
+  useLayoutEffect(() => {
+    if (!open) return setShift(0);
+    const el = panel.current;
+    if (!el) return;
+    el.style.transform = "";
+    const r = el.getBoundingClientRect();
+    let left = 8;
+    let right = window.innerWidth - 8;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowX;
+      if (o !== "visible") {
+        const pr = p.getBoundingClientRect();
+        left = Math.max(left, pr.left + 8);
+        right = Math.min(right, pr.right - 8);
+      }
+    }
+    let dx = 0;
+    if (r.right > right) dx = right - r.right;
+    if (r.left + dx < left) dx = left - r.left;
+    setShift(dx);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,6 +85,8 @@ export function Popover({
       </button>
       {open && (
         <div
+          ref={panel}
+          style={shift ? { transform: `translateX(${shift}px)` } : undefined}
           className={clsx(
             "absolute z-50 mt-1.5 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700",
             align === "right" ? "right-0" : "left-0",

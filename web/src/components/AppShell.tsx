@@ -1,25 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { CalendarCheck, CircleCheckBig, LayoutGrid, LogOut, Monitor, Moon, Sun, UserRound, Users } from "lucide-react";
+import { CircleCheckBig, LayoutDashboard, LayoutGrid, LogOut, UserRound, Users } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { useTheme } from "@/lib/theme";
 import { ROLE_LABELS } from "@/lib/types";
 import { Logo } from "./Logo";
 import { Avatar } from "./Avatar";
 import { UsersProvider } from "@/lib/users";
 import { NotificationBell } from "./NotificationBell";
-
-function ThemeToggle() {
-  const { pref, cycle } = useTheme();
-  const Icon = pref === "light" ? Sun : pref === "dark" ? Moon : Monitor;
-  const label = `Theme: ${pref}. Switch theme`;
-  return (
-    <button onClick={cycle} aria-label={label} title={label} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
-      <Icon className="h-5 w-5" />
-    </button>
-  );
-}
 
 function UserMenu() {
   const { profile, role, signOut } = useSignedIn();
@@ -81,7 +69,7 @@ export function AppShell() {
   const nav = [
     { to: "/", label: "Boards", icon: LayoutGrid, show: true, match: (p: string) => p === "/" || p.startsWith("/boards") },
     { to: "/my-tasks", label: "My Tasks", icon: CircleCheckBig, show: true, match: (p: string) => p.startsWith("/my-tasks") },
-    { to: "/daily", label: "Daily Updates", icon: CalendarCheck, show: true, match: (p: string) => p.startsWith("/daily") },
+    { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, show: role === "admin", match: (p: string) => p.startsWith("/dashboard") },
     { to: "/admin/users", label: "People", icon: Users, show: role === "admin", match: (p: string) => p.startsWith("/admin") },
   ].filter((n) => n.show);
 
@@ -111,7 +99,6 @@ export function AppShell() {
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
             <NotificationBell />
-            <ThemeToggle />
             <UserMenu />
           </div>
         </div>
