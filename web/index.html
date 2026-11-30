@@ -15,16 +15,7 @@
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&family=Inter:wght@500..800&display=swap"
       rel="stylesheet"
     />
-    <script>
-      // Apply theme before paint to avoid a flash.
-      (function () {
-        try {
-          var p = localStorage.getItem("crewboard-theme") || "system";
-          var dark = p === "dark" || (p === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-          if (dark) document.documentElement.classList.add("dark");
-        } catch (e) {}
-      })();
-    </script>
+    <meta name="color-scheme" content="light" />
   </head>
   <body>
     <div id="root"></div>
