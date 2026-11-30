@@ -19,10 +19,13 @@ import {
   type QueryDocumentSnapshot,
   type Unsubscribe,
   type WithFieldValue,
+  type WriteBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
+import { commentSnippet, diffTask } from "./activity";
 import {
   DEFAULT_COLUMNS,
+  type ActivityChange,
   type ActivityDoc,
   type BoardDoc,
   type BoardLabel,
@@ -250,8 +253,23 @@ export interface NewTask {
   priority?: Priority;
 }
 
+type ActivityEntry = { type: ActivityDoc["type"]; changes: ActivityChange[]; commentId?: string };
+
+/** Adds an activity-log entry to a batch (rules: actor must be the signed-in user, on a task they're a member of). */
+function logActivity(batch: WriteBatch, uid: string, taskId: string, entry: ActivityEntry) {
+  batch.set(doc(collection(db, "tasks", taskId, "activity")), {
+    type: entry.type,
+    actorId: uid,
+    changes: entry.changes,
+    ...(entry.commentId ? { commentId: entry.commentId } : {}),
+    createdAt: serverTimestamp(),
+  });
+}
+
 export async function createTask(uid: string, t: NewTask) {
-  const ref = await addDoc(collection(db, "tasks"), {
+  const ref = doc(collection(db, "tasks"));
+  const batch = writeBatch(db);
+  batch.set(ref, {
     boardId: t.board.id,
     columnId: t.columnId,
     position: t.position,
@@ -272,6 +290,8 @@ export async function createTask(uid: string, t: NewTask) {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  logActivity(batch, uid, ref.id, { type: "created", changes: [] });
+  await batch.commit();
   return ref.id;
 }
 
@@ -284,8 +304,18 @@ export type TaskPatch = Partial<
   >
 >;
 
-export function updateTask(uid: string, taskId: string, patch: TaskPatch) {
-  return updateDoc(doc(db, "tasks", taskId), { ...patch, updatedBy: uid, updatedAt: serverTimestamp() });
+/**
+ * Saves a task change. Pass the task as it was before (`before`) and the change is also written
+ * to the task's Activity log in the same atomic batch. Position-only moves aren't logged.
+ */
+export async function updateTask(uid: string, taskId: string, patch: TaskPatch, before?: TaskDoc) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tasks", taskId), { ...patch, updatedBy: uid, updatedAt: serverTimestamp() });
+  if (before) {
+    const changes = diffTask(before, { ...before, ...patch } as TaskDoc);
+    if (changes.length) logActivity(batch, uid, taskId, { type: "updated", changes });
+  }
+  await batch.commit();
 }
 
 /** Renumbers a column's tasks evenly when fractional positions get too close. */
@@ -311,8 +341,10 @@ export function watchActivity(taskId: string, onNext: (a: ActivityDoc[]) => void
   return onSnapshot(query(activityCol(taskId), orderBy("createdAt", "desc")), (s) => onNext(s.docs.map((d) => d.data())), onError);
 }
 
-export function addComment(uid: string, taskId: string, body: string, mentionedUserIds: string[] = []) {
-  return addDoc(collection(db, "tasks", taskId, "comments"), {
+export async function addComment(uid: string, taskId: string, body: string, mentionedUserIds: string[] = []) {
+  const ref = doc(collection(db, "tasks", taskId, "comments"));
+  const batch = writeBatch(db);
+  batch.set(ref, {
     authorId: uid,
     body,
     mentionedUserIds,
@@ -320,18 +352,28 @@ export function addComment(uid: string, taskId: string, body: string, mentionedU
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  logActivity(batch, uid, taskId, { type: "commented", commentId: ref.id, changes: [{ field: "comment", text: commentSnippet(body) }] });
+  await batch.commit();
 }
 
-export function editComment(taskId: string, commentId: string, body: string, mentionedUserIds: string[] = []) {
-  return updateDoc(doc(db, "tasks", taskId, "comments", commentId), {
+export async function editComment(uid: string, taskId: string, commentId: string, body: string, mentionedUserIds: string[] = []) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tasks", taskId, "comments", commentId), {
     body,
     mentionedUserIds,
     edited: true,
     updatedAt: serverTimestamp(),
   });
+  logActivity(batch, uid, taskId, { type: "comment_edited", commentId, changes: [{ field: "comment", text: commentSnippet(body) }] });
+  await batch.commit();
 }
 
-export const deleteComment = (taskId: string, commentId: string) => deleteDoc(doc(db, "tasks", taskId, "comments", commentId));
+export async function deleteComment(uid: string, taskId: string, commentId: string, body: string) {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, "tasks", taskId, "comments", commentId));
+  logActivity(batch, uid, taskId, { type: "comment_deleted", commentId, changes: [{ field: "comment", text: commentSnippet(body) }] });
+  await batch.commit();
+}
 
 // ======================= notifications =======================
 const notificationsCol = collection(db, "notifications").withConverter(idConverter<NotificationDoc>());

@@ -106,7 +106,7 @@ export interface CommentDoc extends WithId {
 
 export type ActivityField =
   | "title" | "column" | "priority" | "dueDate" | "description"
-  | "assignees" | "labels" | "checklist" | "attachments";
+  | "assignees" | "labels" | "checklist" | "attachments" | "comment";
 
 export interface ActivityChange {
   field: ActivityField;
@@ -119,7 +119,7 @@ export interface ActivityChange {
 }
 
 export interface ActivityDoc extends WithId {
-  type: "created" | "updated" | "commented";
+  type: "created" | "updated" | "commented" | "comment_edited" | "comment_deleted";
   actorId: string;
   changes: ActivityChange[];
   commentId?: string;
