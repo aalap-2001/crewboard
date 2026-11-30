@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { Trash2, X } from "lucide-react";
+import { Download, FileSpreadsheet, Trash2, Upload, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { deleteBoard, newId, setBoardMembers, updateBoard } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
@@ -14,6 +14,8 @@ import { useToast } from "@/components/Toast";
 import { Badge, Button, TextField } from "@/components/ui";
 import { MemberChecklist } from "./MemberChecklist";
 import { useBoard } from "./BoardContext";
+import { downloadBoardXlsx, importTasks, planXlsxImport, type ImportPlan } from "@/lib/excel";
+import { Alert } from "@/components/ui";
 
 export function ColorPicker({ value, onChange }: { value: LabelColor; onChange: (c: LabelColor) => void }) {
   return (
@@ -197,6 +199,8 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
           </form>
         </section>
 
+        <ExcelSection />
+
         {canManage && (
           <section className={section} aria-labelledby="danger-h">
             <h3 id="danger-h" className="font-sans text-sm font-semibold text-red-700 dark:text-red-400">Delete board</h3>
@@ -227,5 +231,112 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
         )}
       </div>
     </Modal>
+  );
+}
+
+/** Download the board's tasks to Excel, or add tasks from an Excel file in the same format. */
+function ExcelSection() {
+  const { board, columns, tasks, members, usersById } = useBoard();
+  const { user } = useSignedIn();
+  const toast = useToast();
+  const [busy, setBusy] = useState<"download" | "read" | "import" | null>(null);
+  const [plan, setPlan] = useState<ImportPlan | null>(null);
+  const [fileName, setFileName] = useState("");
+
+  const download = async () => {
+    setBusy("download");
+    try {
+      await downloadBoardXlsx(board, columns, tasks, usersById);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const read = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy("read");
+    setFileName(file.name);
+    try {
+      setPlan(await planXlsxImport(file, board, columns, tasks, members));
+    } catch {
+      setPlan({ seeds: [], warnings: ["That file couldn't be read. Upload an .xlsx file saved from Excel or Google Sheets."], skipped: 0 });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirm = async () => {
+    if (!plan?.seeds.length) return;
+    setBusy("import");
+    try {
+      await importTasks(user.uid, board, plan);
+      toast(`${plan.seeds.length} task${plan.seeds.length === 1 ? "" : "s"} added from ${fileName}`);
+      setPlan(null);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="border-t border-slate-200 pt-5 dark:border-slate-800" aria-labelledby="excel-h">
+      <h3 id="excel-h" className="flex items-center gap-2 font-sans text-sm font-semibold">
+        <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden /> Excel
+      </h3>
+      <p className="mt-1 text-sm text-slate-500">
+        Download every task on this board, or upload an .xlsx in the same format to <strong>add</strong> tasks. Uploading never
+        changes or deletes existing tasks. Lists, owners (email or name) and labels are matched by name.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" icon={Download} loading={busy === "download"} disabled={!!busy} onClick={() => void download()}>
+          Download to Excel
+        </Button>
+        <label
+          className={clsx(
+            "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800",
+            busy && "pointer-events-none opacity-50"
+          )}
+        >
+          <Upload className="h-4 w-4" aria-hidden /> {busy === "read" ? "Reading…" : "Upload from Excel"}
+          <input
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className="sr-only"
+            onChange={(e) => {
+              void read(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+
+      {plan && (
+        <div className="mt-4 space-y-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60">
+          <p className="text-sm font-semibold">
+            {plan.seeds.length
+              ? `${plan.seeds.length} new task${plan.seeds.length === 1 ? "" : "s"} will be added from ${fileName}.`
+              : `No tasks to add from ${fileName}.`}
+          </p>
+          {plan.warnings.length > 0 && (
+            <Alert tone="info">
+              <ul className="list-disc space-y-1 pl-4">
+                {plan.warnings.slice(0, 8).map((w, i) => <li key={i}>{w}</li>)}
+              </ul>
+            </Alert>
+          )}
+          <div className="flex gap-2">
+            {plan.seeds.length > 0 && (
+              <Button size="sm" loading={busy === "import"} onClick={() => void confirm()}>
+                Add {plan.seeds.length} task{plan.seeds.length === 1 ? "" : "s"}
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" disabled={busy === "import"} onClick={() => setPlan(null)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
