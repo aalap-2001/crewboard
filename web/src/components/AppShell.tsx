@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { CircleCheckBig, LayoutGrid, LogOut, Monitor, Moon, Sun, UserRound, Users } from "lucide-react";
+import { CalendarCheck, CircleCheckBig, LayoutGrid, LogOut, Monitor, Moon, Sun, UserRound, Users } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { useTheme } from "@/lib/theme";
 import { ROLE_LABELS } from "@/lib/types";
@@ -81,6 +81,7 @@ export function AppShell() {
   const nav = [
     { to: "/", label: "Boards", icon: LayoutGrid, show: true, match: (p: string) => p === "/" || p.startsWith("/boards") },
     { to: "/my-tasks", label: "My Tasks", icon: CircleCheckBig, show: true, match: (p: string) => p.startsWith("/my-tasks") },
+    { to: "/daily", label: "Daily Updates", icon: CalendarCheck, show: true, match: (p: string) => p.startsWith("/daily") },
     { to: "/admin/users", label: "People", icon: Users, show: role === "admin", match: (p: string) => p.startsWith("/admin") },
   ].filter((n) => n.show);
 
