@@ -279,6 +279,39 @@ service cloud.firestore {
       }
     }
 
+    // ---------- daily updates ----------
+    // Everyone's task activity across all boards (Daily Updates page). People can read
+    // their own entries; admins can read everyone's. Writes stay under tasks/{taskId}/activity.
+    match /{path=**}/activity/{eventId} {
+      allow read: if isAdmin() || (isActive() && resource.data.actorId == request.auth.uid);
+    }
+
+    // Written daily notes, one per person per day (id: uid_YYYY-MM-DD).
+    // Only the author writes; the author and admins can read. Never deleted.
+    match /dailyUpdates/{updateId} {
+      function validNote(d) {
+        return d.done is string && d.done.size() <= 4000
+          && d.plan is string && d.plan.size() <= 4000
+          && d.blockers is string && d.blockers.size() <= 4000
+          && d.updatedAt == request.time;
+      }
+      allow get: if isAdmin() || (isActive() && updateId.split('_')[0] == request.auth.uid);
+      allow list: if isAdmin() || (isActive() && resource.data.uid == request.auth.uid);
+      allow create: if isActive()
+        && request.resource.data.keys().hasOnly(['uid', 'date', 'done', 'plan', 'blockers', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && updateId == request.auth.uid + '_' + request.resource.data.date
+        && request.resource.data.createdAt == request.time
+        && validNote(request.resource.data);
+      allow update: if isActive()
+        && resource.data.uid == request.auth.uid
+        && changedKeys().hasOnly(['done', 'plan', 'blockers', 'updatedAt'])
+        && validNote(request.resource.data);
+      allow delete: if false;
+    }
+
     // ---------- notifications ----------
     // Created by Cloud Functions only. Recipients can read theirs and mark them read.
     match /notifications/{notificationId} {
