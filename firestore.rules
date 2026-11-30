@@ -262,10 +262,20 @@ service cloud.firestore {
         allow delete: if isActive() && resource.data.authorId == request.auth.uid;
       }
 
-      // ----- activity (server-written) -----
+      // ----- activity log -----
+      // Written by the app in the same batch as each change. An entry must name the signed-in
+      // user as the actor, carry the server time, and can never be edited or deleted.
       match /activity/{eventId} {
         allow read: if isTaskMember();
-        allow write: if false;
+        allow create: if isActive()
+          && request.auth.uid in getAfter(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds
+          && request.resource.data.keys().hasOnly(['type', 'actorId', 'changes', 'commentId', 'createdAt'])
+          && request.resource.data.type in ['created', 'updated', 'commented', 'comment_edited', 'comment_deleted']
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.changes is list
+          && request.resource.data.changes.size() <= 50
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
       }
     }
 
