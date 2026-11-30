@@ -152,7 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      status, user, profile, role: claimRole ?? profile?.role ?? null, notice,
+      status, user, profile, role: profile?.role ?? claimRole ?? null, notice,
       signIn, signUp, resendVerification, refreshVerification, signOut,
     }),
     [status, user, profile, claimRole, notice, signIn, signUp, resendVerification, refreshVerification, signOut]
