@@ -2,12 +2,13 @@ import { useState, type FormEvent } from "react";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { CheckCircle2, GripVertical, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, GripVertical, MoreHorizontal, Palette, Pencil, Plus, Trash2 } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { createTask, deleteColumn, updateColumn } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { endPosition } from "@/lib/position";
-import type { ColumnDoc } from "@/lib/types";
+import { LABEL_COLORS, type ColumnDoc, type LabelColor } from "@/lib/types";
+import { COLUMN_CLASSES, LABEL_CLASSES } from "@/components/chips";
 import { Popover, menuItemCls } from "@/components/Popover";
 import { useToast } from "@/components/Toast";
 import { useBoard } from "./BoardContext";
@@ -77,8 +78,9 @@ function QuickAdd({ column }: { column: ColumnDoc }) {
   );
 }
 
-function ColumnMenu({ column, taskCount, onRename }: { column: ColumnDoc; taskCount: number; onRename: () => void }) {
+function ColumnMenu({ column, taskCount, onRename, canManage }: { column: ColumnDoc; taskCount: number; onRename: () => void; canManage: boolean }) {
   const { board } = useBoard();
+  const current = column.color ?? "slate";
   const toast = useToast();
   const run = (fn: () => Promise<unknown>, ok: string) => fn().then(() => toast(ok), (e) => toast(errorMessage(e), "error"));
   return (
@@ -91,6 +93,27 @@ function ColumnMenu({ column, taskCount, onRename }: { column: ColumnDoc; taskCo
     >
       {(close) => (
         <>
+          <div className="px-3 pb-2 pt-1.5">
+            <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-500"><Palette className="h-3.5 w-3.5" aria-hidden /> Column colour</p>
+            <div role="radiogroup" aria-label={`Colour for ${column.name}`} className="flex flex-wrap gap-1.5">
+              {LABEL_COLORS.map((c: LabelColor) => (
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={current === c}
+                  aria-label={c === "slate" ? "Default (grey)" : c}
+                  onClick={() => {
+                    close();
+                    if (c !== current) void run(() => updateColumn(board.id, column.id, { color: c }), `“${column.name}” colour updated`);
+                  }}
+                  className={clsx("h-6 w-6 rounded-full ring-offset-2 dark:ring-offset-slate-900", LABEL_CLASSES[c].dot, current === c && "ring-2 ring-slate-900 dark:ring-white")}
+                />
+              ))}
+            </div>
+          </div>
+          {canManage && (
+          <>
           <button className={menuItemCls} onClick={() => { close(); onRename(); }}>
             <Pencil className="h-4 w-4" aria-hidden /> Rename column
           </button>
@@ -116,6 +139,8 @@ function ColumnMenu({ column, taskCount, onRename }: { column: ColumnDoc; taskCo
             <Trash2 className="h-4 w-4" aria-hidden />
             {taskCount > 0 ? "Delete (move its tasks first)" : "Delete column"}
           </button>
+          </>
+          )}
         </>
       )}
     </Popover>
@@ -126,7 +151,7 @@ function ColumnMenu({ column, taskCount, onRename }: { column: ColumnDoc; taskCo
 export function ColumnPreview({ column, taskIds }: { column: ColumnDoc; taskIds: string[] }) {
   const { tasksById } = useBoard();
   return (
-    <section aria-hidden className="flex max-h-[70vh] w-[19rem] rotate-1 flex-col overflow-hidden rounded-2xl bg-slate-100 shadow-2xl dark:bg-slate-900">
+    <section aria-hidden className={clsx("flex max-h-[70vh] w-[19rem] rotate-1 flex-col overflow-hidden rounded-2xl shadow-2xl", COLUMN_CLASSES[column.color ?? "slate"])}>
       <header className="px-4 pb-2 pt-3 text-sm font-semibold">{column.name}</header>
       <ul className="flex flex-col gap-2 px-2 pb-2">
         {taskIds.slice(0, 6).map((id) => {
@@ -167,7 +192,8 @@ export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: st
       style={{ transform: CSS.Translate.toString(transform), transition }}
       aria-label={`${column.name} column, ${taskIds.length} tasks`}
       className={clsx(
-        "flex max-h-full w-[19rem] shrink-0 snap-start flex-col rounded-2xl bg-slate-100 dark:bg-slate-900/60",
+        "flex max-h-full w-[19rem] shrink-0 snap-start flex-col rounded-2xl",
+        COLUMN_CLASSES[column.color ?? "slate"],
         isDragging && "opacity-40"
       )}
     >
@@ -203,8 +229,8 @@ export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: st
           </h2>
         )}
         {column.isDone && <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-label="Done column" />}
-        <span className="rounded-full bg-slate-200 px-2 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-400">{taskIds.length}</span>
-        {canManage && <ColumnMenu column={column} taskCount={taskIds.length} onRename={() => setRenaming(true)} />}
+        <span className="rounded-full bg-white/70 px-2 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-400">{taskIds.length}</span>
+        <ColumnMenu column={column} taskCount={taskIds.length} canManage={canManage} onRename={() => setRenaming(true)} />
       </header>
 
       <SortableContext items={taskIds.map((id) => `task:${id}`)} strategy={verticalListSortingStrategy}>

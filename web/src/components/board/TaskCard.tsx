@@ -3,10 +3,10 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
 import { AlertCircle, CalendarDays, CheckSquare, Link2, MessageSquare } from "lucide-react";
-import { dueState, formatDue } from "@/lib/dates";
+import { dueTone, formatDue } from "@/lib/dates";
+import { firstName } from "@/lib/format";
 import type { TaskDoc, UserDoc } from "@/lib/types";
-import { AvatarStack } from "@/components/Avatar";
-import { LabelChip, PriorityIcon } from "@/components/chips";
+import { DUE_TONE_CLASSES, LabelChip, PriorityIcon } from "@/components/chips";
 import { useBoard } from "./BoardContext";
 
 export function taskUrl(boardId: string, taskId: string) {
@@ -18,15 +18,16 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
   const { board, usersById } = useBoard();
   const labels = task.labelIds.map((id) => board.labels.find((l) => l.id === id)).filter((l) => !!l);
   const assignees = task.assigneeIds.map((id) => usersById.get(id)).filter((u): u is UserDoc => !!u);
-  const due = dueState(task.dueDate, task.done);
+  const tone = dueTone(task.dueDate, task.done);
+  const overdue = tone === "red";
   const doneItems = task.checklist.filter((c) => c.done).length;
 
   return (
     <div
       className={clsx(
         "rounded-xl bg-white p-3 text-left shadow-sm ring-1 dark:bg-slate-900",
-        due === "overdue" ? "ring-red-300 dark:ring-red-900" : "ring-slate-200 dark:ring-slate-800",
-        due === "overdue" && "border-l-4 border-l-red-500",
+        overdue ? "ring-red-300 dark:ring-red-900" : "ring-slate-200 dark:ring-slate-800",
+        overdue && "border-l-4 border-l-red-500",
         overlay && "rotate-2 shadow-xl ring-brand-400"
       )}
     >
@@ -45,17 +46,10 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
       </Link>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
         <PriorityIcon priority={task.priority} />
-        {task.dueDate && (
-          <span
-            className={clsx(
-              "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold",
-              due === "overdue" && "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
-              due === "today" && "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
-              due === "soon" && "text-amber-700 dark:text-amber-300"
-            )}
-          >
-            {due === "overdue" ? <AlertCircle className="h-3.5 w-3.5" aria-hidden /> : <CalendarDays className="h-3.5 w-3.5" aria-hidden />}
-            {due === "overdue" ? "Overdue · " : due === "today" ? "Today · " : ""}
+        {task.dueDate && tone && (
+          <span className={clsx("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold", DUE_TONE_CLASSES[tone])}>
+            {overdue ? <AlertCircle className="h-3.5 w-3.5" aria-hidden /> : <CalendarDays className="h-3.5 w-3.5" aria-hidden />}
+            {overdue ? "Overdue · " : ""}
             {formatDue(task.dueDate)}
           </span>
         )}
@@ -80,7 +74,16 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
             <span className="sr-only">links</span>
           </span>
         )}
-        {assignees.length > 0 && <span className="ml-auto"><AvatarStack people={assignees} /></span>}
+        {assignees.length > 0 && (
+          <span
+            className="ml-auto max-w-[9rem] truncate rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            title={assignees.map((u) => u.displayName).join(", ")}
+          >
+            <span className="sr-only">Assigned to </span>
+            {firstName(assignees[0].displayName)}
+            {assignees.length > 1 && ` +${assignees.length - 1}`}
+          </span>
+        )}
       </div>
     </div>
   );
