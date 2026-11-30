@@ -10,6 +10,7 @@ import { AuthActionPage } from "@/pages/AuthActionPage";
 import { BoardsPage } from "@/pages/BoardsPage";
 import { BoardPage } from "@/pages/BoardPage";
 import { MyTasksPage } from "@/pages/MyTasksPage";
+import { DailyPage } from "@/pages/DailyPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { AdminUsersPage } from "@/pages/AdminUsersPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
@@ -34,6 +35,7 @@ export default function App() {
               <Route index element={<BoardsPage />} />
               <Route path="boards/:boardId/*" element={<BoardPage />} />
               <Route path="my-tasks" element={<MyTasksPage />} />
+              <Route path="daily" element={<DailyPage />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route
                 path="admin/users"
