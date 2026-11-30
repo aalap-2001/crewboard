@@ -2,7 +2,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { AlertCircle, CalendarDays, CheckSquare, Link2, MessageSquare } from "lucide-react";
+import { AlertCircle, CalendarDays, CheckSquare, Link2, MessageSquare, Paperclip } from "lucide-react";
 import { dueTone, formatDue } from "@/lib/dates";
 import { firstName } from "@/lib/format";
 import type { TaskDoc, UserDoc } from "@/lib/types";
@@ -28,9 +28,11 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
         "rounded-xl bg-white p-3 text-left shadow-sm ring-1 dark:bg-slate-900",
         overdue ? "ring-red-300 dark:ring-red-900" : "ring-slate-200 dark:ring-slate-800",
         overdue && "border-l-4 border-l-red-500",
-        overlay && "rotate-2 shadow-xl ring-brand-400"
+        overlay && "rotate-2 shadow-xl ring-brand-400",
+        task.deleted && "opacity-60"
       )}
     >
+      {task.deleted && <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-red-700">Deleted</p>}
       {labels.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1">
           {labels.map((l) => <LabelChip key={l.id} label={l} small />)}
@@ -40,7 +42,7 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
         to={taskUrl(board.id, task.id)}
         onClick={(e) => e.stopPropagation()}
         tabIndex={-1}
-        className={clsx("block text-sm font-semibold text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300", task.done && "text-slate-500 line-through dark:text-slate-500")}
+        className={clsx("block text-sm font-semibold text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300", (task.done || task.deleted) && "text-slate-500 line-through dark:text-slate-500")}
       >
         {task.title}
       </Link>
@@ -65,6 +67,13 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
             <MessageSquare className="h-3.5 w-3.5" aria-hidden />
             {task.commentCount}
             <span className="sr-only">comments</span>
+          </span>
+        )}
+        {(task.fileCount ?? 0) > 0 && (
+          <span className="inline-flex items-center gap-1">
+            <Paperclip className="h-3.5 w-3.5" aria-hidden />
+            {task.fileCount}
+            <span className="sr-only">files</span>
           </span>
         )}
         {task.attachments.length > 0 && (
@@ -95,6 +104,7 @@ export function SortableTaskCard({ task }: { task: TaskDoc }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: `task:${task.id}`,
     data: { type: "task" },
+    disabled: !!task.deleted,
   });
   return (
     <li

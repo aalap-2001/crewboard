@@ -221,7 +221,7 @@ export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: st
           </h2>
         )}
         {column.isDone && <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-label="Done column" />}
-        <span className="rounded-full bg-white/70 px-2 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-400">{taskIds.length}</span>
+        <span className="rounded-full bg-white/70 px-2 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-400">{taskIds.filter((id) => !tasksById.get(id)?.deleted).length}</span>
         <button
           type="button"
           onClick={() => setAdding(true)}

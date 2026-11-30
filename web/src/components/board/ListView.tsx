@@ -158,7 +158,7 @@ export function ListView() {
                     className="grid gap-2 px-4 py-3 hover:bg-slate-50 md:grid-cols-[minmax(0,1fr)_9rem_6.5rem_8.5rem_6rem] md:items-center md:gap-4 dark:hover:bg-slate-800/50"
                   >
                     <span className="min-w-0">
-                      <span className={`block truncate text-sm font-semibold ${t.done ? "text-slate-500 line-through" : "text-slate-900 dark:text-slate-100"}`}>{t.title}</span>
+                      <span className={`block truncate text-sm font-semibold ${t.done || t.deleted ? "text-slate-500 line-through" : "text-slate-900 dark:text-slate-100"}`}>{t.title}</span>
                       {labels.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{labels.map((l) => <LabelChip key={l.id} label={l} small />)}</span>}
                     </span>
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 md:contents">

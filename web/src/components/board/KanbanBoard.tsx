@@ -91,7 +91,7 @@ export function KanbanBoard() {
 
   const serverItems = useMemo<Items>(() => {
     const items: Items = Object.fromEntries(columns.map((c) => [c.id, [] as string[]]));
-    for (const t of [...tasks].sort((a, b) => a.position - b.position)) items[t.columnId]?.push(t.id);
+    for (const t of [...tasks].sort((a, b) => Number(!!a.deleted) - Number(!!b.deleted) || a.position - b.position)) items[t.columnId]?.push(t.id);
     return items;
   }, [columns, tasks]);
 
