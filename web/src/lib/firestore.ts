@@ -295,6 +295,111 @@ export async function createTask(uid: string, t: NewTask) {
   return ref.id;
 }
 
+/** Fields for creating many tasks at once (copy board, Excel import). */
+export interface TaskSeed {
+  columnId: string;
+  columnIsDone: boolean;
+  position: number;
+  title: string;
+  description?: string;
+  priority?: Priority;
+  labelIds?: string[];
+  dueDate?: string | null;
+  assigneeIds?: string[];
+  checklist?: TaskDoc["checklist"];
+  attachments?: TaskDoc["attachments"];
+}
+
+/**
+ * Creates tasks on a board in batches (each with a "created" activity entry).
+ * The board and its columns must already exist (the rules read them).
+ */
+export async function createTasks(uid: string, board: { id: string; memberIds: string[] }, seeds: TaskSeed[]) {
+  const members = new Set(board.memberIds);
+  for (let i = 0; i < seeds.length; i += 200) {
+    const batch = writeBatch(db);
+    for (const t of seeds.slice(i, i + 200)) {
+      const ref = doc(collection(db, "tasks"));
+      batch.set(ref, {
+        boardId: board.id,
+        columnId: t.columnId,
+        position: t.position,
+        title: t.title.slice(0, 200),
+        description: (t.description ?? "").slice(0, 20000),
+        priority: t.priority ?? "medium",
+        labelIds: (t.labelIds ?? []).slice(0, 20),
+        dueDate: t.dueDate ?? null,
+        assigneeIds: (t.assigneeIds ?? []).filter((id) => members.has(id)).slice(0, 20),
+        mentionedUserIds: [],
+        memberIds: board.memberIds,
+        checklist: (t.checklist ?? []).slice(0, 100),
+        attachments: (t.attachments ?? []).slice(0, 50),
+        done: t.columnIsDone,
+        commentCount: 0,
+        createdBy: uid,
+        updatedBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      logActivity(batch, uid, ref.id, { type: "created", changes: [] });
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Duplicates a board: same description, members, labels, lists (with colours) and every task
+ * (checklists, owners, due dates, links). Comments and activity history aren't copied.
+ * Returns the new board id.
+ */
+export async function copyBoard(uid: string, source: BoardDoc, name: string) {
+  const [colSnap, taskSnap] = await Promise.all([
+    getDocs(query(collection(db, "boards", source.id, "columns"), orderBy("position"))),
+    getDocs(query(collection(db, "tasks"), where("boardId", "==", source.id), where("memberIds", "array-contains", uid))),
+  ]);
+  const memberIds = Array.from(new Set([uid, ...source.memberIds]));
+  const boardRef = doc(collection(db, "boards"));
+  const batch = writeBatch(db);
+  batch.set(boardRef, {
+    name: name.trim().slice(0, 80),
+    description: source.description,
+    memberIds,
+    labels: source.labels,
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  const colMap = new Map<string, { id: string; isDone: boolean }>();
+  colSnap.docs.forEach((c) => {
+    const d = c.data() as ColumnDoc;
+    const ref = doc(collection(db, "boards", boardRef.id, "columns"));
+    colMap.set(c.id, { id: ref.id, isDone: d.isDone });
+    batch.set(ref, { name: d.name, position: d.position, isDone: d.isDone, ...(d.color ? { color: d.color } : {}), createdAt: serverTimestamp() });
+  });
+  await batch.commit();
+
+  const seeds: TaskSeed[] = taskSnap.docs.flatMap((t) => {
+    const d = t.data() as TaskDoc;
+    const col = colMap.get(d.columnId);
+    if (!col) return [];
+    return [{
+      columnId: col.id,
+      columnIsDone: col.isDone,
+      position: d.position,
+      title: d.title,
+      description: d.description,
+      priority: d.priority,
+      labelIds: d.labelIds,
+      dueDate: d.dueDate,
+      assigneeIds: d.assigneeIds,
+      checklist: d.checklist,
+      attachments: d.attachments,
+    }];
+  });
+  await createTasks(uid, { id: boardRef.id, memberIds }, seeds);
+  return boardRef.id;
+}
+
 /** Client-editable task fields. */
 export type TaskPatch = Partial<
   Pick<

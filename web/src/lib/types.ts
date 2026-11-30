@@ -43,7 +43,7 @@ export const PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 export const PRIORITY_LABELS: Record<Priority, string> = { low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
 
-export const LABEL_COLORS = ["slate", "red", "amber", "emerald", "sky", "indigo", "violet", "pink"] as const;
+export const LABEL_COLORS = ["slate", "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet", "purple", "pink"] as const;
 export type LabelColor = (typeof LABEL_COLORS)[number];
 
 export interface BoardLabel { id: string; name: string; color: LabelColor }
