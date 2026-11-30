@@ -148,7 +148,8 @@ service cloud.firestore {
 
       // ----- columns -----
       function validColumn(d) {
-        return d.keys().hasOnly(['name', 'position', 'isDone', 'createdAt'])
+        return d.keys().hasOnly(['name', 'position', 'isDone', 'color', 'createdAt'])
+          && (!('color' in d) || d.color in ['slate', 'red', 'amber', 'emerald', 'sky', 'indigo', 'violet', 'pink'])
           && d.name is string && d.name.size() >= 1 && d.name.size() <= 40
           && d.position is number
           && d.isDone is bool
@@ -161,7 +162,8 @@ service cloud.firestore {
         allow create: if isManager()
           && request.auth.uid in boardDataAfter(boardId).memberIds
           && validColumn(request.resource.data);
-        allow update: if isBoardManager(boardId) && validColumn(request.resource.data);
+        allow update: if validColumn(request.resource.data)
+          && (isBoardManager(boardId) || (isBoardMember(boardId) && changedKeys().hasOnly(['color'])));
         allow delete: if isBoardManager(boardId);
       }
     }
