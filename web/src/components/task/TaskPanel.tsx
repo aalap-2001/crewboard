@@ -5,8 +5,8 @@ import { Link2, SearchX, Trash2, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { deleteTask } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
-import { dueState } from "@/lib/dates";
-import { relativeTime } from "@/lib/format";
+import { dueTone } from "@/lib/dates";
+import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
 import { PRIORITIES, PRIORITY_LABELS, type Priority, type TaskDoc } from "@/lib/types";
@@ -70,7 +70,7 @@ function TaskBody({ task }: { task: TaskDoc }) {
   const save = useTaskUpdate(task.id);
   const name = useUserName();
   const [tab, setTab] = useState<"comments" | "activity">("comments");
-  const due = dueState(task.dueDate, task.done);
+  const tone = dueTone(task.dueDate, task.done);
 
   const moveTo = (columnId: string) => {
     const col = columnsById.get(columnId);
@@ -109,9 +109,16 @@ function TaskBody({ task }: { task: TaskDoc }) {
               type="date"
               value={task.dueDate ?? ""}
               onChange={(e) => void save({ dueDate: e.target.value || null })}
-              className={clsx(selectCls, "pr-2", due === "overdue" && "text-red-700 ring-red-300 dark:text-red-300")}
+              className={clsx(
+                selectCls,
+                "pr-2 font-semibold",
+                tone === "red" && "text-red-700 ring-red-300 dark:text-red-300",
+                tone === "orange" && "text-orange-700 ring-orange-300 dark:text-orange-300",
+                tone === "green" && "text-emerald-700 ring-emerald-300 dark:text-emerald-300"
+              )}
             />
-            {due === "overdue" && <span className="rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950 dark:text-red-300">Overdue</span>}
+            {tone === "red" && <span className="rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950 dark:text-red-300">Overdue</span>}
+            {tone === "orange" && <span className="rounded-md bg-orange-100 px-1.5 py-0.5 text-xs font-semibold text-orange-800 dark:bg-orange-950 dark:text-orange-200">Due soon</span>}
             {task.dueDate && (
               <button className="text-xs font-semibold text-slate-500 hover:text-slate-800" onClick={() => void save({ dueDate: null })}>Clear</button>
             )}
@@ -119,6 +126,12 @@ function TaskBody({ task }: { task: TaskDoc }) {
         </Row>
         <Row label="Assignees"><AssigneePicker task={task} /></Row>
         <Row label="Labels"><LabelPicker task={task} /></Row>
+        <Row label="Last updated">
+          <p className="text-sm text-slate-700 dark:text-slate-300">
+            {formatDateTime(task.updatedAt)}
+            <span className="text-slate-500"> · by {name(task.updatedBy)} · {relativeTime(task.updatedAt)}</span>
+          </p>
+        </Row>
       </div>
 
       <div className="space-y-7 px-2">

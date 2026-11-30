@@ -17,6 +17,7 @@ export function MarkdownEditor({
   onSubmitShortcut,
   autoFocus,
   people,
+  preview = true,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -27,18 +28,24 @@ export function MarkdownEditor({
   autoFocus?: boolean;
   /** Enables @mention autocomplete for these people. */
   people?: UserDoc[];
+  /** Show the Write/Preview tabs. Comments turn this off: what you type is what gets posted. */
+  preview?: boolean;
 }) {
   const [tab, setTab] = useState<"write" | "preview">("write");
   const tabCls = (t: string) =>
     clsx("rounded-md px-2.5 py-1 text-xs font-semibold", tab === t ? "bg-white shadow-sm dark:bg-slate-700" : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200");
   return (
     <div className="rounded-xl ring-1 ring-slate-300 focus-within:ring-2 focus-within:ring-brand-500 dark:ring-slate-700">
-      <div className="flex items-center gap-1 rounded-t-xl bg-slate-100 p-1 dark:bg-slate-800" role="tablist" aria-label={`${label} editor`}>
-        <button type="button" role="tab" aria-selected={tab === "write"} className={tabCls("write")} onClick={() => setTab("write")}>Write</button>
-        <button type="button" role="tab" aria-selected={tab === "preview"} className={tabCls("preview")} onClick={() => setTab("preview")}>Preview</button>
+      <div className="flex min-h-[2rem] items-center gap-1 rounded-t-xl bg-slate-100 p-1 dark:bg-slate-800" role={preview ? "tablist" : undefined} aria-label={preview ? `${label} editor` : undefined}>
+        {preview && (
+          <>
+            <button type="button" role="tab" aria-selected={tab === "write"} className={tabCls("write")} onClick={() => setTab("write")}>Write</button>
+            <button type="button" role="tab" aria-selected={tab === "preview"} className={tabCls("preview")} onClick={() => setTab("preview")}>Preview</button>
+          </>
+        )}
         <span className="ml-auto pr-2 text-[11px] text-slate-500">{people ? "Type @ to mention · " : ""}Markdown supported</span>
       </div>
-      {tab === "write" ? (
+      {!preview || tab === "write" ? (
         <MentionTextarea
           aria-label={label}
           autoFocus={autoFocus}

@@ -46,7 +46,7 @@ function CommentItem({ comment, task }: { comment: CommentDoc; task: TaskDoc }) 
         </p>
         {editing ? (
           <div className="mt-1.5">
-            <MarkdownEditor label="Edit comment" value={draft} onChange={setDraft} rows={3} autoFocus people={members} onSubmitShortcut={() => void save()} />
+            <MarkdownEditor label="Edit comment" value={draft} onChange={setDraft} rows={3} autoFocus people={members} preview={false} onSubmitShortcut={() => void save()} />
             <div className="mt-2 flex justify-end gap-2">
               <Button size="sm" variant="secondary" onClick={() => { setDraft(comment.body); setEditing(false); }}>Cancel</Button>
               <Button size="sm" disabled={!draft.trim() || draft.trim() === comment.body} onClick={() => void save()}>Save comment</Button>
@@ -118,7 +118,7 @@ export function Comments({ task }: { task: TaskDoc }) {
       <div className="mt-5 flex gap-3">
         <Avatar name={profile.displayName} url={profile.avatarUrl} seed={profile.uid} size="sm" />
         <div className="min-w-0 flex-1">
-          <MarkdownEditor label="Write a comment" value={draft} onChange={setDraft} rows={3} placeholder="Write a comment… Type @ to mention someone, or @all for everyone" people={members} onSubmitShortcut={() => void post()} />
+          <MarkdownEditor label="Write a comment" value={draft} onChange={setDraft} rows={3} placeholder="Write a comment… Type @ to mention someone, or @all for everyone" people={members} preview={false} onSubmitShortcut={() => void post()} />
           <div className="mt-2 flex items-center justify-between">
             <span className="text-xs text-slate-500">Ctrl/⌘ + Enter to post</span>
             <Button size="sm" loading={busy} disabled={!draft.trim()} onClick={() => void post()}>Post comment</Button>
