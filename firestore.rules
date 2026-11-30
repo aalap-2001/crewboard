@@ -90,6 +90,16 @@ service cloud.firestore {
         && request.auth.uid == uid
         && changedKeys().hasOnly(['displayName', 'avatarUrl', 'notificationPrefs', 'updatedAt'])
         && validProfile(request.resource.data);
+
+      // Admins change other people's role and active status from the People page.
+      // Admins can't change their own role or deactivate themselves.
+      allow update: if isAdmin()
+        && request.auth.uid != uid
+        && changedKeys().hasOnly(['role', 'active', 'claimsUpdatedAt', 'updatedAt'])
+        && request.resource.data.role in ['admin', 'manager', 'member']
+        && request.resource.data.active is bool
+        && request.resource.data.claimsUpdatedAt == request.time
+        && request.resource.data.updatedAt == request.time;
     }
 
     // ---------- boards ----------
@@ -116,7 +126,8 @@ service cloud.firestore {
 
     match /boards/{boardId} {
       // Only members can see a board (list queries must filter memberIds array-contains uid).
-      allow read: if isActive() && request.auth.uid in resource.data.memberIds;
+      // Admins (super admins) can see every board so they can join any of them.
+      allow read: if (isActive() && request.auth.uid in resource.data.memberIds) || isAdmin();
 
       // Admins and managers create boards and must include themselves.
       allow create: if isManager()
@@ -127,7 +138,7 @@ service cloud.firestore {
 
       // Managers (who are members) edit anything; other members may only edit labels.
       allow update: if isActive()
-        && request.auth.uid in resource.data.memberIds
+        && (request.auth.uid in resource.data.memberIds || isAdmin())
         && validBoard(request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
@@ -145,7 +156,7 @@ service cloud.firestore {
       }
 
       match /columns/{columnId} {
-        allow read: if isBoardMember(boardId);
+        allow read: if isBoardMember(boardId) || isAdmin();
         // getAfter() so default columns can be created in the same batch as the board.
         allow create: if isManager()
           && request.auth.uid in boardDataAfter(boardId).memberIds
@@ -188,7 +199,7 @@ service cloud.firestore {
       // memberIds mirrors the board's members (kept in sync by onBoardWritten).
       // Assignees and mentioned users are always board members, so these branches only
       // make "My Tasks" queries (assigneeIds / mentionedUserIds array-contains) provable.
-      allow read: if isActive() && (
+      allow read: if isAdmin() || isActive() && (
         request.auth.uid in resource.data.memberIds
         || request.auth.uid in resource.data.assigneeIds
         || request.auth.uid in resource.data.mentionedUserIds);
@@ -205,7 +216,7 @@ service cloud.firestore {
       // memberIds may only change to match the board's members after the same batch
       // (the client syncs tasks when board members change, replacing onBoardWritten).
       allow update: if isActive()
-        && request.auth.uid in resource.data.memberIds
+        && (request.auth.uid in resource.data.memberIds || isAdmin())
         && !changedKeys().hasAny(['boardId', 'createdBy', 'createdAt', 'commentCount'])
         && (!changedKeys().hasAny(['memberIds'])
             || request.resource.data.memberIds == boardDataAfter(resource.data.boardId).memberIds)
