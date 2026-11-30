@@ -154,3 +154,16 @@ export interface NotificationDoc extends WithId {
   emailStatus: "pending" | "sent" | "skipped" | "failed";
   createdAt: Timestamp | null;
 }
+
+// ---------- Daily updates ----------
+/** A person's written stand-up note for one day. Doc id: `${uid}_${date}`. */
+export interface DailyUpdateDoc extends WithId {
+  uid: string;
+  /** Calendar day, YYYY-MM-DD. */
+  date: string;
+  done: string;
+  plan: string;
+  blockers: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
