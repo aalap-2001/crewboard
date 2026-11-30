@@ -10,14 +10,12 @@ import {
 } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { createMyProfile, watchUser } from "@/lib/firestore";
-import type { Role, UserDoc } from "@/lib/types";
+import { normalizeRole, type Role, type UserDoc } from "@/lib/types";
 
 type Status = "loading" | "signedOut" | "unverified" | "signedIn";
 
-/** Only these email domains may sign up (also enforced in firestore.rules). */
-export const ALLOWED_DOMAINS = ["healtheon.ai", "kairosccl.ai"];
-export const isAllowedEmail = (email: string) =>
-  ALLOWED_DOMAINS.some((d) => email.trim().toLowerCase().endsWith("@" + d));
+/** Anyone can sign up with a valid email; they must verify it before using Crewboard. */
+export const isAllowedEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
 /** Where links in Firebase's account emails return to (works on GitHub Pages and Firebase Hosting). */
 export const appUrl = (path = "") => window.location.origin + import.meta.env.BASE_URL.replace(/\/$/, "") + path;
@@ -85,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user.uid,
       async (doc) => {
         if (!doc && !creating && user.email && isAllowedEmail(user.email)) {
-          // First sign-in after verifying: create the profile (rules check the verified company email).
+          // First sign-in after verifying: create the profile (rules check the email is verified).
           creating = true;
           try {
             await user.getIdToken(true); // make sure the token carries email_verified
@@ -96,10 +94,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (!doc && creating) return;
-        if (!doc && user.email && !isAllowedEmail(user.email)) {
-          await kickOut(`Crewboard sign-up is limited to ${ALLOWED_DOMAINS.map((d) => "@" + d).join(" and ")} addresses.`);
-          return;
-        }
         if (!doc || !doc.active) {
           await kickOut("Your Crewboard account is deactivated. Contact your admin to regain access.");
           return;
@@ -152,7 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      status, user, profile, role: profile?.role ?? claimRole ?? null, notice,
+      status, user, profile, role: profile || claimRole ? normalizeRole(profile?.role ?? claimRole) : null, notice,
       signIn, signUp, resendVerification, refreshVerification, signOut,
     }),
     [status, user, profile, claimRole, notice, signIn, signUp, resendVerification, refreshVerification, signOut]
