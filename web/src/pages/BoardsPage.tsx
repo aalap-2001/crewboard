@@ -6,6 +6,7 @@ import { watchAllBoards, watchMyBoards } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { useUsers } from "@/lib/users";
 import type { BoardDoc, UserDoc } from "@/lib/types";
+import { BOARD_COLOR_CLASSES } from "@/components/board/BoardCardMenu";
 import { AvatarStack } from "@/components/Avatar";
 import { NewBoardModal } from "@/components/board/NewBoardModal";
 import { BoardCardMenu } from "@/components/board/BoardCardMenu";
@@ -56,6 +57,7 @@ export function BoardsPage() {
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {boards.map((b) => {
               const people = b.memberIds.map((id) => byId.get(id)).filter((u): u is UserDoc => !!u);
+              const tone = b.color ? BOARD_COLOR_CLASSES[b.color] : null;
               return (
                 <li key={b.id} className="relative">
                   <div className="absolute right-3 top-3 z-10">
@@ -63,11 +65,11 @@ export function BoardsPage() {
                   </div>
                   <Link
                     to={`/boards/${b.id}`}
-                    className="group flex h-full flex-col rounded-2xl bg-white p-5 ring-1 ring-slate-200 transition hover:ring-brand-400 dark:bg-slate-900 dark:ring-slate-800 dark:hover:ring-brand-500"
+                    className={`group flex h-full flex-col overflow-hidden rounded-2xl border-t-[6px] p-5 ring-1 ring-slate-200 transition hover:ring-brand-400 ${tone ? `${tone.top} ${tone.bg}` : "border-t-brand-500 bg-white"}`}
                   >
                     <span className="flex gap-1" aria-hidden>
                       {[10, 6, 8].map((h, i) => (
-                        <span key={i} className="w-2 rounded-sm bg-brand-500/70 group-hover:bg-brand-600" style={{ height: h * 2 }} />
+                        <span key={i} className={`w-2 rounded-sm ${tone ? tone.bar : "bg-brand-500/70 group-hover:bg-brand-600"}`} style={{ height: h * 2 }} />
                       ))}
                     </span>
                     <span className="mt-4 flex items-center gap-2 pr-6 font-display text-lg font-semibold text-slate-900 dark:text-white">
