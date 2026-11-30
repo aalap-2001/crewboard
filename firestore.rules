@@ -126,7 +126,8 @@ service cloud.firestore {
     }
 
     function validBoard(d) {
-      return d.keys().hasOnly(['name', 'description', 'memberIds', 'labels', 'createdBy', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['name', 'description', 'memberIds', 'labels', 'color', 'createdBy', 'createdAt', 'updatedAt'])
+        && (!('color' in d) || d.color in ['slate', 'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'pink'])
         && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
         && d.description is string && d.description.size() <= 500
         && d.memberIds is list && d.memberIds.size() >= 1 && d.memberIds.size() <= 100
