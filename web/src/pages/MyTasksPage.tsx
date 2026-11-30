@@ -63,7 +63,7 @@ export function MyTasksPage() {
       else m.set(t.id, { task: t, isAssigned: false, isMentioned: true });
     }
     // Only boards I can still open.
-    return [...m.values()].filter((x) => boardName.has(x.task.boardId));
+    return [...m.values()].filter((x) => boardName.has(x.task.boardId) && !x.task.deleted);
   }, [assigned, mentioned, boardName]);
 
   const columnNames = useColumnNames([...new Set(all.map((x) => x.task.boardId))]);

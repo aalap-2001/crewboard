@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Info, Search, Users } from "lucide-react";
-import { appUrl, useSignedIn } from "@/auth/AuthProvider";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AlertTriangle, Info, MailPlus, Search, Users } from "lucide-react";
+import { appUrl, isAllowedEmail, useSignedIn } from "@/auth/AuthProvider";
 import { setUserAccess, watchUsers } from "@/lib/firestore";
+import { cancelInvite, inviteUser, resendInvite, watchInvites } from "@/lib/invites";
 import { errorMessage } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
-import { ROLES, ROLE_LABELS, normalizeRole, type Role, type UserDoc } from "@/lib/types";
+import { ROLES, ROLE_LABELS, normalizeRole, type InviteDoc, type Role, type UserDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
-import { Badge, Button, SelectField, Spinner, StateMessage } from "@/components/ui";
+import { Badge, Button, SelectField, Spinner, StateMessage, TextField } from "@/components/ui";
 
 type StatusFilter = "all" | "active" | "deactivated";
 
@@ -23,7 +24,17 @@ export function AdminUsersPage() {
   const [pending, setPending] = useState<Record<string, string>>({}); // uid → action label
   const [confirmTarget, setConfirmTarget] = useState<UserDoc | null>(null);
 
+  const [invites, setInvites] = useState<InviteDoc[]>([]);
+  const [inviteOpen, setInviteOpen] = useState(false);
+
   useEffect(() => watchUsers(setUsers, (err) => setLoadError(errorMessage(err))), []);
+  useEffect(() => watchInvites(setInvites, () => setInvites([])), []);
+
+  // Invites whose person hasn't joined yet.
+  const pendingInvites = useMemo(() => {
+    const joined = new Set((users ?? []).map((u) => u.email.toLowerCase()));
+    return invites.filter((i) => !joined.has(i.email)).sort((a, b) => a.email.localeCompare(b.email));
+  }, [invites, users]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -78,13 +89,14 @@ export function AdminUsersPage() {
             {users ? `${activeCount} active ${activeCount === 1 ? "member" : "members"}` : "Manage your team's roles."}
           </p>
         </div>
+        <Button icon={MailPlus} onClick={() => setInviteOpen(true)}>Invite people</Button>
       </div>
 
       <div className="mt-4 flex gap-3 rounded-xl bg-brand-50 p-4 text-sm text-brand-900 dark:bg-brand-950/60 dark:text-brand-100">
         <Info className="h-5 w-5 shrink-0" aria-hidden />
         <p>
-          People join by creating an account at <strong>{appUrl("/signup")}</strong> and verifying their email. New accounts
-          start as <strong>Member</strong>. <strong>Admin</strong>: manages people, creates and manages boards, sees the
+          People join by creating an account at <strong>{appUrl("/signup")}</strong> and verifying their email, or by accepting
+          an invite you send. New accounts start as <strong>Member</strong>. <strong>Admin</strong>: manages people, creates and manages boards, sees the
           dashboard and can join every board. <strong>Member</strong>: works on tasks in the boards they're added to.
         </p>
       </div>
@@ -174,6 +186,10 @@ export function AdminUsersPage() {
         )}
       </div>
 
+      {pendingInvites.length > 0 && <PendingInvites invites={pendingInvites} />}
+
+      <InviteModal open={inviteOpen} onClose={() => setInviteOpen(false)} users={users ?? []} adminUid={me.uid} />
+
       <Modal
         open={!!confirmTarget}
         onClose={() => setConfirmTarget(null)}
@@ -195,5 +211,106 @@ export function AdminUsersPage() {
         }
       />
     </>
+  );
+}
+
+function InviteModal({ open, onClose, users, adminUid }: { open: boolean; onClose: () => void; users: UserDoc[]; adminUid: string }) {
+  const toast = useToast();
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [role, setRole] = useState<Role>("member");
+  const [busy, setBusy] = useState(false);
+  const clean = email.trim().toLowerCase();
+  const exists = users.some((u) => u.email.toLowerCase() === clean);
+  const valid = isAllowedEmail(clean);
+
+  useEffect(() => {
+    if (open) { setEmail(""); setName(""); setRole("member"); }
+  }, [open]);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid || exists) return;
+    setBusy(true);
+    try {
+      const r = await inviteUser(adminUid, clean, name, role);
+      toast(r === "sent" ? `Invite sent to ${clean}` : `${clean} already started signing up, so we sent them a new link`);
+      onClose();
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => !busy && onClose()}
+      title="Invite someone to Crewboard"
+      description="They get an email with a link to choose their password. Once they've set it, they can sign in. Add them to boards from each board's settings."
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <TextField
+          label="Email"
+          type="email"
+          autoFocus
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          error={exists ? "This person already has a Crewboard account." : email.includes("@") && email.includes(".") && !valid ? "Enter a valid email address." : null}
+        />
+        <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} hint="Optional. They can change it later." />
+        <SelectField label="Role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+          {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+        </SelectField>
+        <p className="text-xs text-slate-500">
+          The email comes from Firebase (noreply@crewboard-42ded.firebaseapp.com) with the subject “Reset your password”. Ask them to check spam if it doesn't arrive.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" icon={MailPlus} loading={busy} disabled={!valid || exists}>Send invite</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function PendingInvites({ invites }: { invites: InviteDoc[] }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const run = async (id: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(id);
+    try {
+      await fn();
+      toast(ok);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section aria-labelledby="inv-h" className="mt-8">
+      <h2 id="inv-h" className="text-lg font-semibold">Invited, not joined yet <span className="font-normal text-slate-500">({invites.length})</span></h2>
+      <ul className="mt-3 divide-y divide-slate-200 rounded-xl bg-white ring-1 ring-slate-200">
+        {invites.map((i) => (
+          <li key={i.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold text-slate-900">{i.displayName || i.email}</p>
+              <p className="truncate text-sm text-slate-500">
+                {i.email} · {ROLE_LABELS[normalizeRole(i.role)]} · invite sent {relativeTime(i.lastSentAt)}
+              </p>
+            </div>
+            <Button size="sm" variant="secondary" loading={busy === i.id} onClick={() => void run(i.id, () => resendInvite(i), `Invite re-sent to ${i.email}`)}>
+              Resend
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy === i.id} onClick={() => void run(i.id, () => cancelInvite(i), `Invite for ${i.email} cancelled`)}>
+              Cancel
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, CalendarClock, CheckSquare, ExternalLink, ListTodo, UserX, Zap } from "lucide-react";
+import { AlertTriangle, BarChart3, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, ListTodo, UserX, Zap } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, todayISO } from "@/lib/dates";
-import { describeActivity, latestActivity, recentActivity, watchActivitySince, watchAllTasks, type Names } from "@/lib/dashboard";
+import { describeActivity, latestActivity, recentActivity, startOfDay, watchActivityBetween, watchAllTasks, type Names, type TaskActivity } from "@/lib/dashboard";
 import { watchAllBoards, watchColumns } from "@/lib/firestore";
 import { relativeTime, formatDateTime } from "@/lib/format";
 import { useUserName, useUsers } from "@/lib/users";
@@ -79,7 +79,7 @@ export function DashboardPage() {
   const userName = useUserName();
   const [tasks, setTasks] = useState<TaskDoc[] | null>(null);
   const [boards, setBoards] = useState<BoardDoc[]>([]);
-  const [today, setToday] = useState<ActivityDoc[]>([]);
+  const [today, setToday] = useState<TaskActivity[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [boardFilter, setBoardFilter] = useState("all");
   const [tile, setTile] = useState<TileKey>("overdue");
@@ -87,7 +87,7 @@ export function DashboardPage() {
 
   useEffect(() => {
     const onErr = (e: { message: string }) => setError(errorMessage(e));
-    const unsubs = [watchAllTasks(setTasks, onErr), watchAllBoards(setBoards, onErr), watchActivitySince(startOfToday(), setToday, onErr)];
+    const unsubs = [watchAllTasks(setTasks, onErr), watchAllBoards(setBoards, onErr), watchActivityBetween(startOfToday(), null, setToday, onErr)];
     return () => unsubs.forEach((u) => u());
   }, []);
 
@@ -109,7 +109,7 @@ export function DashboardPage() {
   const open = useMemo(
     () =>
       (tasks ?? [])
-        .filter((t) => boardsById.has(t.boardId) && (boardFilter === "all" || t.boardId === boardFilter))
+        .filter((t) => !t.deleted && boardsById.has(t.boardId) && (boardFilter === "all" || t.boardId === boardFilter))
         .filter(isOpen)
         .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.title.localeCompare(b.title)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -228,12 +228,24 @@ export function DashboardPage() {
         </TaskTable>
       </section>
 
+      {/* Open tasks by status (list / column) */}
+      <StatusChart open={open} columns={columns} boardsById={boardsById} names={names} onOpenTask={setPreview} />
+
       {/* Per person */}
       <section aria-labelledby="people-h" className="space-y-4">
         <div>
           <h2 id="people-h" className="text-lg font-semibold">By person</h2>
           <p className="text-sm text-slate-600">Each person's open tasks and the last change made to each one.</p>
         </div>
+        <UpdatesChart
+          people={people.map((p) => p.user)}
+          tasksById={new Map(tasks.map((t) => [t.id, t]))}
+          openTasks={open}
+          boardFilter={boardFilter}
+          boardsById={boardsById}
+          names={names}
+          onOpenTask={setPreview}
+        />
         {people.map((p) => (
           <PersonSection key={p.user.uid} user={p.user} openCount={p.tasks.length} overdue={p.overdue} updates={p.updates}>
             <TaskTable empty="No open tasks." showOwners={false}>
@@ -488,5 +500,360 @@ function TaskPreview({
         </div>
       )}
     </Modal>
+  );
+}
+
+// ---------- updates per person, per day ----------
+function dayLabel(iso: string) {
+  return startOfDay(iso).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
+}
+
+function UpdatesChart({
+  people,
+  tasksById,
+  openTasks,
+  boardFilter,
+  boardsById,
+  names,
+  onOpenTask,
+}: {
+  people: UserDoc[];
+  tasksById: Map<string, TaskDoc>;
+  openTasks: TaskDoc[];
+  boardFilter: string;
+  boardsById: Map<string, BoardDoc>;
+  names: Names;
+  onOpenTask: (t: TaskDoc) => void;
+}) {
+  const today = todayISO();
+  const [day, setDay] = useState(today);
+  const [activity, setActivity] = useState<TaskActivity[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<UserDoc | null>(null);
+
+  useEffect(() => {
+    setActivity(null);
+    setError(null);
+    return watchActivityBetween(startOfDay(day), startOfDay(addDaysISO(day, 1)), setActivity, (e) => setError(errorMessage(e)));
+  }, [day]);
+
+  // Only count work on tasks of the selected board(s).
+  const inScope = useMemo(
+    () => (activity ?? []).filter((a) => {
+      const t = tasksById.get(a.taskId);
+      return !!t && (boardFilter === "all" || t.boardId === boardFilter);
+    }),
+    [activity, tasksById, boardFilter]
+  );
+  const byPerson = useMemo(() => {
+    const m = new Map<string, TaskActivity[]>();
+    inScope.forEach((a) => m.set(a.actorId, [...(m.get(a.actorId) ?? []), a]));
+    return m;
+  }, [inScope]);
+
+  const rows = people.map((u) => ({ user: u, count: byPerson.get(u.uid)?.length ?? 0 }));
+  const max = Math.max(1, ...rows.map((r) => r.count));
+  const idle = rows.filter((r) => r.count === 0);
+
+  return (
+    <div className="rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+      <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3">
+        <BarChart3 className="h-5 w-5 text-brand-600" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h3 className="font-semibold">Task updates per person</h3>
+          <p className="text-xs text-slate-500">Click a bar to see what they updated that day and which of their tasks weren't touched.</p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button type="button" aria-label="Previous day" onClick={() => setDay(addDaysISO(day, -1))} className="rounded-md p-1.5 text-slate-500 ring-1 ring-slate-300 hover:bg-slate-50">
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <input
+            type="date"
+            aria-label="Day"
+            value={day}
+            max={today}
+            onChange={(e) => e.target.value && e.target.value <= today && setDay(e.target.value)}
+            className="h-8 rounded-lg border-0 px-2 text-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-brand-500"
+          />
+          <button type="button" aria-label="Next day" disabled={day >= today} onClick={() => setDay(addDaysISO(day, 1))} className="rounded-md p-1.5 text-slate-500 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40">
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      <div className="px-4 py-4">
+        {error ? (
+          <Alert>Updates couldn't load: {error}</Alert>
+        ) : !activity ? (
+          <Spinner />
+        ) : (
+          <>
+            <p className="mb-3 text-sm text-slate-600">
+              <strong className="font-semibold text-slate-800">{dayLabel(day)}</strong>:{" "}
+              {idle.length === 0 ? (
+                "everyone updated at least one task."
+              ) : (
+                <span className="text-red-700">
+                  {idle.length} of {rows.length} {idle.length === 1 ? "person" : "people"} made no task updates
+                </span>
+              )}
+            </p>
+            <ul className="space-y-1.5">
+              {rows.map((r) => (
+                <li key={r.user.uid}>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(r.user)}
+                    className="grid w-full grid-cols-[minmax(7rem,11rem)_1fr_3.5rem] items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50"
+                    aria-label={`${r.user.displayName}: ${r.count} update${r.count === 1 ? "" : "s"}. Show details`}
+                  >
+                    <span className="truncate text-sm font-medium text-slate-800">{r.user.displayName}</span>
+                    <span className="h-5 rounded bg-slate-100">
+                      {r.count > 0 ? (
+                        <span className="block h-5 rounded bg-brand-500" style={{ width: `${Math.max(4, (r.count / max) * 100)}%` }} />
+                      ) : (
+                        <span className="flex h-5 items-center rounded bg-red-50 px-2 text-[11px] font-semibold text-red-700 ring-1 ring-inset ring-red-200">No updates</span>
+                      )}
+                    </span>
+                    <span className={clsx("text-right text-sm font-semibold tabular-nums", r.count ? "text-slate-800" : "text-red-700")}>{r.count}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+
+      <PersonDayModal
+        user={selected}
+        day={day}
+        activity={selected ? byPerson.get(selected.uid) ?? [] : []}
+        openTasks={selected ? openTasks.filter((t) => t.assigneeIds.includes(selected.uid)) : []}
+        tasksById={tasksById}
+        boardsById={boardsById}
+        names={names}
+        onClose={() => setSelected(null)}
+        onOpenTask={(t) => {
+          setSelected(null);
+          onOpenTask(t);
+        }}
+      />
+    </div>
+  );
+}
+
+function PersonDayModal({
+  user,
+  day,
+  activity,
+  openTasks,
+  tasksById,
+  boardsById,
+  names,
+  onClose,
+  onOpenTask,
+}: {
+  user: UserDoc | null;
+  day: string;
+  activity: TaskActivity[];
+  openTasks: TaskDoc[];
+  tasksById: Map<string, TaskDoc>;
+  boardsById: Map<string, BoardDoc>;
+  names: Names;
+  onClose: () => void;
+  onOpenTask: (t: TaskDoc) => void;
+}) {
+  // Oldest first, grouped by task.
+  const groups = useMemo(() => {
+    const m = new Map<string, TaskActivity[]>();
+    [...activity].reverse().forEach((a) => m.set(a.taskId, [...(m.get(a.taskId) ?? []), a]));
+    return [...m.entries()];
+  }, [activity]);
+  const touched = new Set(activity.map((a) => a.taskId));
+  const untouched = openTasks.filter((t) => !touched.has(t.id));
+  const time = (a: ActivityDoc) => a.createdAt?.toDate().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) ?? "";
+
+  return (
+    <Modal open={!!user} onClose={onClose} title={user ? `${user.displayName} · ${dayLabel(day)}` : ""} description={user?.email} size="lg">
+      {user && (
+        <div className="space-y-6">
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">
+              Updates that day <span className="font-normal text-slate-500">({activity.length})</span>
+            </h3>
+            {groups.length === 0 ? (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">No task updates on this day.</p>
+            ) : (
+              <ul className="space-y-3">
+                {groups.map(([taskId, entries]) => {
+                  const t = tasksById.get(taskId);
+                  return (
+                    <li key={taskId} className="rounded-lg bg-slate-50 p-3">
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        {t ? (
+                          <button onClick={() => onOpenTask(t)} className={clsx("text-left font-semibold text-slate-900 hover:underline", t.deleted && "line-through")}>
+                            {t.title}
+                          </button>
+                        ) : (
+                          <span className="font-semibold text-slate-500">A task that no longer exists</span>
+                        )}
+                        {t && <span className="text-xs text-slate-500">{boardsById.get(t.boardId)?.name}</span>}
+                      </div>
+                      <ol className="mt-1.5 space-y-1">
+                        {entries.flatMap((a) =>
+                          describeActivity(a, names).map((line, i) => (
+                            <li key={`${a.id}-${i}`} className="flex gap-2 text-sm text-slate-600">
+                              <span className="w-16 shrink-0 text-xs leading-5 tabular-nums text-slate-400">{i === 0 ? time(a) : ""}</span>
+                              <span className="min-w-0 break-words">{line}</span>
+                            </li>
+                          ))
+                        )}
+                      </ol>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">
+              Their open tasks not updated that day <span className="font-normal text-slate-500">({untouched.length})</span>
+            </h3>
+            {untouched.length === 0 ? (
+              <p className="text-sm text-slate-500">{openTasks.length ? "They touched every open task assigned to them." : "No open tasks assigned to them."}</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 rounded-lg ring-1 ring-slate-200">
+                {untouched.map((t) => (
+                  <li key={t.id}>
+                    <button onClick={() => onOpenTask(t)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-slate-50">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900">{t.title}</span>
+                        <span className="block text-xs text-slate-500">{boardsById.get(t.boardId)?.name}</span>
+                      </span>
+                      <DueChip dueDate={t.dueDate} done={t.done} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ---------- open tasks by status ----------
+function StatusChart({
+  open,
+  columns,
+  boardsById,
+  names,
+  onOpenTask,
+}: {
+  open: TaskDoc[];
+  columns: Map<string, ColumnDoc>;
+  boardsById: Map<string, BoardDoc>;
+  names: Names;
+  onOpenTask: (t: TaskDoc) => void;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  // Lists with the same name on different boards are counted together ("In Review" everywhere).
+  const groups = useMemo(() => {
+    const m = new Map<string, { name: string; tasks: TaskDoc[]; positions: number[] }>();
+    open.forEach((t) => {
+      const c = columns.get(t.columnId);
+      const name = c?.name ?? "Unknown list";
+      const key = name.trim().toLowerCase();
+      const g = m.get(key) ?? { name, tasks: [], positions: [] };
+      g.tasks.push(t);
+      if (c) g.positions.push(c.position);
+      m.set(key, g);
+    });
+    const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : Infinity);
+    return [...m.entries()]
+      .map(([key, g]) => ({ key, ...g, order: avg(g.positions) }))
+      .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  }, [open, columns]);
+  const max = Math.max(1, ...groups.map((g) => g.tasks.length));
+  const isReview = (name: string) => /review|qa|test|approval/i.test(name);
+  const current = groups.find((g) => g.key === selected);
+  const today = todayISO();
+
+  return (
+    <section aria-labelledby="status-h" className="rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+      <header className="flex items-center gap-3 border-b border-slate-200 px-4 py-3">
+        <BarChart3 className="h-5 w-5 text-brand-600" aria-hidden />
+        <div>
+          <h2 id="status-h" className="font-semibold">Pending tasks by status</h2>
+          <p className="text-xs text-slate-500">Open tasks in each list, with lists of the same name added up across boards. Lists waiting for review are highlighted. Click a bar to see the tasks.</p>
+        </div>
+      </header>
+      <div className="px-4 py-4">
+        {groups.length === 0 ? (
+          <p className="text-sm text-slate-500">No open tasks.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {groups.map((g) => {
+              const overdue = g.tasks.filter((t) => t.dueDate && t.dueDate < today).length;
+              return (
+                <li key={g.key}>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(g.key)}
+                    className="grid w-full grid-cols-[minmax(7rem,11rem)_1fr_5.5rem] items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50"
+                    aria-label={`${g.name}: ${g.tasks.length} open tasks. Show them`}
+                  >
+                    <span className="truncate text-sm font-medium text-slate-800">
+                      {g.name}
+                      {isReview(g.name) && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-800">Review</span>}
+                    </span>
+                    <span className="h-5 rounded bg-slate-100">
+                      <span
+                        className={clsx("block h-5 rounded", isReview(g.name) ? "bg-amber-500" : "bg-brand-500")}
+                        style={{ width: `${Math.max(4, (g.tasks.length / max) * 100)}%` }}
+                      />
+                    </span>
+                    <span className="text-right text-sm tabular-nums">
+                      <strong className="font-semibold text-slate-800">{g.tasks.length}</strong>
+                      {overdue > 0 && <span className="ml-1 text-xs font-semibold text-red-700">({overdue} late)</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <Modal open={!!current} onClose={() => setSelected(null)} title={current ? `${current.name}: ${current.tasks.length} open task${current.tasks.length === 1 ? "" : "s"}` : ""} size="lg">
+        {current && (
+          <ul className="divide-y divide-slate-100 rounded-lg ring-1 ring-slate-200">
+            {[...current.tasks]
+              .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"))
+              .map((t) => (
+                <li key={t.id}>
+                  <button
+                    onClick={() => {
+                      setSelected(null);
+                      onOpenTask(t);
+                    }}
+                    className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-slate-50"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-slate-900">{t.title}</span>
+                      <span className="block truncate text-xs text-slate-500">
+                        {boardsById.get(t.boardId)?.name} · {t.assigneeIds.length ? t.assigneeIds.map(names.user).join(", ") : "No owner"}
+                      </span>
+                    </span>
+                    <DueChip dueDate={t.dueDate} done={t.done} />
+                  </button>
+                </li>
+              ))}
+          </ul>
+        )}
+      </Modal>
+    </section>
   );
 }
