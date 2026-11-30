@@ -9,17 +9,17 @@ import { useBoard } from "@/components/board/BoardContext";
 export function useTaskUpdate(taskId: string) {
   const { user } = useSignedIn();
   const toast = useToast();
-  const { tasksById } = useBoard();
+  const { tasksById, board } = useBoard();
   return useCallback(
     async (patch: TaskPatch) => {
       try {
-        await updateTask(user.uid, taskId, patch, tasksById.get(taskId));
+        await updateTask(user.uid, taskId, patch, tasksById.get(taskId), board.name);
         return true;
       } catch (err) {
         toast(errorMessage(err), "error");
         return false;
       }
     },
-    [user.uid, taskId, toast, tasksById]
+    [user.uid, taskId, toast, tasksById, board.name]
   );
 }

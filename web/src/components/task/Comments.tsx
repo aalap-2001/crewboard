@@ -16,7 +16,7 @@ import { MarkdownEditor } from "./Description";
 function CommentItem({ comment, task }: { comment: CommentDoc; task: TaskDoc }) {
   const taskId = task.id;
   const { user } = useSignedIn();
-  const { usersById, members } = useBoard();
+  const { usersById, members, board } = useBoard();
   const toast = useToast();
   const author = usersById.get(comment.authorId);
   const mine = comment.authorId === user.uid;
@@ -26,7 +26,7 @@ function CommentItem({ comment, task }: { comment: CommentDoc; task: TaskDoc }) 
 
   const save = async () => {
     try {
-      await editComment(user.uid, taskId, comment.id, draft.trim(), parseMentions(draft, task.memberIds));
+      await editComment(user.uid, taskId, comment.id, draft.trim(), parseMentions(draft, task.memberIds), { taskId, boardId: task.boardId, taskTitle: task.title, boardName: board.name }, comment.mentionedUserIds);
       setEditing(false);
     } catch (err) {
       toast(errorMessage(err), "error");
@@ -79,7 +79,7 @@ function CommentItem({ comment, task }: { comment: CommentDoc; task: TaskDoc }) 
 
 export function Comments({ task }: { task: TaskDoc }) {
   const { user, profile } = useSignedIn();
-  const { members } = useBoard();
+  const { members, board } = useBoard();
   const toast = useToast();
   const [comments, setComments] = useState<CommentDoc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +93,7 @@ export function Comments({ task }: { task: TaskDoc }) {
     if (!body) return;
     setBusy(true);
     try {
-      await addComment(user.uid, task.id, body, parseMentions(body, task.memberIds));
+      await addComment(user.uid, task.id, body, parseMentions(body, task.memberIds), { taskId: task.id, boardId: task.boardId, taskTitle: task.title, boardName: board.name });
       setDraft("");
     } catch (err) {
       toast(errorMessage(err), "error");
