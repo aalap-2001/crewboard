@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, LayoutGrid, Plus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { watchMyBoards } from "@/lib/firestore";
+import { watchAllBoards, watchMyBoards } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { useUsers } from "@/lib/users";
 import type { BoardDoc, UserDoc } from "@/lib/types";
 import { AvatarStack } from "@/components/Avatar";
 import { NewBoardModal } from "@/components/board/NewBoardModal";
-import { Button, Spinner, StateMessage } from "@/components/ui";
+import { Badge, Button, Spinner, StateMessage } from "@/components/ui";
 
 export function BoardsPage() {
   const { user, profile, role } = useSignedIn();
@@ -18,14 +18,21 @@ export function BoardsPage() {
   const [creating, setCreating] = useState(false);
   const canCreate = role === "admin" || role === "manager";
 
-  useEffect(() => watchMyBoards(user.uid, setBoards, (e) => setError(errorMessage(e))), [user.uid]);
+  const isAdmin = role === "admin";
+
+  useEffect(() => {
+    const onErr = (e: Parameters<typeof errorMessage>[0]) => setError(errorMessage(e));
+    return isAdmin ? watchAllBoards(setBoards, onErr) : watchMyBoards(user.uid, setBoards, onErr);
+  }, [user.uid, isAdmin]);
 
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Hi, {profile.displayName.split(" ")[0]}</h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Boards you're a member of.</p>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            {isAdmin ? "Every board in Crewboard. As an admin you can open and join any of them." : "Boards you're a member of."}
+          </p>
         </div>
         {canCreate && <Button icon={Plus} onClick={() => setCreating(true)}>New board</Button>}
       </div>
@@ -59,7 +66,10 @@ export function BoardsPage() {
                         <span key={i} className="w-2 rounded-sm bg-brand-500/70 group-hover:bg-brand-600" style={{ height: h * 2 }} />
                       ))}
                     </span>
-                    <span className="mt-4 font-display text-lg font-semibold text-slate-900 dark:text-white">{b.name}</span>
+                    <span className="mt-4 flex items-center gap-2 font-display text-lg font-semibold text-slate-900 dark:text-white">
+                      <span className="truncate">{b.name}</span>
+                      {isAdmin && !b.memberIds.includes(user.uid) && <Badge tone="muted">Not joined</Badge>}
+                    </span>
                     {b.description && <span className="mt-1 line-clamp-2 text-sm text-slate-600 dark:text-slate-400">{b.description}</span>}
                     <span className="mt-auto flex items-center justify-between pt-5 text-xs text-slate-500">
                       <AvatarStack people={people} max={4} />
