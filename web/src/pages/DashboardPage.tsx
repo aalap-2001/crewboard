@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { AlertTriangle, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, ListTodo, UserX } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, todayISO } from "@/lib/dates";
-import { describeActivity, latestActivity, recentActivity, startOfDay, watchActivityBetween, watchAllTasks, type Names, type TaskActivity } from "@/lib/dashboard";
+import { asUpdate, describeActivity, latestUpdate, recentActivity, startOfDay, watchActivityBetween, watchAllTasks, type Names, type TaskActivity } from "@/lib/dashboard";
 import { watchAllBoards, watchColumns } from "@/lib/firestore";
 import { relativeTime, formatDateTime } from "@/lib/format";
 import { useUserName, useUsers } from "@/lib/users";
@@ -54,7 +54,7 @@ function useLatestActivity(tasks: TaskDoc[]) {
     stale.forEach((t) => seen.current.set(t.id, t.updatedAt?.toMillis() ?? 0));
     if (!stale.length) return;
     void Promise.all(
-      stale.map(async (t) => [t.id, await latestActivity(t.id).catch(() => null)] as const)
+      stale.map(async (t) => [t.id, await latestUpdate(t.id).catch(() => null)] as const)
     ).then((pairs) => {
       if (alive) setLatest((m) => { const n = new Map(m); pairs.forEach(([id, a]) => n.set(id, a)); return n; });
     });
@@ -135,7 +135,11 @@ export function DashboardPage() {
   if (!tasks || !users) return <Spinner />;
 
   const ctx: Ctx = { boardsById, columns, latest, names, open: setPreview };
-  const people = users.filter((u) => u.active).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  // With one board selected, only that board's members are listed.
+  const selectedBoard = boardFilter === "all" ? null : boardsById.get(boardFilter);
+  const people = users
+    .filter((u) => u.active && (!selectedBoard || selectedBoard.memberIds.includes(u.uid)))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   const tiles: { key: ListKey; label: string; icon: typeof ListTodo; tone: string }[] = [
     { key: "open", label: "Open tasks", icon: ListTodo, tone: "text-slate-900" },
@@ -234,9 +238,9 @@ function TaskList({ tasks, ctx, empty, flag }: { tasks: TaskDoc[]; ctx: Ctx; emp
                 </span>
                 <span className="block truncate text-xs text-slate-400">
                   {last
-                    ? `Last: ${line} — ${ctx.names.user(last.actorId)}, ${relativeTime(last.createdAt)}`
+                    ? `Last update: ${line} — ${ctx.names.user(last.actorId)}, ${relativeTime(last.createdAt)}`
                     : last === null
-                      ? `Last updated ${relativeTime(t.updatedAt)} by ${ctx.names.user(t.updatedBy)}`
+                      ? "No comment or status update yet"
                       : "…"}
                 </span>
               </span>
@@ -292,7 +296,8 @@ function UpdatesChart({
     (activity ?? []).forEach((a) => {
       const t = tasksById.get(a.taskId);
       if (!t || (boardFilter !== "all" && t.boardId !== boardFilter)) return;
-      m.set(a.actorId, [...(m.get(a.actorId) ?? []), a]);
+      const u = asUpdate(a);
+      if (u) m.set(a.actorId, [...(m.get(a.actorId) ?? []), u]);
     });
     return m;
   }, [activity, tasksById, boardFilter]);
@@ -304,7 +309,10 @@ function UpdatesChart({
   return (
     <section className={card} aria-labelledby="upd-h">
       <header className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-        <h2 id="upd-h" className="font-semibold">Updates by person</h2>
+        <div>
+          <h2 id="upd-h" className="font-semibold">Updates by person</h2>
+          <p className="text-xs text-slate-500">Comments and status changes</p>
+        </div>
         <div className="flex items-center gap-1 text-sm">
           <button aria-label="Previous day" onClick={() => setDay(addDaysISO(day, -1))} className="rounded p-1 text-slate-500 hover:bg-slate-100">
             <ChevronLeft className="h-4 w-4" />
@@ -333,7 +341,7 @@ function UpdatesChart({
         ) : (
           <>
             <p className={clsx("mb-2 text-sm", idle ? "text-red-700" : "text-emerald-700")}>
-              {idle ? `${idle} of ${rows.length} haven't updated a task` : "Everyone updated at least one task"}
+              {idle ? `${idle} of ${rows.length} haven't commented or changed a task's status` : "Everyone posted at least one update"}
             </p>
             <ul>
               {rows.map((r) => (
@@ -396,9 +404,9 @@ function PersonModal({
       {user && (
         <div className="space-y-6">
           <section>
-            <h3 className="mb-2 text-sm font-semibold">What they updated ({activity.length})</h3>
+            <h3 className="mb-2 text-sm font-semibold">Comments and status changes ({activity.length})</h3>
             {groups.length === 0 ? (
-              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">No task updates on this day.</p>
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">No comments or status changes on this day.</p>
             ) : (
               <ul className="space-y-2">
                 {groups.map(([taskId, entries]) => {
