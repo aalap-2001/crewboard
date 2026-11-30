@@ -135,12 +135,14 @@ export function LabelPicker({ task }: { task: TaskDoc }) {
                 onChange={(e) => setName(e.target.value)}
                 className="w-full rounded-lg border-0 bg-slate-50 px-3 py-1.5 text-sm ring-1 ring-slate-200 focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 dark:ring-slate-700"
               />
-              <div className="flex items-center justify-between gap-2">
-                <ColorPicker value={color} onChange={setColor} />
-                <button type="submit" disabled={!name.trim()} aria-label="Create label" className="rounded-md bg-brand-600 p-1.5 text-white disabled:opacity-50">
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
+              <ColorPicker value={color} onChange={setColor} />
+              <button
+                type="submit"
+                disabled={!name.trim()}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" aria-hidden /> Add label
+              </button>
             </form>
           </div>
         )}
