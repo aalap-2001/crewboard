@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { errorMessage } from "@/lib/api";
 import { formatDue } from "@/lib/dates";
 import { watchActivity } from "@/lib/firestore";
-import { relativeTime } from "@/lib/format";
+import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { PRIORITY_LABELS, type ActivityChange, type ActivityDoc, type Priority } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
@@ -29,7 +29,7 @@ function useDescribe() {
       case "dueDate":
         return c.to ? <>set the due date to <B>{formatDue(c.to)}</B></> : <>removed the due date</>;
       case "description":
-        return <>edited the description</>;
+        return c.action === "added" ? <>added a description</> : c.action === "removed" ? <>removed the description</> : <>edited the description</>;
       case "assignees":
         return (
           <>
@@ -49,6 +49,8 @@ function useDescribe() {
       case "checklist":
         if (c.action === "renamed") return <>renamed checklist item <B>{c.from}</B> to <B>{c.text}</B></>;
         return <>{c.action === "added" ? "added" : c.action === "removed" ? "removed" : c.action === "checked" ? "checked off" : "unchecked"} <B>{c.text}</B>{c.action === "added" ? " to the checklist" : ""}</>;
+      case "comment":
+        return c.text ? <>“{c.text}”</> : null;
       case "attachments":
         return (
           <>
@@ -80,8 +82,18 @@ export function ActivityList({ taskId }: { taskId: string }) {
     <ol className="space-y-3">
       {items.map((a) => {
         const actor = usersById.get(a.actorId);
+        const comment = a.changes.find((c) => c.field === "comment")?.text;
+        const quote = comment ? <> <span className="text-slate-500">“{comment}”</span></> : null;
         const lines: ReactNode[] =
-          a.type === "created" ? ["created this task"] : a.type === "commented" ? ["commented"] : a.changes.map(describe);
+          a.type === "created"
+            ? ["created this task"]
+            : a.type === "commented"
+              ? [<>commented{quote}</>]
+              : a.type === "comment_edited"
+                ? [<>edited a comment{quote}</>]
+                : a.type === "comment_deleted"
+                  ? [<>deleted a comment{quote}</>]
+                  : a.changes.map(describe);
         return (
           <li key={a.id} className="flex gap-3 text-sm text-slate-600 dark:text-slate-400">
             <Avatar name={a.actorId === "system" ? "Crewboard" : actor?.displayName ?? "?"} url={actor?.avatarUrl} seed={a.actorId} size="sm" />
@@ -91,7 +103,7 @@ export function ActivityList({ taskId }: { taskId: string }) {
                   <B>{name(a.actorId)}</B> {line}
                 </p>
               ))}
-              <p className="text-xs text-slate-400">{relativeTime(a.createdAt)}</p>
+              <p className="text-xs text-slate-400" title={formatDateTime(a.createdAt)}>{relativeTime(a.createdAt)}</p>
             </div>
           </li>
         );

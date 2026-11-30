@@ -26,7 +26,7 @@ function CommentItem({ comment, task }: { comment: CommentDoc; task: TaskDoc }) 
 
   const save = async () => {
     try {
-      await editComment(taskId, comment.id, draft.trim(), parseMentions(draft, task.memberIds));
+      await editComment(user.uid, taskId, comment.id, draft.trim(), parseMentions(draft, task.memberIds));
       setEditing(false);
     } catch (err) {
       toast(errorMessage(err), "error");
@@ -62,7 +62,7 @@ function CommentItem({ comment, task }: { comment: CommentDoc; task: TaskDoc }) 
             <button className="hover:text-slate-800 dark:hover:text-slate-200" onClick={() => setEditing(true)}>Edit</button>
             {confirming ? (
               <>
-                <button className="text-red-600 hover:text-red-700" onClick={() => void deleteComment(taskId, comment.id).catch((e) => toast(errorMessage(e), "error"))}>
+                <button className="text-red-600 hover:text-red-700" onClick={() => void deleteComment(user.uid, taskId, comment.id, comment.body).catch((e) => toast(errorMessage(e), "error"))}>
                   Confirm delete
                 </button>
                 <button onClick={() => setConfirming(false)}>Keep</button>
