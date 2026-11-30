@@ -15,6 +15,7 @@ import { useToast } from "./Toast";
 const LIMIT = 30;
 
 function describe(n: NotificationDoc) {
+  if (n.type === "assigned" && n.source === "checklist") return "assigned you a checklist item on";
   if (n.type === "assigned") return n.alsoMentioned ? "assigned you and mentioned you in" : "assigned you to";
   return n.source === "comment" ? "mentioned you in a comment on" : "mentioned you in";
 }
