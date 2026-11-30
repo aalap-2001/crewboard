@@ -57,11 +57,13 @@ export function BoardPage() {
       .map((id) => usersById.get(id))
       .filter((u): u is UserDoc => !!u)
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
+    // Deleted tasks are only shown to admins (struck through, so they can reopen them).
+    const visible = role === "admin" ? tasks : tasks.filter((t) => !t.deleted);
     return {
       board,
       columns,
-      tasks,
-      tasksById: new Map(tasks.map((t) => [t.id, t])),
+      tasks: visible,
+      tasksById: new Map(visible.map((t) => [t.id, t])),
       columnsById: new Map(columns.map((c) => [c.id, c])),
       members,
       usersById,
