@@ -71,7 +71,7 @@ export interface ColumnDoc extends WithId {
   createdAt: Timestamp | null;
 }
 
-export interface ChecklistItem { id: string; text: string; done: boolean }
+export interface ChecklistItem { id: string; text: string; done: boolean; /** Teammate this item is assigned to. */ assigneeId?: string | null }
 export interface Attachment { id: string; url: string; title: string }
 
 export interface TaskDoc extends WithId {
@@ -121,7 +121,7 @@ export interface ActivityChange {
   to?: string | null;
   added?: string[];
   removed?: string[];
-  action?: "added" | "removed" | "checked" | "unchecked" | "renamed";
+  action?: "added" | "removed" | "checked" | "unchecked" | "renamed" | "assigned" | "unassigned";
   text?: string;
 }
 
@@ -153,7 +153,7 @@ export interface NotificationDoc extends WithId {
   boardId: string;
   taskTitle: string;
   boardName: string;
-  source: "task" | "description" | "comment";
+  source: "task" | "description" | "comment" | "checklist";
   commentId: string | null;
   snippet: string;
   read: boolean;

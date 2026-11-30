@@ -36,10 +36,16 @@ export function diffTask(b: TaskDoc, a: TaskDoc): ActivityChange[] {
   const aItems = new Map((a.checklist ?? []).map((i) => [i.id, i]));
   for (const [id, item] of aItems) {
     const prev = bItems.get(id);
-    if (!prev) out.push({ field: "checklist", action: "added", text: item.text });
+    if (!prev) {
+      out.push({ field: "checklist", action: "added", text: item.text });
+      if (item.assigneeId) out.push({ field: "checklist", action: "assigned", text: item.text, to: item.assigneeId });
+    }
     else {
       if (prev.text !== item.text) out.push({ field: "checklist", action: "renamed", from: prev.text, text: item.text });
       if (prev.done !== item.done) out.push({ field: "checklist", action: item.done ? "checked" : "unchecked", text: item.text });
+      if ((prev.assigneeId ?? null) !== (item.assigneeId ?? null)) {
+        out.push({ field: "checklist", action: item.assigneeId ? "assigned" : "unassigned", text: item.text, from: prev.assigneeId ?? null, to: item.assigneeId ?? null });
+      }
     }
   }
   for (const [id, item] of bItems) if (!aItems.has(id)) out.push({ field: "checklist", action: "removed", text: item.text });

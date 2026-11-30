@@ -110,6 +110,8 @@ function describeChange(c: ActivityChange, n: Names): string {
       );
     case "checklist":
       if (c.action === "renamed") return `Renamed checklist item “${c.from}” to “${c.text}”`;
+      if (c.action === "assigned") return `Assigned checklist item “${c.text}” to ${n.user(c.to ?? "")}`;
+      if (c.action === "unassigned") return `Unassigned checklist item “${c.text}”`;
       if (c.action === "added") return `Added “${c.text}” to the checklist`;
       if (c.action === "removed") return `Removed checklist item “${c.text}”`;
       return `${c.action === "checked" ? "Checked off" : "Unchecked"} “${c.text}”`;

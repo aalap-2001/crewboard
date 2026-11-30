@@ -449,6 +449,20 @@ export async function updateTask(uid: string, taskId: string, patch: TaskPatch, 
         { assigned, mentioned, source: "description", snippet: mentioned.length ? commentSnippet(patch.description ?? "") : "" }
       );
     }
+    // Notify whoever a checklist item was just assigned to.
+    if (patch.checklist) {
+      const prevById = new Map(before.checklist.map((i) => [i.id, i]));
+      for (const item of patch.checklist) {
+        if (item.assigneeId && item.assigneeId !== (prevById.get(item.id)?.assigneeId ?? null)) {
+          addNotifications(
+            batch,
+            uid,
+            { taskId, boardId: before.boardId, taskTitle: patch.title ?? before.title, boardName: boardName ?? "" },
+            { assigned: [item.assigneeId], source: "checklist", snippet: item.text }
+          );
+        }
+      }
+    }
   }
   await batch.commit();
 }
@@ -510,7 +524,7 @@ function addNotifications(
   batch: WriteBatch,
   uid: string,
   ctx: NotifyContext,
-  opts: { assigned?: string[]; mentioned?: string[]; source: "task" | "description" | "comment"; snippet?: string; commentId?: string | null }
+  opts: { assigned?: string[]; mentioned?: string[]; source: "task" | "description" | "comment" | "checklist"; snippet?: string; commentId?: string | null }
 ) {
   const assigned = new Set((opts.assigned ?? []).filter((id) => id !== uid));
   const mentioned = new Set((opts.mentioned ?? []).filter((id) => id !== uid));
@@ -526,7 +540,7 @@ function addNotifications(
       boardId: ctx.boardId,
       taskTitle: ctx.taskTitle.slice(0, 200),
       boardName: ctx.boardName.slice(0, 80),
-      source: isAssigned ? "task" : opts.source,
+      source: opts.source === "checklist" ? "checklist" : isAssigned ? "task" : opts.source,
       commentId: opts.commentId ?? null,
       snippet: (opts.snippet ?? "").slice(0, 300),
       read: false,
