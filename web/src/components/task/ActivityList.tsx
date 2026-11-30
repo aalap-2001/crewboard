@@ -48,6 +48,8 @@ function useDescribe() {
         );
       case "checklist":
         if (c.action === "renamed") return <>renamed checklist item <B>{c.from}</B> to <B>{c.text}</B></>;
+        if (c.action === "assigned") return <>assigned checklist item <B>{c.text}</B> to <B>{name(c.to ?? "")}</B></>;
+        if (c.action === "unassigned") return <>unassigned checklist item <B>{c.text}</B></>;
         return <>{c.action === "added" ? "added" : c.action === "removed" ? "removed" : c.action === "checked" ? "checked off" : "unchecked"} <B>{c.text}</B>{c.action === "added" ? " to the checklist" : ""}</>;
       case "comment":
         return c.text ? <>“{c.text}”</> : null;
