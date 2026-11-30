@@ -372,7 +372,34 @@ service cloud.firestore {
         && changedKeys().hasOnly(['read', 'readAt'])
         && request.resource.data.read is bool
         && (request.resource.data.readAt == null || request.resource.data.readAt == request.time);
-      allow create, delete: if false;
+      // The app writes a notification in the same batch as an assignment or @mention.
+      // The actor and the recipient must both be on the task (checked against the task after the batch).
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['recipientId', 'type', 'alsoMentioned', 'actorId', 'taskId', 'boardId',
+             'taskTitle', 'boardName', 'source', 'commentId', 'snippet', 'read', 'readAt', 'emailStatus', 'createdAt'])
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.recipientId is string
+        && request.resource.data.recipientId != request.auth.uid
+        && request.resource.data.type in ['assigned', 'mentioned']
+        && request.resource.data.alsoMentioned is bool
+        && request.resource.data.source in ['task', 'description', 'comment']
+        && request.resource.data.taskTitle is string && request.resource.data.taskTitle.size() <= 200
+        && request.resource.data.boardName is string && request.resource.data.boardName.size() <= 80
+        && request.resource.data.snippet is string && request.resource.data.snippet.size() <= 300
+        && request.resource.data.read == false
+        && request.resource.data.readAt == null
+        && request.resource.data.emailStatus == 'skipped'
+        && request.resource.data.createdAt == request.time
+        && notifyTaskOk(request.resource.data);
+      allow delete: if false;
+    }
+
+    // One lookup: the task (as it will be after the batch) has the right board and both people.
+    function notifyTaskOk(d) {
+      let t = getAfter(/databases/$(database)/documents/tasks/$(d.taskId)).data;
+      return t.boardId == d.boardId
+        && request.auth.uid in t.memberIds
+        && d.recipientId in t.memberIds;
     }
 
     // ---------- server-only collections ----------
