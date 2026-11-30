@@ -4,7 +4,7 @@ import { formatDue } from "@/lib/dates";
 import { watchActivity } from "@/lib/firestore";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
-import { PRIORITY_LABELS, type ActivityChange, type ActivityDoc, type Priority } from "@/lib/types";
+import { PRIORITY_LABELS, type ActivityChange, type ActivityDoc, type Priority, type TaskDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { Spinner } from "@/components/ui";
 import { useBoard } from "@/components/board/BoardContext";
@@ -51,6 +51,14 @@ function useDescribe() {
         return <>{c.action === "added" ? "added" : c.action === "removed" ? "removed" : c.action === "checked" ? "checked off" : "unchecked"} <B>{c.text}</B>{c.action === "added" ? " to the checklist" : ""}</>;
       case "comment":
         return c.text ? <>“{c.text}”</> : null;
+      case "files":
+        return (
+          <>
+            {c.added?.length ? <>uploaded <B>{list(c.added)}</B></> : null}
+            {c.added?.length && c.removed?.length ? " and " : null}
+            {c.removed?.length ? <>removed file <B>{list(c.removed)}</B></> : null}
+          </>
+        );
       case "attachments":
         return (
           <>
@@ -65,7 +73,8 @@ function useDescribe() {
   };
 }
 
-export function ActivityList({ taskId }: { taskId: string }) {
+export function ActivityList({ task }: { task: TaskDoc }) {
+  const taskId = task.id;
   const { usersById } = useBoard();
   const name = useUserName();
   const describe = useDescribe();
@@ -76,17 +85,24 @@ export function ActivityList({ taskId }: { taskId: string }) {
 
   if (error) return <p role="alert" className="text-sm text-red-600">Activity couldn't load: {error}</p>;
   if (!items) return <Spinner />;
-  if (items.length === 0) return <p className="text-sm text-slate-500">No activity yet.</p>;
+  // Tasks created before the activity log existed have no "created" entry: show one from the task itself.
+  const all: ActivityDoc[] = items.some((a) => a.type === "created")
+    ? items
+    : [...items, { id: "_created", type: "created", actorId: task.createdBy, changes: [], createdAt: task.createdAt }];
 
   return (
     <ol className="space-y-3">
-      {items.map((a) => {
+      {all.map((a) => {
         const actor = usersById.get(a.actorId);
         const comment = a.changes.find((c) => c.field === "comment")?.text;
         const quote = comment ? <> <span className="text-slate-500">“{comment}”</span></> : null;
         const lines: ReactNode[] =
           a.type === "created"
             ? ["created this task"]
+            : a.type === "deleted"
+              ? [<span className="font-semibold text-red-700">deleted this task</span>]
+              : a.type === "restored"
+                ? ["reopened this task"]
             : a.type === "commented"
               ? [<>commented{quote}</>]
               : a.type === "comment_edited"

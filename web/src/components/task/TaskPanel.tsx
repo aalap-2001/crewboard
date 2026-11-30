@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { Link2, SearchX, Trash2, X } from "lucide-react";
+import { Link2, RotateCcw, SearchX, Trash2, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { deleteTask } from "@/lib/firestore";
+import { setTaskDeleted } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { dueTone } from "@/lib/dates";
 import { formatDateTime, relativeTime } from "@/lib/format";
@@ -84,6 +84,12 @@ function TaskBody({ task }: { task: TaskDoc }) {
 
   return (
     <div className="space-y-7">
+      {task.deleted && (
+        <div role="status" className="rounded-lg bg-red-50 px-3.5 py-3 text-sm text-red-800">
+          <strong>This task was deleted</strong> by {name(task.deletedBy ?? "")} {relativeTime(task.deletedAt)}. It stays on the board struck
+          through; an admin can reopen it.
+        </div>
+      )}
       <div>
         <TitleEditor task={task} />
         <p className="mt-1 px-2 text-xs text-slate-500">
@@ -147,7 +153,7 @@ function TaskBody({ task }: { task: TaskDoc }) {
           </button>
           <button role="tab" aria-selected={tab === "activity"} className={tabCls("activity")} onClick={() => setTab("activity")}>Activity</button>
         </div>
-        <div role="tabpanel">{tab === "comments" ? <Comments task={task} /> : <ActivityList taskId={task.id} />}</div>
+        <div role="tabpanel">{tab === "comments" ? <Comments task={task} /> : <ActivityList task={task} />}</div>
       </div>
     </div>
   );
@@ -192,7 +198,20 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
     }
   };
 
-  const canDelete = !!task && (task.createdBy === user.uid || canManage);
+  // Only admins delete, and deleting is a soft delete that can be reopened.
+  const canDelete = !!task && canManage;
+  const [busy, setBusy] = useState(false);
+  const toggleDeleted = async (deleted: boolean) => {
+    setBusy(true);
+    try {
+      await setTaskDeleted(user.uid, taskId, deleted);
+      toast(deleted ? "Task deleted. Admins can reopen it." : "Task reopened");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-40">
@@ -209,7 +228,12 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
         <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
           <p className="min-w-0 flex-1 truncate text-sm text-slate-500">{board.name}</p>
           <Button size="sm" variant="ghost" icon={Link2} onClick={() => void copyLink()}>Copy link</Button>
-          {canDelete && (
+          {canDelete && task?.deleted && (
+            <Button size="sm" variant="secondary" icon={RotateCcw} loading={busy} onClick={() => void toggleDeleted(false)}>
+              Reopen task
+            </Button>
+          )}
+          {canDelete && !task?.deleted && (
             <Button size="sm" variant="ghost" aria-label="Delete task" onClick={() => setConfirmDelete(true)}>
               <Trash2 className="h-4 w-4" aria-hidden />
             </Button>
@@ -231,7 +255,7 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         title="Delete this task?"
-        description="Its checklist, links, comments and activity are deleted too. This can't be undone."
+        description="The task stays on the board, struck through, and the deletion is recorded in its activity. An admin can reopen it at any time."
         footer={
           <>
             <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Keep task</Button>
@@ -239,13 +263,7 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
               variant="danger"
               onClick={async () => {
                 setConfirmDelete(false);
-                try {
-                  await deleteTask(taskId);
-                  toast("Task deleted");
-                  close();
-                } catch (err) {
-                  toast(errorMessage(err), "error");
-                }
+                await toggleDeleted(true);
               }}
             >
               Delete task
