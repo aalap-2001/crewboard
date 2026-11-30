@@ -382,7 +382,7 @@ service cloud.firestore {
         && request.resource.data.recipientId != request.auth.uid
         && request.resource.data.type in ['assigned', 'mentioned']
         && request.resource.data.alsoMentioned is bool
-        && request.resource.data.source in ['task', 'description', 'comment']
+        && request.resource.data.source in ['task', 'description', 'comment', 'checklist']
         && request.resource.data.taskTitle is string && request.resource.data.taskTitle.size() <= 200
         && request.resource.data.boardName is string && request.resource.data.boardName.size() <= 80
         && request.resource.data.snippet is string && request.resource.data.snippet.size() <= 300
