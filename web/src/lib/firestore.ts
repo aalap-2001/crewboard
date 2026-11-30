@@ -31,6 +31,7 @@ import {
   type NotificationDoc,
   type NotificationPrefs,
   type Priority,
+  type Role,
   type TaskDoc,
   type UserDoc,
 } from "./types";
@@ -103,6 +104,20 @@ const boardsCol = collection(db, "boards").withConverter(idConverter<BoardDoc>()
 const boardRef = (id: string) => doc(boardsCol, id);
 const columnsCol = (boardId: string) => collection(db, "boards", boardId, "columns").withConverter(idConverter<ColumnDoc>());
 
+/** Admins see every board (firestore.rules allows it), sorted by name. */
+export function watchAllBoards(onNext: (boards: BoardDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(
+    boardsCol,
+    (s) => onNext(s.docs.map((d) => d.data()).sort((a, b) => a.name.localeCompare(b.name))),
+    onError
+  );
+}
+
+/** Admin-only: change someone's role or active status (rules block self-changes). */
+export function setUserAccess(uid: string, patch: Partial<{ role: Role; active: boolean }>) {
+  return updateDoc(doc(db, "users", uid), { ...patch, claimsUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+}
+
 export function watchMyBoards(uid: string, onNext: (boards: BoardDoc[]) => void, onError: OnError): Unsubscribe {
   return onSnapshot(
     query(boardsCol, where("memberIds", "array-contains", uid)),
@@ -155,8 +170,13 @@ export function updateBoard(
  * Changes a board's members and, in the same batch, copies them onto every task on the board
  * (clearing assignees/mentions of anyone removed). Replaces the onBoardWritten Cloud Function.
  */
-export async function setBoardMembers(uid: string, boardId: string, memberIds: string[]) {
-  const tasks = await getDocs(query(collection(db, "tasks"), where("boardId", "==", boardId), where("memberIds", "array-contains", uid)));
+export async function setBoardMembers(uid: string, boardId: string, memberIds: string[], asAdmin = false) {
+  // Admins joining a board they aren't on yet can read all its tasks (rules allow it).
+  const tasks = await getDocs(
+    asAdmin
+      ? query(collection(db, "tasks"), where("boardId", "==", boardId))
+      : query(collection(db, "tasks"), where("boardId", "==", boardId), where("memberIds", "array-contains", uid))
+  );
   const keep = new Set(memberIds);
   const batch = writeBatch(db);
   batch.update(doc(db, "boards", boardId), { memberIds, updatedAt: serverTimestamp() });
