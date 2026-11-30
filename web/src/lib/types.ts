@@ -89,6 +89,12 @@ export interface TaskDoc extends WithId {
   checklist: ChecklistItem[];
   attachments: Attachment[];
   done: boolean;
+  /** Soft delete: only admins can delete, and a deleted task stays (struck through) so it can be reopened. */
+  deleted?: boolean;
+  deletedBy?: string | null;
+  deletedAt?: Timestamp | null;
+  /** Number of uploaded files (tasks/{id}/files). */
+  fileCount?: number;
   commentCount: number;
   createdBy: string;
   updatedBy: string;
@@ -107,7 +113,7 @@ export interface CommentDoc extends WithId {
 
 export type ActivityField =
   | "title" | "column" | "priority" | "dueDate" | "description"
-  | "assignees" | "labels" | "checklist" | "attachments" | "comment";
+  | "assignees" | "labels" | "checklist" | "attachments" | "comment" | "files";
 
 export interface ActivityChange {
   field: ActivityField;
@@ -120,7 +126,7 @@ export interface ActivityChange {
 }
 
 export interface ActivityDoc extends WithId {
-  type: "created" | "updated" | "commented" | "comment_edited" | "comment_deleted";
+  type: "created" | "updated" | "commented" | "comment_edited" | "comment_deleted" | "deleted" | "restored";
   actorId: string;
   changes: ActivityChange[];
   commentId?: string;
@@ -156,3 +162,24 @@ export interface NotificationDoc extends WithId {
   createdAt: Timestamp | null;
 }
 
+// ---------- Task files ----------
+/** An uploaded file. Bytes live in tasks/{taskId}/files/{id}/chunks (free-plan friendly, max 5 MB). */
+export interface TaskFileDoc extends WithId {
+  name: string;
+  size: number;
+  contentType: string;
+  chunkCount: number;
+  uploadedBy: string;
+  createdAt: Timestamp | null;
+}
+
+// ---------- Invites ----------
+/** An admin's invite for someone without an account. Doc id: the email, lower-case. */
+export interface InviteDoc extends WithId {
+  email: string;
+  displayName: string;
+  role: Role;
+  invitedBy: string;
+  createdAt: Timestamp | null;
+  lastSentAt: Timestamp | null;
+}

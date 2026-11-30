@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   onSnapshot,
@@ -80,17 +81,29 @@ export interface ProfilePatch {
   notificationPrefs: NotificationPrefs;
 }
 
-/** Self sign-up: creates the signed-in (verified) user's own profile. Rules allow role "member" only. */
-export function createMyProfile(uid: string, email: string, displayName: string) {
+/**
+ * First sign-in: creates the signed-in (verified) user's own profile. New people are members,
+ * unless an admin invited them with another role (rules check the invite).
+ */
+export async function createMyProfile(uid: string, email: string, displayName: string) {
+  const lower = email.toLowerCase();
+  type Invite = { role?: string; invitedBy?: string; displayName?: string };
+  let invite: Invite | null = null;
+  try {
+    const s = await getDoc(doc(db, "invites", lower));
+    invite = s.exists() ? (s.data() as Invite) : null;
+  } catch {
+    invite = null;
+  }
   return setDoc(doc(db, "users", uid), {
     uid,
-    email: email.toLowerCase(),
-    displayName: displayName.trim().slice(0, 80) || email.split("@")[0],
-    role: "member",
+    email: lower,
+    displayName: displayName.trim().slice(0, 80) || invite?.displayName?.trim() || email.split("@")[0],
+    role: invite?.role === "admin" ? "admin" : "member",
     active: true,
     avatarUrl: null,
     notificationPrefs: { emailOnAssignment: true, emailOnMention: true, dailyDigest: true },
-    invitedBy: null,
+    invitedBy: invite?.invitedBy ?? null,
     lastInviteSentAt: null,
     claimsUpdatedAt: null,
     createdAt: serverTimestamp(),
@@ -197,15 +210,18 @@ export async function setBoardMembers(uid: string, boardId: string, memberIds: s
   await batch.commit();
 }
 
-/** Deletes a board's tasks, then the board (replaces server-side cleanup in onBoardWritten). */
+/**
+ * Deletes a board (admins only), then its tasks. Tasks can only be removed once their board
+ * is gone (firestore.rules), so single tasks can never be hard-deleted.
+ */
 export async function deleteBoard(uid: string, boardId: string) {
   const tasks = await getDocs(query(collection(db, "tasks"), where("boardId", "==", boardId), where("memberIds", "array-contains", uid)));
+  await deleteDoc(doc(db, "boards", boardId));
   for (let i = 0; i < tasks.docs.length; i += 400) {
     const batch = writeBatch(db);
     tasks.docs.slice(i, i + 400).forEach((t) => batch.delete(t.ref));
     await batch.commit();
   }
-  await deleteDoc(doc(db, "boards", boardId));
 }
 
 export function addColumn(boardId: string, name: string, position: number) {
@@ -253,10 +269,10 @@ export interface NewTask {
   priority?: Priority;
 }
 
-type ActivityEntry = { type: ActivityDoc["type"]; changes: ActivityChange[]; commentId?: string };
+export type ActivityEntry = { type: ActivityDoc["type"]; changes: ActivityChange[]; commentId?: string };
 
 /** Adds an activity-log entry to a batch (rules: actor must be the signed-in user, on a task they're a member of). */
-function logActivity(batch: WriteBatch, uid: string, taskId: string, entry: ActivityEntry) {
+export function logActivity(batch: WriteBatch, uid: string, taskId: string, entry: ActivityEntry) {
   batch.set(doc(collection(db, "tasks", taskId, "activity")), {
     type: entry.type,
     actorId: uid,
@@ -432,7 +448,22 @@ export async function rebalanceColumn(uid: string, orderedTaskIds: string[]) {
   await batch.commit();
 }
 
-export const deleteTask = (taskId: string) => deleteDoc(doc(db, "tasks", taskId));
+/**
+ * Admin-only soft delete (rules enforce it): the task stays on the board, struck through,
+ * and can be reopened. Both are recorded in the task's Activity log.
+ */
+export async function setTaskDeleted(uid: string, taskId: string, deleted: boolean) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tasks", taskId), {
+    deleted,
+    deletedBy: deleted ? uid : null,
+    deletedAt: deleted ? serverTimestamp() : null,
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  });
+  logActivity(batch, uid, taskId, { type: deleted ? "deleted" : "restored", changes: [] });
+  await batch.commit();
+}
 
 // ======================= comments & activity =======================
 const commentsCol = (taskId: string) => collection(db, "tasks", taskId, "comments").withConverter(idConverter<CommentDoc>());

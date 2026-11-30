@@ -43,13 +43,37 @@ export async function recentActivity(taskId: string, max = 5): Promise<ActivityD
   return s.docs.map((d) => d.data());
 }
 
-/** Everyone's activity since a moment, live (admins only). Used for "updates today". */
-export function watchActivitySince(since: Date, onNext: (a: ActivityDoc[]) => void, onError: OnError): Unsubscribe {
+/** An activity entry plus the task it belongs to (from its document path). */
+export interface TaskActivity extends ActivityDoc {
+  taskId: string;
+}
+
+/** Everyone's activity in [from, to), newest first, live (admins only). */
+export function watchActivityBetween(from: Date, to: Date | null, onNext: (a: TaskActivity[]) => void, onError: OnError): Unsubscribe {
   return onSnapshot(
-    query(collectionGroup(db, "activity"), where("createdAt", ">=", Timestamp.fromDate(since)), orderBy("createdAt", "desc"), limit(2000)),
-    (s) => onNext(s.docs.map((d) => ({ ...(d.data({ serverTimestamps: "estimate" }) as Omit<ActivityDoc, "id">), id: d.id }))),
+    query(
+      collectionGroup(db, "activity"),
+      where("createdAt", ">=", Timestamp.fromDate(from)),
+      ...(to ? [where("createdAt", "<", Timestamp.fromDate(to))] : []),
+      orderBy("createdAt", "desc"),
+      limit(3000)
+    ),
+    (s) =>
+      onNext(
+        s.docs.map((d) => ({
+          ...(d.data({ serverTimestamps: "estimate" }) as Omit<ActivityDoc, "id">),
+          id: d.id,
+          taskId: d.ref.parent.parent?.id ?? "",
+        }))
+      ),
     onError
   );
+}
+
+/** Local midnight at the start of a YYYY-MM-DD day. */
+export function startOfDay(iso: string): Date {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
 }
 
 // ---------- plain-text descriptions ----------
@@ -89,6 +113,11 @@ function describeChange(c: ActivityChange, n: Names): string {
       if (c.action === "added") return `Added “${c.text}” to the checklist`;
       if (c.action === "removed") return `Removed checklist item “${c.text}”`;
       return `${c.action === "checked" ? "Checked off" : "Unchecked"} “${c.text}”`;
+    case "files":
+      return both(
+        c.added?.length ? `Uploaded ${list(c.added)}` : "",
+        c.removed?.length ? `removed file ${list(c.removed)}` : ""
+      );
     case "attachments":
       return both(
         c.added?.length ? `Added link ${list(c.added)}` : "",
@@ -106,6 +135,10 @@ export function describeActivity(a: ActivityDoc, n: Names): string[] {
   switch (a.type) {
     case "created":
       return ["Created the task"];
+    case "deleted":
+      return ["Deleted the task"];
+    case "restored":
+      return ["Reopened the task"];
     case "commented":
       return [`Commented${quote}`];
     case "comment_edited":

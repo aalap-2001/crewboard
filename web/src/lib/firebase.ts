@@ -6,12 +6,14 @@ import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
 const env = import.meta.env;
 export const usingEmulators = env.VITE_USE_EMULATORS === "true";
 
-const app = initializeApp({
+export const firebaseConfig = {
   apiKey: env.VITE_FIREBASE_API_KEY,
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: env.VITE_FIREBASE_PROJECT_ID,
   appId: env.VITE_FIREBASE_APP_ID,
-});
+};
+
+const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);

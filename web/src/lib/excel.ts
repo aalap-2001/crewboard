@@ -44,7 +44,7 @@ export async function downloadBoardXlsx(board: BoardDoc, columns: ColumnDoc[], t
   const colIndex = new Map(columns.map((c, i) => [c.id, i]));
   const colName = new Map(columns.map((c) => [c.id, c.name]));
   const labelName = new Map(board.labels.map((l) => [l.id, l.name]));
-  const sorted = [...tasks].sort(
+  const sorted = tasks.filter((t) => !t.deleted).sort(
     (a, b) => (colIndex.get(a.columnId) ?? 99) - (colIndex.get(b.columnId) ?? 99) || a.position - b.position
   );
 
