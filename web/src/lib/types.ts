@@ -65,6 +65,8 @@ export interface ColumnDoc extends WithId {
   name: string;
   position: number;
   isDone: boolean;
+  /** Background colour of the column on the board; slate when unset. */
+  color?: LabelColor;
   createdAt: Timestamp | null;
 }
 

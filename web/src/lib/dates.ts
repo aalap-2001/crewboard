@@ -25,6 +25,16 @@ export function dueState(iso: string | null, done: boolean): DueState {
   return diffDays <= 2 ? "soon" : "later";
 }
 
+/** Due-date colour: red once the date has passed, orange from 2 days before, green otherwise (and once done). */
+export type DueTone = "green" | "orange" | "red";
+
+export function dueTone(iso: string | null, done: boolean): DueTone | null {
+  if (!iso) return null;
+  if (done) return "green";
+  const s = dueState(iso, false);
+  return s === "overdue" ? "red" : s === "today" || s === "soon" ? "orange" : "green";
+}
+
 export function addDaysISO(iso: string, days: number): string {
   const d = parse(iso);
   d.setDate(d.getDate() + days);

@@ -30,6 +30,7 @@ import {
   type CommentDoc,
   type NotificationDoc,
   type NotificationPrefs,
+  type LabelColor,
   type Priority,
   type Role,
   type TaskDoc,
@@ -208,7 +209,7 @@ export function addColumn(boardId: string, name: string, position: number) {
   return addDoc(collection(db, "boards", boardId, "columns"), { name, position, isDone: false, createdAt: serverTimestamp() });
 }
 
-export function updateColumn(boardId: string, columnId: string, patch: Partial<{ name: string; position: number; isDone: boolean }>) {
+export function updateColumn(boardId: string, columnId: string, patch: Partial<{ name: string; position: number; isDone: boolean; color: LabelColor }>) {
   return updateDoc(doc(db, "boards", boardId, "columns", columnId), patch);
 }
 
