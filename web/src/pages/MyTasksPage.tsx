@@ -12,6 +12,7 @@ import { AvatarStack } from "@/components/Avatar";
 import { DueChip, PriorityIcon } from "@/components/chips";
 import { taskUrl } from "@/components/board/TaskCard";
 import { Badge, Spinner, StateMessage, Switch } from "@/components/ui";
+import { MyUpdates } from "@/components/MyUpdates";
 
 type Scope = "all" | "assigned" | "mentioned";
 const ORDER: DueGroup[] = ["overdue", "today", "tomorrow", "week", "later", "none"];
@@ -41,6 +42,7 @@ export function MyTasksPage() {
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<Scope>("all");
   const [showDone, setShowDone] = useState(false);
+  const [view, setView] = useState<"tasks" | "updates">("tasks");
 
   useEffect(() => {
     const onErr = (e: { message: string }) => setError(errorMessage(e));
@@ -95,6 +97,32 @@ export function MyTasksPage() {
       <h1 className="text-2xl font-bold">My Tasks</h1>
       <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Everything assigned to you or mentioning you, across your boards.</p>
 
+      <div role="tablist" aria-label="My Tasks view" className="mt-5 flex gap-5 border-b border-slate-200">
+        {([["tasks", "Tasks"], ["updates", "Updates"]] as const).map(([v, label]) => (
+          <button
+            key={v}
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => setView(v)}
+            className={clsx("-mb-px border-b-2 px-1 pb-2 text-sm font-semibold", view === v ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500 hover:text-slate-800")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === "updates" ? (
+        <div className="mt-5">
+          {error ? (
+            <StateMessage icon={AlertTriangle} tone="error" title="My Tasks couldn't load" body={error} />
+          ) : !assigned || !mentioned ? (
+            <div className="grid place-items-center py-16"><Spinner /></div>
+          ) : (
+            <MyUpdates tasks={all.map((x) => x.task)} boardName={boardName} columnNames={columnNames} />
+          )}
+        </div>
+      ) : (
+      <>
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Show" className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
           {scopes.map(([v, label, n]) => (
@@ -166,6 +194,8 @@ export function MyTasksPage() {
           </div>
         )}
       </div>
+      </>
+      )}
     </>
   );
 }
