@@ -18,19 +18,19 @@ type Scope = "all" | "assigned" | "mentioned";
 const ORDER: DueGroup[] = ["overdue", "today", "tomorrow", "week", "later", "none"];
 const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, low: 3 } as const;
 
-/** Live column names for the boards that appear in My Tasks. */
-function useColumnNames(boardIds: string[]) {
-  const [names, setNames] = useState<Map<string, string>>(new Map());
+/** Live columns (lists) for the boards that appear in My Tasks. */
+function useColumns(boardIds: string[]) {
+  const [cols, setCols] = useState<Map<string, ColumnDoc>>(new Map());
   const key = [...boardIds].sort().join(",");
   useEffect(() => {
     const unsubs = key
       ? key.split(",").map((id) =>
-          watchColumns(id, (cols: ColumnDoc[]) => setNames((m) => { const n = new Map(m); cols.forEach((c) => n.set(c.id, c.name)); return n; }), () => undefined)
+          watchColumns(id, (list: ColumnDoc[]) => setCols((m) => { const n = new Map(m); list.forEach((c) => n.set(c.id, c)); return n; }), () => undefined)
         )
       : [];
     return () => unsubs.forEach((u) => u());
   }, [key]);
-  return names;
+  return cols;
 }
 
 export function MyTasksPage() {
@@ -68,12 +68,22 @@ export function MyTasksPage() {
     return [...m.values()].filter((x) => boardName.has(x.task.boardId) && !x.task.deleted);
   }, [assigned, mentioned, boardName]);
 
-  const columnNames = useColumnNames([...new Set(all.map((x) => x.task.boardId))]);
+  const columns = useColumns([...new Set(all.map((x) => x.task.boardId))]);
+  const columnNames = useMemo(() => new Map([...columns].map(([id, c]) => [id, c.name])), [columns]);
+  // A task counts as done if it was marked done or sits in a list marked "tasks here are done".
+  const isDone = (t: TaskDoc) => t.done || !!columns.get(t.columnId)?.isDone;
+  const inScope = (x: (typeof all)[number]) => scope === "all" || (scope === "assigned" ? x.isAssigned : x.isMentioned);
 
-  const visible = all.filter((x) => (scope === "all" || (scope === "assigned" ? x.isAssigned : x.isMentioned)) && (showDone || !x.task.done));
-  const doneCount = all.filter((x) => x.task.done && (scope === "all" || (scope === "assigned" ? x.isAssigned : x.isMentioned))).length;
+  // The switch shows only done tasks; off shows only open ones.
+  const visible = all.filter((x) => inScope(x) && isDone(x.task) === showDone);
+  const doneCount = all.filter((x) => inScope(x) && isDone(x.task)).length;
 
   const groups = useMemo(() => {
+    // Done tasks are listed together (most recently updated first) instead of by due date.
+    if (showDone) {
+      const list = [...visible].sort((a, b) => (b.task.updatedAt?.toMillis() ?? 0) - (a.task.updatedAt?.toMillis() ?? 0));
+      return list.length ? [["none" as DueGroup, list] as const] : [];
+    }
     const g = new Map<DueGroup, typeof visible>();
     for (const x of visible) {
       const key = dueGroup(x.task.dueDate);
@@ -83,13 +93,13 @@ export function MyTasksPage() {
       list.sort((a, b) => (a.task.dueDate ?? "").localeCompare(b.task.dueDate ?? "") || PRIORITY_RANK[a.task.priority] - PRIORITY_RANK[b.task.priority]);
     }
     return ORDER.filter((k) => g.has(k)).map((k) => [k, g.get(k)!] as const);
-  }, [visible]);
+  }, [visible, showDone]);
 
   const loading = !assigned || !mentioned;
   const scopes: [Scope, string, number][] = [
-    ["all", "All", all.filter((x) => showDone || !x.task.done).length],
-    ["assigned", "Assigned to me", all.filter((x) => x.isAssigned && (showDone || !x.task.done)).length],
-    ["mentioned", "Mentioned me", all.filter((x) => x.isMentioned && (showDone || !x.task.done)).length],
+    ["all", "All", all.filter((x) => isDone(x.task) === showDone).length],
+    ["assigned", "Assigned to me", all.filter((x) => x.isAssigned && isDone(x.task) === showDone).length],
+    ["mentioned", "Mentioned me", all.filter((x) => x.isMentioned && isDone(x.task) === showDone).length],
   ];
 
   return (
@@ -153,8 +163,8 @@ export function MyTasksPage() {
           <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700">
             <StateMessage
               icon={CircleCheckBig}
-              title={all.length ? "Nothing open here" : "Nothing on your plate"}
-              body={all.length ? "You've finished everything in this view." : "Tasks you're assigned to or @mentioned in will show up here."}
+              title={showDone ? "No done tasks" : all.length ? "Nothing open here" : "Nothing on your plate"}
+              body={showDone ? "Tasks you finish will show up here." : all.length ? "You've finished everything in this view." : "Tasks you're assigned to or @mentioned in will show up here."}
               action={<Link to="/" className="text-sm font-semibold text-brand-600 dark:text-brand-400">Go to your boards</Link>}
             />
           </div>
@@ -162,18 +172,18 @@ export function MyTasksPage() {
           <div className="space-y-6">
             {groups.map(([key, list]) => (
               <section key={key} aria-labelledby={`g-${key}`}>
-                <h2 id={`g-${key}`} className={clsx("mb-2 flex items-center gap-2 font-sans text-sm font-semibold", key === "overdue" && "text-red-700 dark:text-red-400")}>
-                  {DUE_GROUP_LABELS[key]} <span className="rounded-full bg-slate-200 px-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-400">{list.length}</span>
+                <h2 id={`g-${key}`} className={clsx("mb-2 flex items-center gap-2 font-sans text-sm font-semibold", key === "overdue" && !showDone && "text-red-700 dark:text-red-400")}>
+                  {showDone ? "Done" : DUE_GROUP_LABELS[key]} <span className="rounded-full bg-slate-200 px-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-400">{list.length}</span>
                 </h2>
                 <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-900 dark:ring-slate-800">
                   {list.map(({ task: t, isAssigned, isMentioned }) => {
                     const people = t.assigneeIds.map((id) => byId.get(id)).filter((u): u is UserDoc => !!u);
                     return (
-                      <li key={t.id} className={key === "overdue" && !t.done ? "border-l-4 border-l-red-500" : "border-l-4 border-l-transparent"}>
+                      <li key={t.id} className={key === "overdue" && !isDone(t) ? "border-l-4 border-l-red-500" : "border-l-4 border-l-transparent"}>
                         <Link to={`${taskUrl(t.boardId, t.id)}?from=my-tasks`} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50">
                           <PriorityIcon priority={t.priority} />
                           <span className="min-w-0 flex-1 basis-56">
-                            <span className={clsx("block truncate text-sm font-semibold", t.done ? "text-slate-500 line-through" : "text-slate-900 dark:text-slate-100")}>{t.title}</span>
+                            <span className={clsx("block truncate text-sm font-semibold", isDone(t) ? "text-slate-500 line-through" : "text-slate-900 dark:text-slate-100")}>{t.title}</span>
                             <span className="block truncate text-xs text-slate-500">
                               {boardName.get(t.boardId)}{columnNames.get(t.columnId) ? ` · ${columnNames.get(t.columnId)}` : ""}
                             </span>
@@ -182,7 +192,7 @@ export function MyTasksPage() {
                             {isAssigned && <Badge tone="brand"><UserCheck className="mr-1 h-3 w-3" aria-hidden />Assigned</Badge>}
                             {isMentioned && <Badge><AtSign className="mr-1 h-3 w-3" aria-hidden />Mentioned</Badge>}
                           </span>
-                          <DueChip dueDate={t.dueDate} done={t.done} />
+                          <DueChip dueDate={t.dueDate} done={isDone(t)} />
                           {people.length > 0 && <AvatarStack people={people} />}
                         </Link>
                       </li>
