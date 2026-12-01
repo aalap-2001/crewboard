@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, Info, MailPlus, Search, Users } from "lucide-react";
+import { AlertTriangle, CircleDot, Info, MailPlus, Search, ShieldCheck, Users } from "lucide-react";
 import { appUrl, isAllowedEmail, useSignedIn } from "@/auth/AuthProvider";
 import { setUserAccess, watchUsers } from "@/lib/firestore";
 import { cancelInvite, inviteUser, resendInvite, watchInvites } from "@/lib/invites";
@@ -111,14 +111,14 @@ export function AdminUsersPage() {
             placeholder="Search by name or email"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="block w-full rounded-lg border-0 bg-white py-2.5 pl-9 pr-3 text-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-brand-500 dark:bg-slate-900 dark:ring-slate-700"
+            className="block h-10 w-full rounded-lg border-0 bg-white pl-9 pr-3 text-sm shadow-sm ring-1 ring-inset ring-slate-300 transition hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus-visible:ring-offset-0"
           />
         </div>
-        <SelectField label="Role" hideLabel value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as Role | "all")}>
+        <SelectField label="Role" hideLabel icon={ShieldCheck} className="sm:w-44" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as Role | "all")}>
           <option value="all">All roles</option>
           {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
         </SelectField>
-        <SelectField label="Status" hideLabel value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}>
+        <SelectField label="Status" hideLabel icon={CircleDot} className="sm:w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}>
           <option value="active">Active</option>
           <option value="deactivated">Deactivated</option>
           <option value="all">Everyone</option>
