@@ -302,7 +302,7 @@ function UpdatesChart({
     return m;
   }, [activity, tasksById, boardFilter]);
 
-  const rows = people.map((u) => ({ user: u, count: byPerson.get(u.uid)?.length ?? 0 })).sort((a, b) => a.count - b.count || a.user.displayName.localeCompare(b.user.displayName));
+  const rows = people.map((u) => ({ user: u, count: byPerson.get(u.uid)?.length ?? 0 })).sort((a, b) => b.count - a.count || a.user.displayName.localeCompare(b.user.displayName));
   const max = Math.max(1, ...rows.map((r) => r.count));
   const idle = rows.filter((r) => r.count === 0).length;
 
