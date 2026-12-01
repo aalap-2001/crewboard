@@ -1,6 +1,6 @@
 import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import clsx from "clsx";
-import { Loader2, type LucideIcon } from "lucide-react";
+import { ChevronDown, Loader2, type LucideIcon } from "lucide-react";
 
 // ---------- Button ----------
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -88,17 +88,33 @@ export function SelectField({
   className,
   children,
   hideLabel,
+  icon: Icon,
   ...rest
-}: SelectHTMLAttributes<HTMLSelectElement> & FieldProps & { hideLabel?: boolean }) {
+}: SelectHTMLAttributes<HTMLSelectElement> & FieldProps & { hideLabel?: boolean; icon?: LucideIcon }) {
   const id = useId();
   return (
     <div className={className}>
       <label htmlFor={id} className={clsx("mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300", hideLabel && "sr-only")}>
         {label}
       </label>
-      <select id={id} className={clsx(fieldBase, "pr-8")} {...rest}>
-        {children}
-      </select>
+      {/* Custom chevron: the browser's own arrow sits cramped against the edge on some systems. */}
+      <div className="group relative">
+        {Icon && <Icon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-600" aria-hidden />}
+        <select
+          id={id}
+          className={clsx(
+            "block h-10 w-full cursor-pointer appearance-none rounded-lg border-0 bg-white pr-10 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 transition",
+            "hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 disabled:shadow-none",
+            Icon ? "pl-9" : "pl-3.5"
+          )}
+          {...rest}
+        >
+          {children}
+        </select>
+        <span className="pointer-events-none absolute inset-y-1.5 right-1.5 grid w-7 place-items-center rounded-md bg-slate-50 text-slate-500 ring-1 ring-inset ring-slate-200 transition group-hover:bg-slate-100 group-focus-within:bg-brand-50 group-focus-within:text-brand-600 group-focus-within:ring-brand-200">
+          <ChevronDown className="h-4 w-4" aria-hidden />
+        </span>
+      </div>
       {hint && !error && <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{hint}</p>}
       {error && <p className="mt-1.5 text-sm text-red-600 dark:text-red-400">{error}</p>}
     </div>
