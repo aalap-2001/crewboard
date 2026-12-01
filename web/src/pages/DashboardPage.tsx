@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, ListTodo, UserX } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, ListTodo, UserX } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { asUpdate, describeActivity, latestUpdate, recentActivity, startOfDay, watchActivityBetween, watchAllTasks, type Names, type TaskActivity } from "@/lib/dashboard";
@@ -14,7 +14,7 @@ import { DueChip, LabelChip, PriorityIcon } from "@/components/chips";
 import { Markdown } from "@/components/Markdown";
 import { Modal } from "@/components/Modal";
 import { taskUrl } from "@/components/board/TaskCard";
-import { Alert, Spinner } from "@/components/ui";
+import { Alert, SelectField, Spinner } from "@/components/ui";
 
 type ListKey = "open" | "overdue" | "soon" | "unassigned";
 
@@ -152,15 +152,10 @@ export function DashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
-        <select
-          aria-label="Board"
-          value={boardFilter}
-          onChange={(e) => setBoardFilter(e.target.value)}
-          className="h-9 rounded-lg border-0 bg-white pl-3 pr-8 text-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-brand-500"
-        >
+        <SelectField label="Board" hideLabel icon={LayoutGrid} className="w-56" value={boardFilter} onChange={(e) => setBoardFilter(e.target.value)}>
           <option value="all">All boards</option>
           {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
+        </SelectField>
       </div>
 
       {/* 1. The numbers. Click one to see the tasks. */}
