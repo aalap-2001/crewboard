@@ -11,6 +11,7 @@ import { BoardsPage } from "@/pages/BoardsPage";
 import { BoardPage } from "@/pages/BoardPage";
 import { MyTasksPage } from "@/pages/MyTasksPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { NotificationsPage } from "@/pages/NotificationsPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { AdminUsersPage } from "@/pages/AdminUsersPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
@@ -44,6 +45,7 @@ export default function App() {
                 }
               />
               <Route path="profile" element={<ProfilePage />} />
+              <Route path="notifications" element={<NotificationsPage />} />
               <Route
                 path="admin/users"
                 element={
