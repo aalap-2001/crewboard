@@ -11,6 +11,7 @@ import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
 import { PRIORITIES, PRIORITY_LABELS, type Priority, type TaskDoc } from "@/lib/types";
 import { Modal } from "@/components/Modal";
+import { DateButton } from "@/components/DateButton";
 import { useToast } from "@/components/Toast";
 import { Button, StateMessage } from "@/components/ui";
 import { useBoard } from "@/components/board/BoardContext";
@@ -108,13 +109,13 @@ function TaskBody({ task }: { task: TaskDoc }) {
             {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
           </select>
         </Row>
-        <Row label="Due date" htmlFor="t-due">
+        <Row label="Due date">
           <div className="flex items-center gap-2">
-            <input
-              id="t-due"
-              type="date"
-              value={task.dueDate ?? ""}
-              onChange={(e) => void save({ dueDate: e.target.value || null })}
+            <DateButton
+              label="Due date"
+              value={task.dueDate}
+              placeholder="No due date"
+              onChange={(v) => void save({ dueDate: v })}
               className={clsx(
                 selectCls,
                 "pr-2 font-semibold",
