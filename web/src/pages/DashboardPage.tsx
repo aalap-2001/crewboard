@@ -174,7 +174,7 @@ export function DashboardPage() {
       </div>
 
       {/* 2. Who's working, and where the work sits. */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <UpdatesChart people={people} tasksById={tasksById} openTasks={open} boardFilter={boardFilter} ctx={ctx} />
         <StatusChart open={open} ctx={ctx} />
       </div>
@@ -334,8 +334,8 @@ function UpdatesChart({
           <Spinner />
         ) : (
           <>
-            <p className={clsx("mb-2 text-sm", idle ? "text-red-700" : "text-emerald-700")}>
-              {idle ? `${idle} of ${rows.length} haven't commented or changed a task's status` : "Everyone posted at least one update"}
+            <p className="mb-2 text-sm text-slate-600">
+              {idle ? `${rows.length - idle} of ${rows.length} people posted an update` : "Everyone posted at least one update"}
             </p>
             <ul>
               {rows.map((r) => (

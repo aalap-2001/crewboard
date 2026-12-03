@@ -11,7 +11,7 @@ import type { BoardDoc, ColumnDoc, TaskDoc, UserDoc } from "@/lib/types";
 import { AvatarStack } from "@/components/Avatar";
 import { DueChip, PriorityIcon } from "@/components/chips";
 import { taskUrl } from "@/components/board/TaskCard";
-import { Badge, Spinner, StateMessage, Switch } from "@/components/ui";
+import { Badge, Spinner, StateMessage } from "@/components/ui";
 import { MyUpdates } from "@/components/MyUpdates";
 
 type Scope = "all" | "assigned" | "mentioned";
@@ -76,7 +76,7 @@ export function MyTasksPage() {
 
   // The switch shows only done tasks; off shows only open ones.
   const visible = all.filter((x) => inScope(x) && isDone(x.task) === showDone);
-  const doneCount = all.filter((x) => inScope(x) && isDone(x.task)).length;
+  const doneCount = all.filter((x) => isDone(x.task)).length;
 
   const groups = useMemo(() => {
     // Done tasks are listed together (most recently updated first) instead of by due date.
@@ -96,11 +96,14 @@ export function MyTasksPage() {
   }, [visible, showDone]);
 
   const loading = !assigned || !mentioned;
-  const scopes: [Scope, string, number][] = [
-    ["all", "All", all.filter((x) => isDone(x.task) === showDone).length],
-    ["assigned", "Assigned to me", all.filter((x) => x.isAssigned && isDone(x.task) === showDone).length],
-    ["mentioned", "Mentioned me", all.filter((x) => x.isMentioned && isDone(x.task) === showDone).length],
+  // One row of choices: open tasks (All / Assigned / Mentioned) or everything Done.
+  const scopes: [Scope | "done", string, number][] = [
+    ["all", "All", all.filter((x) => !isDone(x.task)).length],
+    ["assigned", "Assigned to me", all.filter((x) => x.isAssigned && !isDone(x.task)).length],
+    ["mentioned", "Mentioned me", all.filter((x) => x.isMentioned && !isDone(x.task)).length],
+    ["done", "Done", doneCount],
   ];
+  const current = showDone ? "done" : scope;
 
   return (
     <>
@@ -138,19 +141,24 @@ export function MyTasksPage() {
           {scopes.map(([v, label, n]) => (
             <button
               key={v}
-              aria-pressed={scope === v}
-              onClick={() => setScope(v)}
+              aria-pressed={current === v}
+              onClick={() => {
+                if (v === "done") {
+                  setShowDone(true);
+                  setScope("all");
+                } else {
+                  setShowDone(false);
+                  setScope(v);
+                }
+              }}
               className={clsx(
                 "rounded-md px-3 py-1.5 text-sm font-semibold",
-                scope === v ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                current === v ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
               )}
             >
               {label} <span className="ml-1 text-xs text-slate-400">{loading ? "" : n}</span>
             </button>
           ))}
-        </div>
-        <div className="w-56">
-          <Switch label={`Show done tasks${doneCount ? ` (${doneCount})` : ""}`} checked={showDone} onChange={setShowDone} />
         </div>
       </div>
 

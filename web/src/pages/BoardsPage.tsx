@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { todayISO } from "@/lib/dates";
 import { Link } from "react-router-dom";
 import { AlertTriangle, LayoutGrid, Plus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
@@ -11,6 +14,41 @@ import { AvatarStack } from "@/components/Avatar";
 import { NewBoardModal } from "@/components/board/NewBoardModal";
 import { BoardCardMenu } from "@/components/board/BoardCardMenu";
 import { Badge, Button, Spinner, StateMessage } from "@/components/ui";
+
+/** Live "open" and "overdue" task counts for each board card. */
+function useBoardCounts(boards: BoardDoc[] | null, uid: string) {
+  const [counts, setCounts] = useState<Map<string, { open: number; overdue: number }>>(new Map());
+  const key = (boards ?? []).map((b) => `${b.id}:${b.memberIds.includes(uid) ? 1 : 0}`).join(",");
+  useEffect(() => {
+    if (!key) return;
+    const today = todayISO();
+    const unsubs = key.split(",").map((part) => {
+      const [boardId, member] = part.split(":");
+      // Members must filter by membership (security rules); admins not on a board can read it all.
+      const q =
+        member === "1"
+          ? query(collection(db, "tasks"), where("boardId", "==", boardId), where("memberIds", "array-contains", uid))
+          : query(collection(db, "tasks"), where("boardId", "==", boardId));
+      return onSnapshot(
+        q,
+        (s) => {
+          let open = 0;
+          let overdue = 0;
+          s.docs.forEach((d) => {
+            const t = d.data();
+            if (t.done || t.deleted) return;
+            open++;
+            if (t.dueDate && t.dueDate < today) overdue++;
+          });
+          setCounts((m) => new Map(m).set(boardId, { open, overdue }));
+        },
+        () => undefined
+      );
+    });
+    return () => unsubs.forEach((u) => u());
+  }, [key, uid]);
+  return counts;
+}
 
 export function BoardsPage() {
   const { user, profile, role } = useSignedIn();
@@ -26,6 +64,7 @@ export function BoardsPage() {
     const onErr = (e: Parameters<typeof errorMessage>[0]) => setError(errorMessage(e));
     return isAdmin ? watchAllBoards(setBoards, onErr) : watchMyBoards(user.uid, setBoards, onErr);
   }, [user.uid, isAdmin]);
+  const counts = useBoardCounts(boards, user.uid);
 
   return (
     <>
@@ -77,7 +116,16 @@ export function BoardsPage() {
                       {isAdmin && !b.memberIds.includes(user.uid) && <Badge tone="muted">Not joined</Badge>}
                     </span>
                     {b.description && <span className="mt-1 line-clamp-2 text-sm text-slate-600 dark:text-slate-400">{b.description}</span>}
-                    <span className="mt-auto flex items-center justify-between pt-5 text-xs text-slate-500">
+                    {counts.has(b.id) && (
+                      <span className="mt-2 flex items-center gap-2 text-sm text-slate-600">
+                        <span><strong className="font-semibold text-slate-900">{counts.get(b.id)!.open}</strong> open</span>
+                        <span className="text-slate-300" aria-hidden>·</span>
+                        <span className={counts.get(b.id)!.overdue ? "font-semibold text-red-700" : "text-slate-500"}>
+                          {counts.get(b.id)!.overdue} overdue
+                        </span>
+                      </span>
+                    )}
+                    <span className="mt-auto flex items-center justify-between pt-4 text-xs text-slate-500">
                       <AvatarStack people={people} max={4} />
                       {b.memberIds.length} {b.memberIds.length === 1 ? "member" : "members"}
                     </span>
