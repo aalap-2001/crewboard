@@ -15,6 +15,7 @@ import { Markdown } from "@/components/Markdown";
 import { Modal } from "@/components/Modal";
 import { taskUrl } from "@/components/board/TaskCard";
 import { Alert, SelectField, Spinner } from "@/components/ui";
+import { DateButton } from "@/components/DateButton";
 
 type ListKey = "open" | "overdue" | "soon" | "unassigned";
 
@@ -250,7 +251,7 @@ function TaskList({ tasks, ctx, empty, flag }: { tasks: TaskDoc[]; ctx: Ctx; emp
 
 // ---------- updates per person, per day ----------
 function dayLabel(iso: string) {
-  return startOfDay(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  return startOfDay(iso).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 }
 
 function Bar({ value, max, tone }: { value: number; max: number; tone: string }) {
@@ -312,17 +313,15 @@ function UpdatesChart({
           <button aria-label="Previous day" onClick={() => setDay(addDaysISO(day, -1))} className="rounded p-1 text-slate-500 hover:bg-slate-100">
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <label className="relative cursor-pointer rounded px-1.5 py-0.5 font-medium text-slate-700 hover:bg-slate-100">
+          <DateButton
+            label="Day"
+            value={day}
+            max={today}
+            onChange={(v) => v && v <= today && setDay(v)}
+            className="rounded px-1.5 py-0.5 font-medium text-slate-700 hover:bg-slate-100"
+          >
             {day === today ? "Today" : dayLabel(day)}
-            <input
-              type="date"
-              aria-label="Pick a day"
-              value={day}
-              max={today}
-              onChange={(e) => e.target.value && e.target.value <= today && setDay(e.target.value)}
-              className="absolute inset-0 cursor-pointer opacity-0"
-            />
-          </label>
+          </DateButton>
           <button aria-label="Next day" disabled={day >= today} onClick={() => setDay(addDaysISO(day, 1))} className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-30">
             <ChevronRight className="h-4 w-4" />
           </button>

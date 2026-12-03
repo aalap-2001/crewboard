@@ -4,14 +4,9 @@ import { updateMyProfile } from "@/lib/firestore";
 import { api, errorMessage } from "@/lib/api";
 import { ROLE_LABELS, type NotificationPrefs } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
-import { Badge, Button, Switch, TextField } from "@/components/ui";
+import { Badge, Button, TextField } from "@/components/ui";
 import { useToast } from "@/components/Toast";
 
-const PREF_COPY: { key: keyof NotificationPrefs; label: string; description: string }[] = [
-  { key: "emailOnAssignment", label: "Email me when I'm assigned a task", description: "Sent right away, with a link to the task." },
-  { key: "emailOnMention", label: "Email me when someone @mentions me", description: "Includes a snippet of the comment." },
-  { key: "dailyDigest", label: "Daily digest", description: "“Your Crewboard day” at 9:00 AM: tasks assigned to you that are due today or overdue. Skipped on days with nothing due." },
-];
 
 export function ProfilePage() {
   const { profile, role, user } = useSignedIn();
@@ -94,22 +89,6 @@ export function ProfilePage() {
             error={urlError}
             hint="Optional. Leave blank to show your initials."
           />
-        </div>
-      </section>
-
-      <section className={section} aria-labelledby="notif-h">
-        <h2 id="notif-h" className="text-base font-semibold">Email notifications</h2>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">In-app notifications are always on. Choose which ones also arrive by email.</p>
-        <div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-          {PREF_COPY.map((p) => (
-            <Switch
-              key={p.key}
-              label={p.label}
-              description={p.description}
-              checked={prefs[p.key]}
-              onChange={(v) => setPrefs((cur) => ({ ...cur, [p.key]: v }))}
-            />
-          ))}
         </div>
       </section>
 
