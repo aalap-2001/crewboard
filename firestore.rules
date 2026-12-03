@@ -49,7 +49,9 @@ service cloud.firestore {
       return d.displayName is string
         && d.displayName.size() >= 1 && d.displayName.size() <= 80
         && (d.get('avatarUrl', null) == null
-            || (d.avatarUrl is string && d.avatarUrl.size() <= 500 && d.avatarUrl.matches('^https://.+')))
+            || (d.avatarUrl is string && d.avatarUrl.size() <= 500 && d.avatarUrl.matches('^https://.+'))
+            // A small uploaded photo (about 10 KB), stored with the profile.
+            || (d.avatarUrl is string && d.avatarUrl.size() <= 60000 && d.avatarUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')))
         && d.notificationPrefs is map
         && d.notificationPrefs.keys().hasOnly(['emailOnAssignment', 'emailOnMention', 'dailyDigest'])
         && d.notificationPrefs.keys().hasAll(['emailOnAssignment', 'emailOnMention', 'dailyDigest'])
