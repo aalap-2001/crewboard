@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { Download, FileSpreadsheet, Trash2, Upload, X } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, Trash2, Upload, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { deleteBoard, newId, setBoardMembers, updateBoard } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
@@ -10,6 +10,7 @@ import { LABEL_COLORS, type BoardLabel, type LabelColor } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { LABEL_CLASSES, LabelChip } from "@/components/chips";
 import { Modal } from "@/components/Modal";
+import { Popover } from "@/components/Popover";
 import { useToast } from "@/components/Toast";
 import { Badge, Button, TextField } from "@/components/ui";
 import { MemberChecklist } from "./MemberChecklist";
@@ -32,6 +33,30 @@ export function ColorPicker({ value, onChange }: { value: LabelColor; onChange: 
         />
       ))}
     </div>
+  );
+}
+
+/** One colour dot that opens the full colour grid (instead of showing all 16 dots in every row). */
+export function ColorDot({ value, onChange, label }: { value: LabelColor; onChange: (c: LabelColor) => void; label: string }) {
+  return (
+    <Popover
+      label={label}
+      align="right"
+      width="w-auto"
+      buttonClassName="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-2 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400"
+      buttonContent={
+        <>
+          <span className={clsx("h-5 w-5 rounded-full", LABEL_CLASSES[value].dot)} aria-hidden />
+          <ChevronDown className="h-4 w-4 text-slate-500" aria-hidden />
+        </>
+      }
+    >
+      {(close) => (
+        <div className="p-2">
+          <ColorPicker value={value} onChange={(c) => { close(); onChange(c); }} />
+        </div>
+      )}
+    </Popover>
   );
 }
 
@@ -62,6 +87,14 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
   const [newLabel, setNewLabel] = useState("");
   const [newColor, setNewColor] = useState<LabelColor>("indigo");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  type Tab = "general" | "members" | "labels" | "excel";
+  const tabs: [Tab, string][] = [
+    ...(canManage ? [["general", "General"] as [Tab, string]] : []),
+    ["members", "Members"],
+    ["labels", "Labels"],
+    ["excel", "Import / Export"],
+  ];
+  const [tab, setTab] = useState<Tab>(canManage ? "general" : "members");
 
   useEffect(() => {
     if (open) {
@@ -69,6 +102,7 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
       setDescription(board.description);
       setAdding([]);
       setConfirmDelete(false);
+      setTab(canManage ? "general" : "members");
     }
   }, [open, board.name, board.description]);
 
@@ -98,12 +132,30 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
     ).then(() => uid === user.uid && navigate("/"));
   };
 
-  const section = "border-t border-slate-200 pt-5 dark:border-slate-800";
+  const section = "border-t border-slate-200 pt-5";
 
   return (
     <Modal open={open} onClose={onClose} size="lg" title="Board settings">
-      <div className="space-y-6">
-        {canManage && (
+      {/* Tabs keep each part short and easy to scan. */}
+      <div role="tablist" aria-label="Board settings sections" className="-mt-1 mb-5 flex gap-1 rounded-lg bg-slate-100 p-1">
+        {tabs.map(([t, label]) => (
+          <button
+            key={t}
+            role="tab"
+            type="button"
+            aria-selected={tab === t}
+            onClick={() => setTab(t)}
+            className={clsx(
+              "flex-1 rounded-md px-2 py-1.5 text-sm font-semibold transition",
+              tab === t ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="space-y-6" role="tabpanel">
+        {canManage && tab === "general" && (
           <form onSubmit={saveDetails} className="space-y-4">
             <TextField label="Board name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
             <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
@@ -120,7 +172,8 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
           </form>
         )}
 
-        <section className={clsx(canManage && section)} aria-labelledby="members-h">
+        {tab === "members" && (
+        <section aria-labelledby="members-h">
           <h3 id="members-h" className="font-sans text-sm font-semibold">Members ({members.length})</h3>
           <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
             {members.map((m) => (
@@ -160,8 +213,10 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
             </div>
           )}
         </section>
+        )}
 
-        <section className={section} aria-labelledby="labels-h">
+        {tab === "labels" && (
+        <section aria-labelledby="labels-h">
           <h3 id="labels-h" className="font-sans text-sm font-semibold">Labels</h3>
           <p className="text-sm text-slate-500">Anyone on the board can manage labels.</p>
           <ul className="mt-3 space-y-2">
@@ -169,7 +224,8 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
               <li key={l.id} className="flex items-center gap-3">
                 <LabelChip label={l} />
                 <span className="flex-1" />
-                <ColorPicker
+                <ColorDot
+                  label={`Colour for label ${l.name}`}
                   value={l.color}
                   onChange={(c) => void labelActions.save(board.labels.map((x) => (x.id === l.id ? { ...x, color: c } : x)))}
                 />
@@ -194,14 +250,15 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
             }}
           >
             <TextField label="New label" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} maxLength={30} className="min-w-[10rem] flex-1" />
-            <ColorPicker value={newColor} onChange={setNewColor} />
+            <ColorDot label="Colour for the new label" value={newColor} onChange={setNewColor} />
             <Button type="submit" size="sm" variant="secondary" disabled={!newLabel.trim()}>Add label</Button>
           </form>
         </section>
+        )}
 
-        <ExcelSection />
+        {tab === "excel" && <ExcelSection />}
 
-        {canManage && (
+        {canManage && tab === "general" && (
           <section className={section} aria-labelledby="danger-h">
             <h3 id="danger-h" className="font-sans text-sm font-semibold text-red-700 dark:text-red-400">Delete board</h3>
             <p className="mt-1 text-sm text-slate-500">Deletes the board and every task, comment and activity entry on it. This can't be undone.</p>
@@ -282,7 +339,7 @@ function ExcelSection() {
   };
 
   return (
-    <section className="border-t border-slate-200 pt-5 dark:border-slate-800" aria-labelledby="excel-h">
+    <section aria-labelledby="excel-h">
       <h3 id="excel-h" className="flex items-center gap-2 font-sans text-sm font-semibold">
         <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden /> Excel
       </h3>

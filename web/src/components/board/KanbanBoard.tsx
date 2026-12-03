@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   closestCenter,
   closestCorners,
@@ -16,7 +16,7 @@ import {
   type UniqueIdentifier,
 } from "@dnd-kit/core";
 import { arrayMove, horizontalListSortingStrategy, SortableContext, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { addColumn, rebalanceColumn, updateColumn, updateTask } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
@@ -28,6 +28,33 @@ import { ColumnPreview, ColumnView } from "./ColumnView";
 import { TaskCardBody } from "./TaskCard";
 
 type Items = Record<string, string[]>; // columnId → ordered taskIds
+
+/** Shows a fade and an arrow on whichever side has more lists off-screen. */
+function useScrollHints() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hint, setHint] = useState({ left: false, right: false });
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setHint((h) => (h.left === left && h.right === right ? h : { left, right }));
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", update);
+      ro.disconnect();
+    };
+  }, [update]);
+  const scroll = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * 320, behavior: "smooth" });
+  return { ref, hint, scroll, update };
+}
 
 const isCol = (id: UniqueIdentifier) => String(id).startsWith("col:");
 const rawId = (id: UniqueIdentifier) => String(id).slice(String(id).indexOf(":") + 1);
@@ -98,8 +125,11 @@ export function KanbanBoard() {
   // While dragging we work on a local copy so cards can hop between columns smoothly.
   const [drag, setDrag] = useState<{ items: Items; colOrder: string[] } | null>(null);
   const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null);
+  const hints = useScrollHints();
   const items = drag?.items ?? serverItems;
   const colOrder = drag?.colOrder ?? columns.map((c) => c.id);
+  const { update: updateHints } = hints;
+  useEffect(() => updateHints(), [colOrder.length, updateHints]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -200,7 +230,8 @@ export function KanbanBoard() {
       onDragEnd={(e) => void onDragEnd(e)}
       onDragCancel={() => { setDrag(null); setActiveId(null); }}
     >
-      <div className="-mx-4 flex h-[calc(100vh-12rem)] min-h-[24rem] snap-x gap-4 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6">
+      <div className="relative">
+      <div ref={hints.ref} className="-mx-4 flex h-[calc(100vh-12rem)] min-h-[24rem] snap-x gap-4 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6">
         <SortableContext items={colOrder.map((id) => `col:${id}`)} strategy={horizontalListSortingStrategy}>
           {colOrder.map((id) => {
             const c = columnsById.get(id);
@@ -208,6 +239,22 @@ export function KanbanBoard() {
           })}
         </SortableContext>
         {canManage && <AddColumn />}
+      </div>
+      {/* Edge fades + arrows: a hint that more lists are off-screen. */}
+      {hints.hint.left && !activeId && (
+        <div className="pointer-events-none absolute inset-y-0 -left-4 flex w-16 items-center bg-gradient-to-r from-slate-50 to-transparent pl-1 sm:-left-6">
+          <button type="button" aria-label="Scroll to earlier lists" onClick={() => hints.scroll(-1)} className="pointer-events-auto grid h-9 w-9 place-items-center rounded-full bg-white text-slate-600 shadow-md ring-1 ring-slate-200 hover:text-slate-900">
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+        </div>
+      )}
+      {hints.hint.right && !activeId && (
+        <div className="pointer-events-none absolute inset-y-0 -right-4 flex w-16 items-center justify-end bg-gradient-to-l from-slate-50 to-transparent pr-1 sm:-right-6">
+          <button type="button" aria-label="Scroll to more lists" onClick={() => hints.scroll(1)} className="pointer-events-auto grid h-9 w-9 place-items-center rounded-full bg-white text-slate-600 shadow-md ring-1 ring-slate-200 hover:text-slate-900">
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+      )}
       </div>
       <DragOverlay>
         {activeTask ? <TaskCardBody task={activeTask} overlay /> : activeColumn ? <ColumnPreview column={activeColumn} taskIds={items[activeColumn.id] ?? []} /> : null}
