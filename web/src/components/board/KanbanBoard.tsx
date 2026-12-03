@@ -230,8 +230,9 @@ export function KanbanBoard() {
       onDragEnd={(e) => void onDragEnd(e)}
       onDragCancel={() => { setDrag(null); setActiveId(null); }}
     >
-      <div className="relative">
-      <div ref={hints.ref} className="-mx-4 flex h-[calc(100vh-12rem)] min-h-[24rem] snap-x gap-4 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6">
+      <div className="relative -mx-4 sm:-mx-6">
+      {/* scroll-padding keeps the first list where it belongs (snap would otherwise pull it to the edge). */}
+      <div ref={hints.ref} className="flex h-[calc(100vh-12rem)] min-h-[24rem] snap-x scroll-px-4 gap-4 overflow-x-auto px-4 pb-4 sm:scroll-px-6 sm:px-6">
         <SortableContext items={colOrder.map((id) => `col:${id}`)} strategy={horizontalListSortingStrategy}>
           {colOrder.map((id) => {
             const c = columnsById.get(id);
@@ -242,14 +243,14 @@ export function KanbanBoard() {
       </div>
       {/* Edge fades + arrows: a hint that more lists are off-screen. */}
       {hints.hint.left && !activeId && (
-        <div className="pointer-events-none absolute inset-y-0 -left-4 flex w-16 items-center bg-gradient-to-r from-slate-50 to-transparent pl-1 sm:-left-6">
+        <div className="pointer-events-none absolute inset-y-0 left-0 flex w-16 items-center bg-gradient-to-r from-slate-50 to-transparent pl-1">
           <button type="button" aria-label="Scroll to earlier lists" onClick={() => hints.scroll(-1)} className="pointer-events-auto grid h-9 w-9 place-items-center rounded-full bg-white text-slate-600 shadow-md ring-1 ring-slate-200 hover:text-slate-900">
             <ChevronLeft className="h-5 w-5" />
           </button>
         </div>
       )}
       {hints.hint.right && !activeId && (
-        <div className="pointer-events-none absolute inset-y-0 -right-4 flex w-16 items-center justify-end bg-gradient-to-l from-slate-50 to-transparent pr-1 sm:-right-6">
+        <div className="pointer-events-none absolute inset-y-0 right-0 flex w-16 items-center justify-end bg-gradient-to-l from-slate-50 to-transparent pr-1">
           <button type="button" aria-label="Scroll to more lists" onClick={() => hints.scroll(1)} className="pointer-events-auto grid h-9 w-9 place-items-center rounded-full bg-white text-slate-600 shadow-md ring-1 ring-slate-200 hover:text-slate-900">
             <ChevronRight className="h-5 w-5" />
           </button>
