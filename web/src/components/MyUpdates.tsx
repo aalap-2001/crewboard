@@ -12,13 +12,14 @@ import type { ActivityDoc, TaskDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { taskUrl } from "@/components/board/TaskCard";
 import { Spinner } from "@/components/ui";
+import { DateButton } from "@/components/DateButton";
 
 interface Entry extends ActivityDoc {
   task: TaskDoc;
 }
 
 function dayLabel(iso: string) {
-  return startOfDay(iso).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short", year: "numeric" });
+  return startOfDay(iso).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", year: "numeric" });
 }
 
 /**
@@ -85,13 +86,12 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
           <button aria-label="Previous day" onClick={() => setDay(addDaysISO(day, -1))} className="rounded-md p-1.5 text-slate-500 ring-1 ring-slate-300 hover:bg-slate-50">
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <input
-            type="date"
-            aria-label="Day"
+          <DateButton
+            label="Day"
             value={day}
             max={today}
-            onChange={(e) => e.target.value && e.target.value <= today && setDay(e.target.value)}
-            className="h-8 rounded-lg border-0 bg-white px-2 text-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-brand-500"
+            onChange={(v) => v && v <= today && setDay(v)}
+            className="h-8 rounded-lg bg-white px-2.5 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400"
           />
           <button aria-label="Next day" disabled={day >= today} onClick={() => setDay(addDaysISO(day, 1))} className="rounded-md p-1.5 text-slate-500 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40">
             <ChevronRight className="h-4 w-4" />

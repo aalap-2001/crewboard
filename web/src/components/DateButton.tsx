@@ -1,0 +1,64 @@
+import { useRef, type ReactNode } from "react";
+import clsx from "clsx";
+import { CalendarDays } from "lucide-react";
+import { formatDate } from "@/lib/dates";
+
+/**
+ * A date picker that always shows dates as "Dec 2, 2026" (the browser's own date box uses
+ * the computer's regional format, e.g. 02/12/2026). Clicking opens the normal calendar.
+ */
+export function DateButton({
+  value,
+  onChange,
+  max,
+  min,
+  placeholder = "Set date",
+  label,
+  className,
+  children,
+}: {
+  value: string | null;
+  onChange: (iso: string | null) => void;
+  max?: string;
+  min?: string;
+  placeholder?: string;
+  label: string;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const open = () => {
+    const el = input.current;
+    if (!el) return;
+    try {
+      el.showPicker();
+    } catch {
+      el.focus();
+      el.click();
+    }
+  };
+  return (
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        onClick={open}
+        aria-label={`${label}: ${value ? formatDate(value) : "not set"}. Change`}
+        className={clsx("inline-flex items-center gap-1.5 whitespace-nowrap", className)}
+      >
+        <CalendarDays className="h-4 w-4 opacity-70" aria-hidden />
+        {children ?? (value ? formatDate(value) : <span className="font-normal text-slate-400">{placeholder}</span>)}
+      </button>
+      <input
+        ref={input}
+        type="date"
+        tabIndex={-1}
+        aria-hidden
+        value={value ?? ""}
+        max={max}
+        min={min}
+        onChange={(e) => onChange(e.target.value || null)}
+        className="pointer-events-none absolute bottom-0 left-0 h-0 w-0 opacity-0"
+      />
+    </span>
+  );
+}
