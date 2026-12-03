@@ -4,9 +4,9 @@ import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
 import { AlertCircle, CalendarDays, CheckSquare, Link2, MessageSquare, Paperclip } from "lucide-react";
 import { dueTone, formatDue } from "@/lib/dates";
-import { firstName } from "@/lib/format";
 import type { TaskDoc, UserDoc } from "@/lib/types";
 import { DUE_TONE_CLASSES, LabelChip, PriorityIcon } from "@/components/chips";
+import { OwnerChip } from "@/components/Avatar";
 import { useBoard } from "./BoardContext";
 
 export function taskUrl(boardId: string, taskId: string) {
@@ -15,10 +15,12 @@ export function taskUrl(boardId: string, taskId: string) {
 
 /** Visual card, shared by the board and the drag overlay. */
 export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boolean }) {
-  const { board, usersById } = useBoard();
+  const { board, usersById, columnsById } = useBoard();
+  // Finished tasks (marked done, or sitting in a "done" list) are struck through and dimmed.
+  const isDone = task.done || !!columnsById.get(task.columnId)?.isDone;
   const labels = task.labelIds.map((id) => board.labels.find((l) => l.id === id)).filter((l) => !!l);
   const assignees = task.assigneeIds.map((id) => usersById.get(id)).filter((u): u is UserDoc => !!u);
-  const tone = dueTone(task.dueDate, task.done);
+  const tone = dueTone(task.dueDate, isDone);
   const overdue = tone === "red";
   const doneItems = task.checklist.filter((c) => c.done).length;
 
@@ -29,7 +31,7 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
         overdue ? "ring-red-300 dark:ring-red-900" : "ring-slate-200 dark:ring-slate-800",
         overdue && "border-l-4 border-l-red-500",
         overlay && "rotate-2 shadow-xl ring-brand-400",
-        task.deleted && "opacity-60"
+        task.deleted ? "opacity-60" : isDone && !overlay && "opacity-70"
       )}
     >
       {task.deleted && <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-red-700">Deleted</p>}
@@ -42,11 +44,11 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
         to={taskUrl(board.id, task.id)}
         onClick={(e) => e.stopPropagation()}
         tabIndex={-1}
-        className={clsx("block text-sm font-semibold text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300", (task.done || task.deleted) && "text-slate-500 line-through dark:text-slate-500")}
+        className={clsx("block text-sm font-semibold text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300", (isDone || task.deleted) && "text-slate-500 line-through dark:text-slate-500")}
       >
         {task.title}
       </Link>
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600">
         <PriorityIcon priority={task.priority} />
         {task.dueDate && tone && (
           <span className={clsx("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold", DUE_TONE_CLASSES[tone])}>
@@ -84,14 +86,7 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
           </span>
         )}
         {assignees.length > 0 && (
-          <span
-            className="ml-auto max-w-[9rem] truncate rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            title={assignees.map((u) => u.displayName).join(", ")}
-          >
-            <span className="sr-only">Assigned to </span>
-            {firstName(assignees[0].displayName)}
-            {assignees.length > 1 && ` +${assignees.length - 1}`}
-          </span>
+          <span className="ml-auto"><OwnerChip people={assignees} /></span>
         )}
       </div>
     </div>

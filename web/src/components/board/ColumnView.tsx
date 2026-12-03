@@ -247,7 +247,7 @@ export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: st
             return t ? <SortableTaskCard key={id} task={t} /> : null;
           })}
           {taskIds.length === 0 && (
-            <li className="rounded-xl border border-dashed border-slate-300 px-3 py-4 text-center text-xs text-slate-500 dark:border-slate-700">
+            <li className="rounded-xl border border-dashed border-slate-400/70 px-3 py-4 text-center text-xs text-slate-600">
               Drop tasks here
             </li>
           )}

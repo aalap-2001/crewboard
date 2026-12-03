@@ -5,7 +5,7 @@ import { useSignedIn } from "@/auth/AuthProvider";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { MENTION_RE } from "@/lib/mentions";
 import { PRIORITIES, PRIORITY_LABELS, type Priority, type TaskDoc, type UserDoc } from "@/lib/types";
-import { AvatarStack } from "@/components/Avatar";
+import { OwnerChip } from "@/components/Avatar";
 import { DueChip, LabelChip, PriorityIcon } from "@/components/chips";
 import { Button, SelectField, StateMessage } from "@/components/ui";
 import { useBoard } from "./BoardContext";
@@ -144,7 +144,7 @@ export function ListView() {
         </div>
       ) : (
         <div className="mt-3 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
-          <div className="hidden grid-cols-[minmax(0,1fr)_9rem_6.5rem_8.5rem_6rem] gap-4 border-b border-slate-200 px-4 py-2 text-xs font-semibold text-slate-500 md:grid dark:border-slate-800" aria-hidden>
+          <div className="hidden grid-cols-[minmax(0,1fr)_9rem_6.5rem_9.5rem_9rem] gap-4 border-b border-slate-200 px-4 py-2 text-xs font-semibold text-slate-500 md:grid dark:border-slate-800" aria-hidden>
             <span>Task</span><span>Status</span><span>Priority</span><span>Due</span><span>Assignees</span>
           </div>
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -156,7 +156,7 @@ export function ListView() {
                 <li key={t.id} className={overdue ? "border-l-4 border-l-red-500" : "border-l-4 border-l-transparent"}>
                   <Link
                     to={`${taskUrl(board.id, t.id)}?view=list`}
-                    className="grid gap-2 px-4 py-3 hover:bg-slate-50 md:grid-cols-[minmax(0,1fr)_9rem_6.5rem_8.5rem_6rem] md:items-center md:gap-4 dark:hover:bg-slate-800/50"
+                    className="grid gap-2 px-4 py-3 hover:bg-slate-50 md:grid-cols-[minmax(0,1fr)_9rem_6.5rem_9.5rem_9rem] md:items-center md:gap-4 dark:hover:bg-slate-800/50"
                   >
                     <span className="min-w-0">
                       <span className={`block truncate text-sm font-semibold ${t.done || t.deleted ? "text-slate-500 line-through" : "text-slate-900 dark:text-slate-100"}`}>{t.title}</span>
@@ -166,7 +166,7 @@ export function ListView() {
                       <span className="truncate text-sm text-slate-600 dark:text-slate-400">{columnsById.get(t.columnId)?.name}</span>
                       <PriorityIcon priority={t.priority} withLabel />
                       <span><DueChip dueDate={t.dueDate} done={t.done} /></span>
-                      <span>{people.length ? <AvatarStack people={people} /> : <span className="text-xs text-slate-400">Unassigned</span>}</span>
+                      <span>{people.length ? <OwnerChip people={people} /> : <span className="text-xs text-slate-500">Unassigned</span>}</span>
                     </span>
                   </Link>
                 </li>
