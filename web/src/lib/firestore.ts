@@ -1,5 +1,6 @@
 import {
   addDoc,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -552,6 +553,13 @@ function addNotifications(
   }
 }
 
+/** People @mentioned in a comment also count as "mentioned" on the task, so it shows in their My Tasks. */
+function rememberMentions(batch: WriteBatch, uid: string, taskId: string, ids: string[]) {
+  const others = [...new Set(ids)].filter((id) => id !== uid);
+  if (!others.length) return;
+  batch.update(doc(db, "tasks", taskId), { mentionedUserIds: arrayUnion(...others), updatedBy: uid, updatedAt: serverTimestamp() });
+}
+
 export async function addComment(uid: string, taskId: string, body: string, mentionedUserIds: string[] = [], ctx?: NotifyContext) {
   const ref = doc(collection(db, "tasks", taskId, "comments"));
   const batch = writeBatch(db);
@@ -565,6 +573,7 @@ export async function addComment(uid: string, taskId: string, body: string, ment
   });
   logActivity(batch, uid, taskId, { type: "commented", commentId: ref.id, changes: [{ field: "comment", text: commentSnippet(body) }] });
   if (ctx) addNotifications(batch, uid, ctx, { mentioned: mentionedUserIds, source: "comment", snippet: commentSnippet(body), commentId: ref.id });
+  rememberMentions(batch, uid, taskId, mentionedUserIds);
   await batch.commit();
 }
 
@@ -588,6 +597,7 @@ export async function editComment(
   // Only people newly @mentioned by the edit are notified.
   const added = mentionedUserIds.filter((id) => !previouslyMentioned.includes(id));
   if (ctx && added.length) addNotifications(batch, uid, ctx, { mentioned: added, source: "comment", snippet: commentSnippet(body), commentId });
+  rememberMentions(batch, uid, taskId, added);
   await batch.commit();
 }
 

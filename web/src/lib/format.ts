@@ -8,7 +8,7 @@ export function initials(name: string): string {
 
 export function formatDateTime(ts: Timestamp | null | undefined): string {
   if (!ts) return "—";
-  return ts.toDate().toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return ts.toDate().toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 export function firstName(name: string): string {
@@ -25,5 +25,5 @@ export function relativeTime(ts: Timestamp | null | undefined): string {
   if (abs < 3600) return rtf.format(Math.round(diffSec / 60), "minute");
   if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), "hour");
   if (abs < 86400 * 30) return rtf.format(Math.round(diffSec / 86400), "day");
-  return ts.toDate().toLocaleDateString();
+  return ts.toDate().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

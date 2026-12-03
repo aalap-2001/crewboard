@@ -8,11 +8,12 @@ function parse(iso: string): Date {
   return new Date(y, m - 1, d);
 }
 
-export function formatDue(iso: string): string {
-  const date = parse(iso);
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+/** One date style everywhere in Crewboard: "Dec 2, 2026". */
+export function formatDate(iso: string): string {
+  return parse(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
+
+export const formatDue = formatDate;
 
 export type DueState = "overdue" | "today" | "soon" | "later" | "none";
 
