@@ -139,7 +139,7 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
                       )}
                     </span>
                     {comment && <span className="mt-0.5 line-clamp-2 block text-slate-500">“{comment}”</span>}
-                    <span className="mt-0.5 block text-xs text-slate-400">
+                    <span className="mt-0.5 block text-xs text-slate-500">
                       {boardName.get(a.task.boardId) ?? ""} · {time(a)}
                     </span>
                   </span>

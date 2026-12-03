@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { AtSign, Bell, BellOff, Check, CheckCheck, UserPlus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
@@ -20,7 +20,7 @@ function describe(n: NotificationDoc) {
   return n.source === "comment" ? "mentioned you in a comment on" : "mentioned you in";
 }
 
-function Item({ n, onOpen }: { n: NotificationDoc; onOpen: () => void }) {
+export function NotificationItem({ n, onOpen }: { n: NotificationDoc; onOpen: () => void }) {
   const { byId } = useUsers();
   const toast = useToast();
   const actor = byId.get(n.actorId);
@@ -115,7 +115,7 @@ export function NotificationBell() {
             ) : (
               <ul className="space-y-0.5">
                 {items.map((n) => (
-                  <Item
+                  <NotificationItem
                     key={n.id}
                     n={n}
                     onOpen={() => {
@@ -128,7 +128,13 @@ export function NotificationBell() {
               </ul>
             )}
           </div>
-          {items && items.length >= LIMIT && <p className="px-3 py-2 text-center text-xs text-slate-500">Showing your latest {LIMIT}.</p>}
+          {items && items.length >= LIMIT && (
+            <div className="border-t border-slate-100 px-3 py-2 text-center">
+              <Link to="/notifications" onClick={close} className="text-sm font-semibold text-brand-700 hover:underline">
+                View all notifications
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </Popover>
