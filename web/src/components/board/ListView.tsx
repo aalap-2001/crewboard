@@ -80,8 +80,9 @@ export function ListView() {
 
   return (
     <div>
-      <div className="grid gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,2fr)_repeat(5,minmax(0,1fr))] dark:bg-slate-900 dark:ring-slate-800">
-        <div className="relative sm:col-span-2 lg:col-span-1">
+      {/* Filters wrap onto a second row when there isn't room, so their labels are never cut off. */}
+      <div className="flex flex-wrap gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+        <div className="relative min-w-0 flex-[2_1_16rem]">
           <label htmlFor="list-q" className="sr-only">Search tasks</label>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
           <input
@@ -90,31 +91,31 @@ export function ListView() {
             placeholder="Search titles and descriptions"
             value={f.q}
             onChange={(e) => set("q", e.target.value)}
-            className="block w-full rounded-lg border-0 bg-white py-2.5 pl-9 pr-3 text-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-brand-500 dark:bg-slate-900 dark:ring-slate-700"
+            className="block h-10 w-full rounded-lg border-0 bg-white pl-9 pr-3 text-sm shadow-sm ring-1 ring-inset ring-slate-300 transition hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus-visible:ring-offset-0"
           />
         </div>
-        <SelectField label="Assignee" hideLabel value={f.assignee} onChange={(e) => set("assignee", e.target.value)}>
+        <SelectField label="Assignee" hideLabel className="min-w-0 flex-[1_1_10.5rem] sm:max-w-[15rem]" value={f.assignee} onChange={(e) => set("assignee", e.target.value)}>
           <option value="any">Any assignee</option>
           <option value="me">Assigned to me</option>
           <option value="none">Unassigned</option>
           {members.map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
         </SelectField>
-        <SelectField label="Label" hideLabel value={f.label} onChange={(e) => set("label", e.target.value)}>
+        <SelectField label="Label" hideLabel className="min-w-0 flex-[1_1_10.5rem] sm:max-w-[15rem]" value={f.label} onChange={(e) => set("label", e.target.value)}>
           <option value="any">Any label</option>
           {board.labels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </SelectField>
-        <SelectField label="Priority" hideLabel value={f.priority} onChange={(e) => set("priority", e.target.value as Priority | "any")}>
+        <SelectField label="Priority" hideLabel className="min-w-0 flex-[1_1_10.5rem] sm:max-w-[15rem]" value={f.priority} onChange={(e) => set("priority", e.target.value as Priority | "any")}>
           <option value="any">Any priority</option>
           {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
         </SelectField>
-        <SelectField label="Due date" hideLabel value={f.due} onChange={(e) => set("due", e.target.value as DueFilter)}>
+        <SelectField label="Due date" hideLabel className="min-w-0 flex-[1_1_10.5rem] sm:max-w-[15rem]" value={f.due} onChange={(e) => set("due", e.target.value as DueFilter)}>
           <option value="any">Any due date</option>
           <option value="overdue">Overdue</option>
           <option value="today">Due today</option>
           <option value="week">Due in the next 7 days</option>
           <option value="none">No due date</option>
         </SelectField>
-        <SelectField label="Status" hideLabel value={f.status} onChange={(e) => set("status", e.target.value)}>
+        <SelectField label="Status" hideLabel className="min-w-0 flex-[1_1_10.5rem] sm:max-w-[15rem]" value={f.status} onChange={(e) => set("status", e.target.value)}>
           <option value="any">Any status</option>
           {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </SelectField>
