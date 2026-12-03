@@ -62,7 +62,11 @@ export function MarkdownEditor({
               onSubmitShortcut();
             }
           }}
-          className="block w-full resize-y rounded-b-[11px] border-0 bg-transparent p-3 text-sm outline-none focus:outline-none focus:ring-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+          className={clsx(
+            "block w-full rounded-b-[11px] border-0 bg-transparent p-3 text-sm outline-none focus:outline-none focus:ring-0 focus-visible:ring-0 focus-visible:ring-offset-0",
+            // Comments start small and grow with the text; the description keeps its fixed size.
+            preview ? "resize-y" : "max-h-80 min-h-[4.25rem] resize-none [field-sizing:content]"
+          )}
         />
       ) : (
         <div className="min-h-[6rem] rounded-b-[11px] p-3">

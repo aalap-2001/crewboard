@@ -206,7 +206,7 @@ export function Attachments({ task }: { task: TaskDoc }) {
 
       {empty && !adding && (
         <p className="text-sm text-slate-500">
-          Upload files (PDF, Word, Excel, PowerPoint, images; up to {formatBytes(MAX_FILE_BYTES)} each) or add a link to Google Drive, Google Docs, Box or any other document.
+          PDF, Office files or images up to {formatBytes(MAX_FILE_BYTES)}, or any link.
         </p>
       )}
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import clsx from "clsx";
 import { MessageSquare } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { addComment, deleteComment, editComment, watchComments } from "@/lib/firestore";
@@ -34,7 +35,7 @@ function CommentItem({ comment, task }: { comment: CommentDoc; task: TaskDoc }) 
   };
 
   return (
-    <li className="flex gap-3">
+    <li className="group flex gap-3">
       <Avatar name={author?.displayName ?? "?"} url={author?.avatarUrl} seed={comment.authorId} size="sm" />
       <div className="min-w-0 flex-1">
         <p className="text-sm">
@@ -58,7 +59,8 @@ function CommentItem({ comment, task }: { comment: CommentDoc; task: TaskDoc }) 
           </div>
         )}
         {mine && !editing && (
-          <div className="mt-1 flex gap-3 text-xs font-semibold text-slate-500">
+          // Shown on hover (always shown on touch screens, and while confirming a delete).
+          <div className={clsx("mt-1 flex gap-3 text-xs font-semibold text-slate-500 transition-opacity focus-within:opacity-100 group-hover:opacity-100", !confirming && "[@media(hover:hover)]:opacity-0")}>
             <button className="hover:text-slate-800 dark:hover:text-slate-200" onClick={() => setEditing(true)}>Edit</button>
             {confirming ? (
               <>
@@ -118,7 +120,7 @@ export function Comments({ task }: { task: TaskDoc }) {
       <div className="mt-5 flex gap-3">
         <Avatar name={profile.displayName} url={profile.avatarUrl} seed={profile.uid} size="sm" />
         <div className="min-w-0 flex-1">
-          <MarkdownEditor label="Write a comment" value={draft} onChange={setDraft} rows={3} placeholder="Write a comment… Type @ to mention someone, or @all for everyone" people={members} preview={false} onSubmitShortcut={() => void post()} />
+          <MarkdownEditor label="Write a comment" value={draft} onChange={setDraft} rows={2} placeholder="Write a comment… Type @ to mention someone, or @all for everyone" people={members} preview={false} onSubmitShortcut={() => void post()} />
           <div className="mt-2 flex items-center justify-between">
             <span className="text-xs text-slate-500">Ctrl/⌘ + Enter to post</span>
             <Button size="sm" loading={busy} disabled={!draft.trim()} onClick={() => void post()}>Post comment</Button>

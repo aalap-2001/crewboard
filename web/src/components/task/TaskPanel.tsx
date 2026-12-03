@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { Link2, RotateCcw, SearchX, Trash2, X } from "lucide-react";
+import { Link2, MoreHorizontal, RotateCcw, SearchX, Trash2, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { setTaskDeleted } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
@@ -11,6 +11,7 @@ import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
 import { PRIORITIES, PRIORITY_LABELS, type Priority, type TaskDoc } from "@/lib/types";
 import { Modal } from "@/components/Modal";
+import { Popover, menuItemCls } from "@/components/Popover";
 import { DateButton } from "@/components/DateButton";
 import { useToast } from "@/components/Toast";
 import { Button, StateMessage } from "@/components/ui";
@@ -235,9 +236,20 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
             </Button>
           )}
           {canDelete && !task?.deleted && (
-            <Button size="sm" variant="ghost" aria-label="Delete task" onClick={() => setConfirmDelete(true)}>
-              <Trash2 className="h-4 w-4" aria-hidden />
-            </Button>
+            // Kept in a menu so it can't be hit by accident next to Copy link / Close.
+            <Popover
+              label="More task options"
+              align="right"
+              width="w-48"
+              buttonClassName="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
+              buttonContent={<MoreHorizontal className="h-5 w-5" />}
+            >
+              {(closeMenu) => (
+                <button className={`${menuItemCls} text-red-700`} onClick={() => { closeMenu(); setConfirmDelete(true); }}>
+                  <Trash2 className="h-4 w-4" aria-hidden /> Delete task
+                </button>
+              )}
+            </Popover>
           )}
           <button onClick={close} aria-label="Close task" className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
             <X className="h-5 w-5" />
