@@ -16,6 +16,7 @@ import { Modal } from "@/components/Modal";
 import { taskUrl } from "@/components/board/TaskCard";
 import { Alert, SelectField, Spinner } from "@/components/ui";
 import { DateButton } from "@/components/DateButton";
+import { PageHeader } from "@/components/PageHeader";
 
 type ListKey = "open" | "overdue" | "soon" | "unassigned";
 
@@ -151,13 +152,17 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
-        <SelectField label="Board" hideLabel icon={LayoutGrid} className="w-56" value={boardFilter} onChange={(e) => setBoardFilter(e.target.value)}>
-          <option value="all">All boards</option>
-          {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </SelectField>
-      </div>
+      <PageHeader
+        title="Dashboard"
+        subtitle="How work is moving across your boards. Only admins can see this page."
+        className="mb-0"
+        actions={
+          <SelectField label="Board" hideLabel icon={LayoutGrid} className="w-56" value={boardFilter} onChange={(e) => setBoardFilter(e.target.value)}>
+            <option value="all">All boards</option>
+            {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </SelectField>
+        }
+      />
 
       {/* 1. The numbers. Click one to see the tasks. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -228,11 +233,11 @@ function TaskList({ tasks, ctx, empty, flag }: { tasks: TaskDoc[]; ctx: Ctx; emp
                   <span className="truncate text-sm font-semibold text-slate-900">{t.title}</span>
                   {flag?.(t)}
                 </span>
-                <span className="block truncate text-xs text-slate-500">
+                <span className="block truncate text-xs text-slate-600">
                   {ctx.boardsById.get(t.boardId)?.name} · {ctx.columns.get(t.columnId)?.name ?? "—"} ·{" "}
                   {t.assigneeIds.length ? t.assigneeIds.map(ctx.names.user).join(", ") : "No owner"}
                 </span>
-                <span className="block truncate text-xs text-slate-400">
+                <span className="block truncate text-xs text-slate-500">
                   {last
                     ? `Last update: ${line} — ${ctx.names.user(last.actorId)}, ${relativeTime(last.createdAt)}`
                     : last === null
@@ -607,7 +612,7 @@ function TaskPreview({
                   <li key={a.id} className="text-sm text-slate-600">
                     <span className="font-semibold text-slate-800">{names.user(a.actorId)}</span>{" "}
                     {describeActivity(a, names).join("; ")}
-                    <span className="block text-xs text-slate-400">{relativeTime(a.createdAt)}</span>
+                    <span className="block text-xs text-slate-500">{relativeTime(a.createdAt)}</span>
                   </li>
                 ))}
               </ol>

@@ -9,6 +9,7 @@ import { ROLES, ROLE_LABELS, normalizeRole, type InviteDoc, type Role, type User
 import { Avatar } from "@/components/Avatar";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
+import { PageHeader } from "@/components/PageHeader";
 import { Badge, Button, SelectField, Spinner, StateMessage, TextField } from "@/components/ui";
 
 type StatusFilter = "all" | "active" | "deactivated";
@@ -82,18 +83,15 @@ export function AdminUsersPage() {
 
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">People</h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            {users ? `${activeCount} active ${activeCount === 1 ? "member" : "members"}` : "Manage your team's roles."}
-          </p>
-        </div>
-        <Button icon={MailPlus} onClick={() => setInviteOpen(true)}>Invite people</Button>
-      </div>
+      <PageHeader
+        title="People"
+        subtitle={users ? `${activeCount} active ${activeCount === 1 ? "member" : "members"}. Manage roles and invite your team.` : "Manage roles and invite your team."}
+        actions={<Button icon={MailPlus} onClick={() => setInviteOpen(true)}>Invite people</Button>}
+        className="mb-4"
+      />
 
-      <div className="mt-4 flex gap-3 rounded-xl bg-brand-50 p-4 text-sm text-brand-900 dark:bg-brand-950/60 dark:text-brand-100">
-        <Info className="h-5 w-5 shrink-0" aria-hidden />
+      <div className="flex gap-3 rounded-xl bg-white p-4 text-sm text-slate-600 ring-1 ring-slate-200">
+        <Info className="h-5 w-5 shrink-0 text-brand-600" aria-hidden />
         <p>
           People join by creating an account at <strong>{appUrl("/signup")}</strong> and verifying their email, or by accepting
           an invite you send. New accounts start as <strong>Member</strong>. <strong>Admin</strong>: manages people, creates and manages boards, sees the

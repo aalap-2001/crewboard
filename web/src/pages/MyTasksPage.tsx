@@ -8,11 +8,12 @@ import { errorMessage } from "@/lib/api";
 import { DUE_GROUP_LABELS, dueGroup, type DueGroup } from "@/lib/dates";
 import { useUsers } from "@/lib/users";
 import type { BoardDoc, ColumnDoc, TaskDoc, UserDoc } from "@/lib/types";
-import { AvatarStack } from "@/components/Avatar";
+import { OwnerChip } from "@/components/Avatar";
 import { DueChip, PriorityIcon } from "@/components/chips";
 import { taskUrl } from "@/components/board/TaskCard";
 import { Badge, Spinner, StateMessage } from "@/components/ui";
 import { MyUpdates } from "@/components/MyUpdates";
+import { PageHeader } from "@/components/PageHeader";
 
 type Scope = "all" | "assigned" | "mentioned";
 const ORDER: DueGroup[] = ["overdue", "today", "tomorrow", "week", "later", "none"];
@@ -107,10 +108,9 @@ export function MyTasksPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-bold">My Tasks</h1>
-      <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Everything assigned to you or mentioning you, across your boards.</p>
+      <PageHeader title="My Tasks" subtitle="Everything assigned to you or mentioning you, across your boards." className="mb-5" />
 
-      <div role="tablist" aria-label="My Tasks view" className="mt-5 flex gap-5 border-b border-slate-200">
+      <div role="tablist" aria-label="My Tasks view" className="flex gap-5 border-b border-slate-200">
         {([["tasks", "Tasks"], ["updates", "Updates"]] as const).map(([v, label]) => (
           <button
             key={v}
@@ -192,7 +192,7 @@ export function MyTasksPage() {
                           <PriorityIcon priority={t.priority} />
                           <span className="min-w-0 flex-1 basis-56">
                             <span className={clsx("block truncate text-sm font-semibold", isDone(t) ? "text-slate-500 line-through" : "text-slate-900 dark:text-slate-100")}>{t.title}</span>
-                            <span className="block truncate text-xs text-slate-500">
+                            <span className="block truncate text-xs text-slate-600">
                               {boardName.get(t.boardId)}{columnNames.get(t.columnId) ? ` · ${columnNames.get(t.columnId)}` : ""}
                             </span>
                           </span>
@@ -201,7 +201,7 @@ export function MyTasksPage() {
                             {isMentioned && <Badge><AtSign className="mr-1 h-3 w-3" aria-hidden />Mentioned</Badge>}
                           </span>
                           <DueChip dueDate={t.dueDate} done={isDone(t)} />
-                          {people.length > 0 && <AvatarStack people={people} />}
+                          {people.length > 0 && <OwnerChip people={people} />}
                         </Link>
                       </li>
                     );

@@ -14,6 +14,7 @@ import { AvatarStack } from "@/components/Avatar";
 import { NewBoardModal } from "@/components/board/NewBoardModal";
 import { BoardCardMenu } from "@/components/board/BoardCardMenu";
 import { Badge, Button, Spinner, StateMessage } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
 
 /** Live "open" and "overdue" task counts for each board card. */
 function useBoardCounts(boards: BoardDoc[] | null, uid: string) {
@@ -68,17 +69,13 @@ export function BoardsPage() {
 
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Hi, {profile.displayName.split(" ")[0]}</h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            {isAdmin ? "Every board in Crewboard. As an admin you can open and join any of them." : "Boards you're a member of."}
-          </p>
-        </div>
-        {canCreate && <Button icon={Plus} onClick={() => setCreating(true)}>New board</Button>}
-      </div>
+      <PageHeader
+        title={`Hi, ${profile.displayName.split(" ")[0]}`}
+        subtitle={isAdmin ? "Every board in Crewboard. As an admin you can open and join any of them." : "Boards you're a member of."}
+        actions={canCreate && <Button icon={Plus} onClick={() => setCreating(true)}>New board</Button>}
+      />
 
-      <div className="mt-6">
+      <div>
         {error ? (
           <StateMessage icon={AlertTriangle} tone="error" title="Boards couldn't load" body={error} />
         ) : !boards ? (
