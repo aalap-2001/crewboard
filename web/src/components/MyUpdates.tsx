@@ -111,7 +111,7 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
           No comments or status changes on your tasks this day.
         </p>
       ) : (
-        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl surface">
           {entries.map((a) => {
             const actor = byId.get(a.actorId);
             const who = a.actorId === user.uid ? "You" : name(a.actorId);
@@ -123,7 +123,7 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
                 <Link to={link} className="flex gap-3 px-4 py-3 hover:bg-slate-50">
                   <span className="relative shrink-0">
                     <Avatar name={actor?.displayName ?? "?"} url={actor?.avatarUrl} seed={a.actorId} />
-                    <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-white ring-1 ring-slate-200">
+                    <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full surface">
                       {a.type === "commented" ? <MessageSquare className="h-3 w-3 text-brand-600" aria-hidden /> : <MoveRight className="h-3 w-3 text-emerald-600" aria-hidden />}
                     </span>
                   </span>

@@ -88,7 +88,7 @@ export function Popover({
           ref={panel}
           style={shift ? { transform: `translateX(${shift}px)` } : undefined}
           className={clsx(
-            "absolute z-50 mt-1.5 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700",
+            "absolute z-50 mt-1.5 rounded-xl bg-white/90 p-1.5 shadow-xl ring-1 ring-slate-900/10 backdrop-blur-xl dark:bg-slate-900 dark:ring-slate-700",
             align === "right" ? "right-0" : "left-0",
             width
           )}
