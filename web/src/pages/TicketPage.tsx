@@ -189,6 +189,13 @@ export function TicketPage() {
             <TagInput value={ticket.tags} onChange={(tags) => void save({ tags })} suggestions={allTags} />
           </div>
           <dl className="space-y-1.5 border-t border-slate-100 pt-4 text-sm">
+            {ticket.taskId && ticket.taskBoardId && (
+              <Detail label="From task">
+                <Link to={`/boards/${ticket.taskBoardId}/tasks/${ticket.taskId}`} className="font-medium text-brand-700 hover:underline">
+                  Open the board task
+                </Link>
+              </Detail>
+            )}
             <Detail label="Reporter">{name(ticket.reporterId)}</Detail>
             <Detail label="Created">{formatDateTime(ticket.createdAt)}</Detail>
             <Detail label="Updated">{formatDateTime(ticket.updatedAt)}</Detail>
@@ -459,7 +466,7 @@ function TicketActivity({ ticket, boardName }: { ticket: TicketDoc; boardName: (
         const quote = a.changes.find((c) => c.field === "comment")?.text;
         const lines =
           a.type === "created"
-            ? ["created this ticket"]
+            ? [a.changes.find((c) => c.field === "task") ? `created this ticket from the board task “${a.changes.find((c) => c.field === "task")?.to}”` : "created this ticket"]
             : a.type === "commented"
               ? [`commented${quote ? `: “${quote}”` : ""}`]
               : a.type === "comment_edited"

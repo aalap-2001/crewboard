@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, ListTodo, UserX } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, ListTodo, Ticket, UserX } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, todayISO } from "@/lib/dates";
-import { asUpdate, describeActivity, latestUpdate, recentActivity, startOfDay, watchActivityBetween, watchAllTasks, type Names, type TaskActivity } from "@/lib/dashboard";
+import { asTicketUpdate, asUpdate, describeActivity, latestTicketEvent, latestUpdate, recentActivity, startOfDay, watchActivityBetween, watchAllTasks, type Names, type TaskActivity } from "@/lib/dashboard";
+import { describeTicketActivity, watchTickets } from "@/lib/tickets";
 import { watchAllBoards, watchColumns } from "@/lib/firestore";
 import { relativeTime, formatDateTime } from "@/lib/format";
 import { useUserName, useUsers } from "@/lib/users";
-import type { ActivityDoc, BoardDoc, ColumnDoc, TaskDoc, UserDoc } from "@/lib/types";
+import { OPEN_TICKET_STATUSES, ticketKey, type ActivityDoc, type BoardDoc, type ColumnDoc, type TaskDoc, type TicketDoc, type UserDoc } from "@/lib/types";
+import { StatusBadge, TypeIcon } from "@/components/tickets/TicketBits";
 import { Avatar } from "@/components/Avatar";
 import { DueChip, LabelChip, PriorityIcon } from "@/components/chips";
 import { Markdown } from "@/components/Markdown";
@@ -91,6 +93,9 @@ export function DashboardPage() {
   const [boardFilter, setBoardFilter] = useState("all");
   const [list, setList] = useState<ListKey | null>(null);
   const [preview, setPreview] = useState<TaskDoc | null>(null);
+  const [tickets, setTickets] = useState<TicketDoc[]>([]);
+  useEffect(() => watchTickets(setTickets, () => setTickets([])), []);
+  const ticketsById = useMemo(() => new Map(tickets.map((t) => [t.id, t])), [tickets]);
 
   useEffect(() => {
     const onErr = (e: { message: string }) => setError(errorMessage(e));
@@ -180,11 +185,14 @@ export function DashboardPage() {
 
       {/* 2. Who's working, and where the work sits. */}
       <div className="grid items-start gap-6 lg:grid-cols-2">
-        <UpdatesChart people={people} tasksById={tasksById} openTasks={open} boardFilter={boardFilter} ctx={ctx} />
+        <UpdatesChart people={people} tasksById={tasksById} ticketsById={ticketsById} openTasks={open} boardFilter={boardFilter} ctx={ctx} />
         <StatusChart open={open} ctx={ctx} />
       </div>
 
-      {/* 3. What's late. */}
+      {/* 3. Tickets: where they stand, and what changed last. */}
+      <TicketsCard tickets={boardFilter === "all" ? tickets : tickets.filter((t) => t.boardId === boardFilter)} ctx={ctx} />
+
+      {/* 4. What's late. */}
       <section className={card} aria-labelledby="late-h">
         <h2 id="late-h" className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 font-semibold">
           Overdue deliverables
@@ -270,12 +278,14 @@ function Bar({ value, max, tone }: { value: number; max: number; tone: string })
 function UpdatesChart({
   people,
   tasksById,
+  ticketsById,
   openTasks,
   boardFilter,
   ctx,
 }: {
   people: UserDoc[];
   tasksById: Map<string, TaskDoc>;
+  ticketsById: Map<string, TicketDoc>;
   openTasks: TaskDoc[];
   boardFilter: string;
   ctx: Ctx;
@@ -295,13 +305,14 @@ function UpdatesChart({
   const byPerson = useMemo(() => {
     const m = new Map<string, TaskActivity[]>();
     (activity ?? []).forEach((a) => {
-      const t = tasksById.get(a.taskId);
+      // Tickets count too: created, status changed or commented on (filtered by their board link).
+      const t = a.parent === "tickets" ? ticketsById.get(a.taskId) : tasksById.get(a.taskId);
       if (!t || (boardFilter !== "all" && t.boardId !== boardFilter)) return;
-      const u = asUpdate(a);
+      const u = a.parent === "tickets" ? asTicketUpdate(a) : asUpdate(a);
       if (u) m.set(a.actorId, [...(m.get(a.actorId) ?? []), u]);
     });
     return m;
-  }, [activity, tasksById, boardFilter]);
+  }, [activity, tasksById, ticketsById, boardFilter]);
 
   const rows = people.map((u) => ({ user: u, count: byPerson.get(u.uid)?.length ?? 0 })).sort((a, b) => b.count - a.count || a.user.displayName.localeCompare(b.user.displayName));
   const max = Math.max(1, ...rows.map((r) => r.count));
@@ -312,7 +323,7 @@ function UpdatesChart({
       <header className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
         <div>
           <h2 id="upd-h" className="font-semibold">Updates by person</h2>
-          <p className="text-xs text-slate-500">Comments and status changes</p>
+          <p className="text-xs text-slate-500">Comments and status changes on tasks and tickets</p>
         </div>
         <div className="flex items-center gap-1 text-sm">
           <button aria-label="Previous day" onClick={() => setDay(addDaysISO(day, -1))} className="rounded p-1 text-slate-500 hover:bg-slate-100">
@@ -366,6 +377,7 @@ function UpdatesChart({
         activity={selected ? byPerson.get(selected.uid) ?? [] : []}
         openTasks={selected ? openTasks.filter((t) => t.assigneeIds.includes(selected.uid)) : []}
         tasksById={tasksById}
+        ticketsById={ticketsById}
         ctx={{ ...ctx, open: (t) => { setSelected(null); ctx.open(t); } }}
         onClose={() => setSelected(null)}
       />
@@ -379,6 +391,7 @@ function PersonModal({
   activity,
   openTasks,
   tasksById,
+  ticketsById,
   ctx,
   onClose,
 }: {
@@ -387,15 +400,21 @@ function PersonModal({
   activity: TaskActivity[];
   openTasks: TaskDoc[];
   tasksById: Map<string, TaskDoc>;
+  ticketsById: Map<string, TicketDoc>;
   ctx: Ctx;
   onClose: () => void;
 }) {
+  const navigate = useNavigate();
   const groups = useMemo(() => {
     const m = new Map<string, TaskActivity[]>();
-    [...activity].reverse().forEach((a) => m.set(a.taskId, [...(m.get(a.taskId) ?? []), a]));
+    [...activity].reverse().forEach((a) => {
+      const k = `${a.parent}:${a.taskId}`;
+      m.set(k, [...(m.get(k) ?? []), a]);
+    });
     return [...m.entries()];
   }, [activity]);
-  const touched = new Set(activity.map((a) => a.taskId));
+  const touched = new Set(activity.filter((a) => a.parent === "tasks").map((a) => a.taskId));
+  const boardName = (id: string) => ctx.boardsById.get(id)?.name ?? "a board";
   const time = (a: ActivityDoc) => a.createdAt?.toDate().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) ?? "";
 
   return (
@@ -403,16 +422,24 @@ function PersonModal({
       {user && (
         <div className="space-y-6">
           <section>
-            <h3 className="mb-2 text-sm font-semibold">Comments and status changes ({activity.length})</h3>
+            <h3 className="mb-2 text-sm font-semibold">Comments and status changes on tasks and tickets ({activity.length})</h3>
             {groups.length === 0 ? (
               <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">No comments or status changes on this day.</p>
             ) : (
               <ul className="space-y-2">
-                {groups.map(([taskId, entries]) => {
-                  const t = tasksById.get(taskId);
+                {groups.map(([key, entries]) => {
+                  const taskId = entries[0].taskId;
+                  const tk = entries[0].parent === "tickets" ? ticketsById.get(taskId) : undefined;
+                  const t = tk ? undefined : tasksById.get(taskId);
                   return (
-                    <li key={taskId} className="rounded-lg bg-slate-50 px-3 py-2">
-                      {t ? (
+                    <li key={key} className="rounded-lg bg-slate-50 px-3 py-2">
+                      {tk ? (
+                        <button onClick={() => { onClose(); navigate(`/tickets/${tk.id}`); }} className="flex items-center gap-1.5 text-left text-sm font-semibold text-slate-900 hover:underline">
+                          <TypeIcon type={tk.type} />
+                          <span className="font-mono text-xs text-slate-500">{ticketKey(tk.number)}</span>
+                          {tk.title}
+                        </button>
+                      ) : t ? (
                         <button onClick={() => ctx.open(t)} className={clsx("text-left text-sm font-semibold text-slate-900 hover:underline", t.deleted && "line-through")}>
                           {t.title}
                         </button>
@@ -421,7 +448,7 @@ function PersonModal({
                       )}
                       <ol className="mt-1 space-y-0.5">
                         {entries.flatMap((a) =>
-                          describeActivity(a, ctx.names).map((line, i) => (
+                          (a.parent === "tickets" ? describeTicketActivity(a, ctx.names.user, boardName) : describeActivity(a, ctx.names)).map((line, i) => (
                             <li key={`${a.id}-${i}`} className="flex gap-2 text-sm text-slate-600">
                               <span className="w-16 shrink-0 text-xs leading-5 tabular-nums text-slate-400">{i === 0 ? time(a) : ""}</span>
                               <span className="min-w-0 break-words">{line}</span>
@@ -630,5 +657,130 @@ function TaskPreview({
         </div>
       )}
     </Modal>
+  );
+}
+
+// ---------- tickets ----------
+type TicketListKey = "open" | "review" | "fixed" | "unassigned";
+const TICKET_LIST_TITLES: Record<TicketListKey, string> = {
+  open: "Open tickets",
+  review: "Tickets in review",
+  fixed: "Fixed in the last 7 days",
+  unassigned: "Open tickets with no assignee",
+};
+
+/** Latest creation or status change for each ticket, refetched only when that ticket changes. */
+function useLatestTicketEvents(tickets: TicketDoc[]) {
+  const [latest, setLatest] = useState<Map<string, ActivityDoc | null>>(new Map());
+  const seen = useRef(new Map<string, number>());
+  useEffect(() => {
+    let alive = true;
+    const stale = tickets.filter((t) => seen.current.get(t.id) !== (t.updatedAt?.toMillis() ?? 0));
+    stale.forEach((t) => seen.current.set(t.id, t.updatedAt?.toMillis() ?? 0));
+    if (!stale.length) return;
+    void Promise.all(stale.map(async (t) => [t.id, await latestTicketEvent(t.id).catch(() => null)] as const)).then((pairs) => {
+      if (alive) setLatest((m) => { const n = new Map(m); pairs.forEach(([id, a]) => n.set(id, a)); return n; });
+    });
+    return () => {
+      alive = false;
+      stale.forEach((t) => seen.current.delete(t.id));
+    };
+  }, [tickets]);
+  return latest;
+}
+
+function TicketsCard({ tickets, ctx }: { tickets: TicketDoc[]; ctx: Ctx }) {
+  const navigate = useNavigate();
+  const [list, setList] = useState<TicketListKey | null>(null);
+  const lists = useMemo(() => {
+    const weekAgo = Date.now() - 7 * 864e5;
+    const open = tickets.filter((t) => OPEN_TICKET_STATUSES.includes(t.status));
+    return {
+      open: open.filter((t) => t.status !== "in_review"),
+      review: tickets.filter((t) => t.status === "in_review"),
+      fixed: tickets.filter((t) => (t.status === "fixed" || t.status === "closed") && (t.fixedAt?.toMillis() ?? 0) >= weekAgo),
+      unassigned: open.filter((t) => !t.assigneeId),
+    } satisfies Record<TicketListKey, TicketDoc[]>;
+  }, [tickets]);
+  const recent = useMemo(
+    () => [...tickets].sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0)).slice(0, 6),
+    [tickets]
+  );
+  const latest = useLatestTicketEvents(recent);
+  const boardName = (id: string) => ctx.boardsById.get(id)?.name ?? "a board";
+  const openTicket = (t: TicketDoc) => { setList(null); navigate(`/tickets/${t.id}`); };
+
+  const tiles: { key: TicketListKey; label: string; tone: string }[] = [
+    { key: "open", label: "Open", tone: "text-slate-900" },
+    { key: "review", label: "In review", tone: "text-amber-600" },
+    { key: "fixed", label: "Fixed this week", tone: "text-emerald-600" },
+    { key: "unassigned", label: "No assignee", tone: "text-slate-900" },
+  ];
+
+  const row = (t: TicketDoc, sub: ReactNode) => (
+    <li key={t.id}>
+      <button onClick={() => openTicket(t)} className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-slate-50">
+        <span className="mt-0.5"><TypeIcon type={t.type} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="shrink-0 font-mono text-xs font-semibold text-slate-500">{ticketKey(t.number)}</span>
+            <span className="truncate text-sm font-semibold text-slate-900">{t.title}</span>
+          </span>
+          <span className="block truncate text-xs text-slate-500">{sub}</span>
+        </span>
+        <StatusBadge status={t.status} />
+      </button>
+    </li>
+  );
+
+  return (
+    <section className={card} aria-labelledby="tk-h">
+      <header className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+        <div>
+          <h2 id="tk-h" className="flex items-center gap-2 font-semibold"><Ticket className="h-4 w-4 text-slate-500" aria-hidden /> Tickets</h2>
+          <p className="text-xs text-slate-500">Bugs, improvements and small jobs. Creating a ticket or changing its status is logged here.</p>
+        </div>
+        <Link to="/my-tasks?view=tickets" className="shrink-0 text-sm font-semibold text-brand-700 hover:underline">All tickets</Link>
+      </header>
+      <div className="grid grid-cols-2 gap-px bg-slate-100 sm:grid-cols-4">
+        {tiles.map((t) => (
+          <button key={t.key} onClick={() => setList(t.key)} className="bg-white px-4 py-3 text-left hover:bg-slate-50">
+            <span className="block text-xs text-slate-500">{t.label}</span>
+            <span className={clsx("block text-2xl font-bold tabular-nums", lists[t.key].length ? t.tone : "text-slate-300")}>{lists[t.key].length}</span>
+          </button>
+        ))}
+      </div>
+      <h3 className="border-t border-slate-100 px-4 pb-1 pt-3 text-sm font-semibold">Latest ticket activity</h3>
+      {recent.length === 0 ? (
+        <p className="px-4 pb-4 text-sm text-slate-500">No tickets yet.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {recent.map((t) => {
+            const a = latest.get(t.id);
+            return row(
+              t,
+              a
+                ? `${describeTicketActivity(a, ctx.names.user, boardName)[0]} — ${ctx.names.user(a.actorId)}, ${relativeTime(a.createdAt)}`
+                : a === null
+                  ? `Updated ${relativeTime(t.updatedAt)}`
+                  : "…"
+            );
+          })}
+        </ul>
+      )}
+
+      <Modal open={!!list} onClose={() => setList(null)} title={list ? `${TICKET_LIST_TITLES[list]} (${lists[list].length})` : ""} size="lg">
+        {list &&
+          (lists[list].length ? (
+            <ul className="-mx-4 divide-y divide-slate-100">
+              {lists[list].map((t) =>
+                row(t, `${t.assigneeId ? ctx.names.user(t.assigneeId) : "No assignee"}${t.boardId ? ` · ${boardName(t.boardId)}` : ""} · updated ${relativeTime(t.updatedAt)}`)
+              )}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">No tickets here.</p>
+          ))}
+      </Modal>
+    </section>
   );
 }
