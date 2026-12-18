@@ -128,7 +128,7 @@ function CardMenu({ task, labelNames }: { task: TaskDoc; labelNames: string[] })
         label={`Options for ${task.title}`}
         align="right"
         width="w-56"
-        buttonClassName="rounded-md p-1 text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:opacity-100 group-hover/card:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"
+        buttonClassName="rounded-md p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 aria-expanded:bg-slate-100 aria-expanded:text-slate-800"
         buttonContent={<MoreHorizontal className="h-4 w-4" />}
       >
         {(close) => (
