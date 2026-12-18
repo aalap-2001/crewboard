@@ -1,12 +1,18 @@
+import { useState, type SyntheticEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { AlertCircle, CalendarDays, CheckSquare, Link2, MessageSquare, Paperclip } from "lucide-react";
+import { AlertCircle, CalendarDays, CheckSquare, ExternalLink, Link2, MessageSquare, MoreHorizontal, Paperclip, Ticket } from "lucide-react";
+import { ticketKey } from "@/lib/types";
+import { cleanTag } from "@/lib/tickets";
 import { dueTone, formatDue } from "@/lib/dates";
 import type { TaskDoc, UserDoc } from "@/lib/types";
 import { DUE_TONE_CLASSES, LabelChip, PriorityIcon } from "@/components/chips";
 import { OwnerChip } from "@/components/Avatar";
+import { Popover, menuItemCls } from "@/components/Popover";
+import { useToast } from "@/components/Toast";
+import { NewTicketModal } from "@/components/tickets/NewTicketModal";
 import { useBoard } from "./BoardContext";
 
 export function taskUrl(boardId: string, taskId: string) {
@@ -23,17 +29,19 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
   const tone = dueTone(task.dueDate, isDone);
   const overdue = tone === "red";
   const doneItems = task.checklist.filter((c) => c.done).length;
+  const showMenu = !overlay && !task.deleted;
 
   return (
     <div
       className={clsx(
-        "rounded-xl bg-white p-3 text-left shadow-sm ring-1 dark:bg-slate-900",
+        "group/card relative rounded-xl bg-white p-3 text-left shadow-sm ring-1 dark:bg-slate-900",
         overdue ? "ring-red-300 dark:ring-red-900" : "ring-slate-200 dark:ring-slate-800",
         overdue && "border-l-4 border-l-red-500",
         overlay && "rotate-2 shadow-xl ring-brand-400",
         task.deleted ? "opacity-60" : isDone && !overlay && "opacity-70"
       )}
     >
+      {showMenu && <CardMenu task={task} labelNames={labels.map((l) => cleanTag(l.name)).filter(Boolean)} />}
       {task.deleted && <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-red-700">Deleted</p>}
       {labels.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1">
@@ -44,12 +52,24 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
         to={taskUrl(board.id, task.id)}
         onClick={(e) => e.stopPropagation()}
         tabIndex={-1}
-        className={clsx("block text-sm font-semibold text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300", (isDone || task.deleted) && "text-slate-500 line-through dark:text-slate-500")}
+        className={clsx("block text-sm font-semibold text-slate-900 hover:text-brand-700", showMenu && "pr-6", " dark:text-slate-100 dark:hover:text-brand-300", (isDone || task.deleted) && "text-slate-500 line-through dark:text-slate-500")}
       >
         {task.title}
       </Link>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600">
         <PriorityIcon priority={task.priority} />
+        {task.ticketId && task.ticketNumber != null && (
+          <Link
+            to={`/tickets/${task.ticketId}`}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            title="Open the ticket made from this task"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 hover:border-brand-400 hover:text-brand-700"
+          >
+            <Ticket className="h-3 w-3" aria-hidden />
+            {ticketKey(task.ticketNumber)}
+          </Link>
+        )}
         {task.dueDate && tone && (
           <span className={clsx("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold", DUE_TONE_CLASSES[tone])}>
             {overdue ? <AlertCircle className="h-3.5 w-3.5" aria-hidden /> : <CalendarDays className="h-3.5 w-3.5" aria-hidden />}
@@ -89,6 +109,56 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
           <span className="ml-auto"><OwnerChip people={assignees} /></span>
         )}
       </div>
+    </div>
+  );
+}
+
+const stop = (e: SyntheticEvent) => e.stopPropagation();
+
+/** ⋯ menu at the card's top right: open the task, copy its link, convert it to a ticket (or open that ticket). */
+function CardMenu({ task, labelNames }: { task: TaskDoc; labelNames: string[] }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [converting, setConverting] = useState(false);
+  const path = taskUrl(task.boardId, task.id);
+  return (
+    // Clicks and drags inside the menu (and the convert form) must not open or move the card.
+    <div onClick={stop} onPointerDown={stop} onKeyDown={stop} className="absolute right-1.5 top-1.5">
+      <Popover
+        label={`Options for ${task.title}`}
+        align="right"
+        width="w-56"
+        buttonClassName="rounded-md p-1 text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:opacity-100 group-hover/card:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"
+        buttonContent={<MoreHorizontal className="h-4 w-4" />}
+      >
+        {(close) => (
+          <>
+            <button className={menuItemCls} onClick={() => { close(); navigate(path); }}>
+              <ExternalLink className="h-4 w-4" aria-hidden /> Open task
+            </button>
+            <button
+              className={menuItemCls}
+              onClick={() => {
+                close();
+                const url = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
+                void navigator.clipboard.writeText(url).then(() => toast("Link copied"), () => toast("Couldn't copy the link", "error"));
+              }}
+            >
+              <Link2 className="h-4 w-4" aria-hidden /> Copy link
+            </button>
+            {task.ticketId && task.ticketNumber != null ? (
+              <button className={menuItemCls} onClick={() => { close(); navigate(`/tickets/${task.ticketId}`); }}>
+                <Ticket className="h-4 w-4" aria-hidden /> Open ticket {ticketKey(task.ticketNumber)}
+              </button>
+            ) : (
+              <button className={menuItemCls} onClick={() => { close(); setConverting(true); }}>
+                <Ticket className="h-4 w-4" aria-hidden /> Convert to ticket
+              </button>
+            )}
+          </>
+        )}
+      </Popover>
+      {converting && <NewTicketModal open fromTask={task} labelNames={labelNames} onClose={() => setConverting(false)} />}
     </div>
   );
 }
