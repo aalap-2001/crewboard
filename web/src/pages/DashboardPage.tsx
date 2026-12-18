@@ -82,7 +82,7 @@ interface Ctx {
   open: (t: TaskDoc) => void;
 }
 
-const card = "rounded-xl bg-white ring-1 ring-slate-200";
+const card = "rounded-xl surface";
 
 export function DashboardPage() {
   const { users } = useUsers();

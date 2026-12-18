@@ -52,7 +52,7 @@ function useBoardCounts(boards: BoardDoc[] | null, uid: string) {
 }
 
 export function BoardsPage() {
-  const { user, profile, role } = useSignedIn();
+  const { user, role } = useSignedIn();
   const { byId } = useUsers();
   const [boards, setBoards] = useState<BoardDoc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +70,7 @@ export function BoardsPage() {
   return (
     <>
       <PageHeader
-        title={`Hi, ${profile.displayName.split(" ")[0]}`}
+        title="Boards"
         subtitle={isAdmin ? "Every board in Crewboard. As an admin you can open and join any of them." : "Boards you're a member of."}
         actions={canCreate && <Button icon={Plus} onClick={() => setCreating(true)}>New board</Button>}
       />
@@ -101,7 +101,7 @@ export function BoardsPage() {
                   </div>
                   <Link
                     to={`/boards/${b.id}`}
-                    className={`group flex h-full flex-col overflow-hidden rounded-2xl border-t-[6px] p-5 ring-1 ring-slate-200 transition hover:ring-brand-400 ${tone ? `${tone.top} ${tone.bg}` : "border-t-brand-500 bg-white"}`}
+                    className={`group flex h-full flex-col overflow-hidden rounded-2xl border-t-[4px] p-5 transition surface hover:ring-brand-400 hover:shadow-md ${tone ? tone.top : "border-t-brand-500"}`}
                   >
                     <span className="flex gap-1" aria-hidden>
                       {[10, 6, 8].map((h, i) => (

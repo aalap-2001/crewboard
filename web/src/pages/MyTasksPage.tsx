@@ -193,7 +193,7 @@ export function MyTasksPage() {
                 <h2 id={`g-${key}`} className={clsx("mb-2 flex items-center gap-2 font-sans text-sm font-semibold", key === "overdue" && !showDone && "text-red-700 dark:text-red-400")}>
                   {showDone ? "Done" : DUE_GROUP_LABELS[key]} <span className="rounded-full bg-slate-200 px-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-400">{list.length}</span>
                 </h2>
-                <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-900 dark:ring-slate-800">
+                <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl surface dark:divide-slate-800 dark:bg-slate-900 dark:ring-slate-800">
                   {list.map(({ task: t, isAssigned, isMentioned }) => {
                     const people = t.assigneeIds.map((id) => byId.get(id)).filter((u): u is UserDoc => !!u);
                     return (

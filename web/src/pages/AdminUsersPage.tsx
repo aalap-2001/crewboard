@@ -123,7 +123,7 @@ export function AdminUsersPage() {
         </SelectField>
       </div>
 
-      <div className="mt-4 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+      <div className="mt-4 overflow-hidden rounded-2xl surface">
         {loadError ? (
           <StateMessage icon={AlertTriangle} tone="error" title="People couldn't load" body={loadError} />
         ) : !users ? (
@@ -291,7 +291,7 @@ function PendingInvites({ invites }: { invites: InviteDoc[] }) {
   return (
     <section aria-labelledby="inv-h" className="mt-8">
       <h2 id="inv-h" className="text-lg font-semibold">Invited, not joined yet <span className="font-normal text-slate-500">({invites.length})</span></h2>
-      <ul className="mt-3 divide-y divide-slate-200 rounded-xl bg-white ring-1 ring-slate-200">
+      <ul className="mt-3 divide-y divide-slate-200 rounded-xl surface">
         {invites.map((i) => (
           <li key={i.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
