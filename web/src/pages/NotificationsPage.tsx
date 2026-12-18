@@ -59,7 +59,7 @@ export function NotificationsPage() {
                 n={n}
                 onOpen={() => {
                   if (!n.read) void setNotificationRead(n.id, true);
-                  navigate(`/boards/${n.boardId}/tasks/${n.taskId}`);
+                  navigate(n.ticketId ? `/tickets/${n.ticketId}` : `/boards/${n.boardId}/tasks/${n.taskId}`);
                 }}
               />
             ))}

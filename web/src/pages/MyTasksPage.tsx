@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 import { AlertTriangle, AtSign, CircleCheckBig, UserCheck } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
@@ -13,6 +13,7 @@ import { DueChip, PriorityIcon } from "@/components/chips";
 import { taskUrl } from "@/components/board/TaskCard";
 import { Badge, Spinner, StateMessage } from "@/components/ui";
 import { MyUpdates } from "@/components/MyUpdates";
+import { TicketsTab } from "@/components/tickets/TicketsTab";
 import { PageHeader } from "@/components/PageHeader";
 
 type Scope = "all" | "assigned" | "mentioned";
@@ -43,7 +44,14 @@ export function MyTasksPage() {
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<Scope>("all");
   const [showDone, setShowDone] = useState(false);
-  const [view, setView] = useState<"tasks" | "updates">("tasks");
+  // ?view=tickets (e.g. the "Back to tickets" link) opens that tab directly.
+  const [params, setParams] = useSearchParams();
+  const initial = params.get("view");
+  const [view, setViewState] = useState<"tasks" | "updates" | "tickets">(initial === "updates" || initial === "tickets" ? initial : "tasks");
+  const setView = (v: "tasks" | "updates" | "tickets") => {
+    setViewState(v);
+    setParams(v === "tasks" ? {} : { view: v }, { replace: true });
+  };
 
   useEffect(() => {
     const onErr = (e: { message: string }) => setError(errorMessage(e));
@@ -111,7 +119,7 @@ export function MyTasksPage() {
       <PageHeader title="My Tasks" subtitle="Everything assigned to you or mentioning you, across your boards." className="mb-5" />
 
       <div role="tablist" aria-label="My Tasks view" className="flex gap-5 border-b border-slate-200">
-        {([["tasks", "Tasks"], ["updates", "Updates"]] as const).map(([v, label]) => (
+        {([["tasks", "Tasks"], ["updates", "Updates"], ["tickets", "Tickets"]] as const).map(([v, label]) => (
           <button
             key={v}
             role="tab"
@@ -124,7 +132,9 @@ export function MyTasksPage() {
         ))}
       </div>
 
-      {view === "updates" ? (
+      {view === "tickets" ? (
+        <div className="mt-5"><TicketsTab /></div>
+      ) : view === "updates" ? (
         <div className="mt-5">
           {error ? (
             <StateMessage icon={AlertTriangle} tone="error" title="My Tasks couldn't load" body={error} />
