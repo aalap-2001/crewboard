@@ -187,7 +187,7 @@ export function TicketsTab() {
           />
         </div>
       ) : (
-        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl surface">
           {rows.map((t) => {
             const owner = t.assigneeId ? byId.get(t.assigneeId) : undefined;
             return (
