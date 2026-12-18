@@ -366,6 +366,114 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ---------- tickets (bugs, improvements, small jobs) ----------
+    // Shared by the whole team: any active person can read, raise, update and comment.
+    // Tickets are never deleted (set them to Closed or Won't fix instead).
+    function validTicket(d) {
+      return d.keys().hasOnly(['number', 'title', 'description', 'type', 'priority', 'status', 'tags', 'boardId',
+             'reporterId', 'assigneeId', 'fixedById', 'fixedAt', 'fileCount', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.description is string && d.description.size() <= 20000
+        && d.type in ['bug', 'improvement', 'task']
+        && d.priority in ['low', 'medium', 'high', 'urgent']
+        && d.status in ['open', 'in_progress', 'in_review', 'fixed', 'closed', 'wont_fix']
+        && d.tags is list && d.tags.size() <= 10
+        && (d.boardId == null || d.boardId is string)
+        && (d.assigneeId == null || d.assigneeId is string)
+        && (d.fixedById == null || d.fixedById is string)
+        && d.get('fileCount', 0) is int && d.get('fileCount', 0) >= 0 && d.get('fileCount', 0) <= 50
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
+    // Ticket numbers (CB-1, CB-2 …) come from one counter, bumped in the same transaction.
+    match /counters/tickets {
+      allow read: if isActive();
+      allow create: if isActive() && request.resource.data.keys().hasOnly(['next']) && request.resource.data.next == 2;
+      allow update: if isActive() && request.resource.data.keys().hasOnly(['next']) && request.resource.data.next == resource.data.next + 1;
+      allow delete: if false;
+    }
+
+    match /tickets/{ticketId} {
+      function ticketPath() { return /databases/$(database)/documents/tickets/$(ticketId); }
+      function counterPath() { return /databases/$(database)/documents/counters/tickets; }
+
+      allow read: if isActive();
+      allow create: if isActive()
+        && validTicket(request.resource.data)
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.fixedById == null
+        && request.resource.data.createdAt == request.time
+        && ((exists(counterPath()) && request.resource.data.number == get(counterPath()).data.next)
+            || (!exists(counterPath()) && request.resource.data.number == 1))
+        && getAfter(counterPath()).data.next == request.resource.data.number + 1;
+      allow update: if isActive()
+        && validTicket(request.resource.data)
+        && !changedKeys().hasAny(['number', 'reporterId', 'createdAt']);
+      allow delete: if false;
+
+      match /comments/{commentId} {
+        allow read: if isActive();
+        allow create: if isActive()
+          && request.resource.data.keys().hasOnly(['authorId', 'body', 'mentionedUserIds', 'edited', 'createdAt', 'updatedAt'])
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.body is string && request.resource.data.body.size() >= 1 && request.resource.data.body.size() <= 10000
+          && request.resource.data.mentionedUserIds is list && request.resource.data.mentionedUserIds.size() <= 100
+          && request.resource.data.edited == false
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isActive()
+          && resource.data.authorId == request.auth.uid
+          && changedKeys().hasOnly(['body', 'mentionedUserIds', 'edited', 'updatedAt'])
+          && request.resource.data.body is string && request.resource.data.body.size() >= 1 && request.resource.data.body.size() <= 10000
+          && request.resource.data.edited == true
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isActive() && resource.data.authorId == request.auth.uid;
+      }
+
+      match /activity/{eventId} {
+        allow read: if isActive();
+        allow create: if isActive()
+          && existsAfter(ticketPath())
+          && request.resource.data.keys().hasOnly(['type', 'actorId', 'changes', 'commentId', 'createdAt'])
+          && request.resource.data.type in ['created', 'updated', 'commented', 'comment_edited', 'comment_deleted']
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.changes is list && request.resource.data.changes.size() <= 50
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Uploaded screenshots and files: same limits as task files (5 MB, chunks under 1 MB).
+      match /files/{fileId} {
+        allow read: if isActive();
+        allow create: if isActive()
+          && existsAfter(ticketPath())
+          && request.resource.data.keys().hasOnly(['name', 'size', 'contentType', 'chunkCount', 'uploadedBy', 'createdAt'])
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 200
+          && request.resource.data.contentType is string && request.resource.data.contentType.size() <= 200
+          && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 5242880
+          && request.resource.data.chunkCount is int && request.resource.data.chunkCount >= 1 && request.resource.data.chunkCount <= 6
+          && request.resource.data.uploadedBy == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isActive() && (resource.data.uploadedBy == request.auth.uid || isAdmin());
+
+        match /chunks/{chunkId} {
+          allow read: if isActive();
+          allow create: if signedIn()
+            && request.resource.data.keys().hasOnly(['i', 'data', 'uploadedBy'])
+            && request.resource.data.uploadedBy == request.auth.uid
+            && request.resource.data.i == int(chunkId)
+            && int(chunkId) >= 0 && int(chunkId) < 6
+            && request.resource.data.data is bytes
+            && request.resource.data.data.size() <= 900000;
+          allow update: if false;
+          allow delete: if signedIn() && (resource.data.uploadedBy == request.auth.uid || isAdmin());
+        }
+      }
+    }
+
     // ---------- notifications ----------
     // Created by Cloud Functions only. Recipients can read theirs and mark them read.
     match /notifications/{notificationId} {
@@ -378,14 +486,14 @@ service cloud.firestore {
       // The app writes a notification in the same batch as an assignment or @mention.
       // The actor and the recipient must both be on the task (checked against the task after the batch).
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['recipientId', 'type', 'alsoMentioned', 'actorId', 'taskId', 'boardId',
+        && request.resource.data.keys().hasOnly(['recipientId', 'type', 'alsoMentioned', 'actorId', 'taskId', 'boardId', 'ticketId',
              'taskTitle', 'boardName', 'source', 'commentId', 'snippet', 'read', 'readAt', 'emailStatus', 'createdAt'])
         && request.resource.data.actorId == request.auth.uid
         && request.resource.data.recipientId is string
         && request.resource.data.recipientId != request.auth.uid
-        && request.resource.data.type in ['assigned', 'mentioned']
+        && request.resource.data.type in ['assigned', 'mentioned', 'fixed']
         && request.resource.data.alsoMentioned is bool
-        && request.resource.data.source in ['task', 'description', 'comment', 'checklist']
+        && request.resource.data.source in ['task', 'description', 'comment', 'checklist', 'ticket']
         && request.resource.data.taskTitle is string && request.resource.data.taskTitle.size() <= 200
         && request.resource.data.boardName is string && request.resource.data.boardName.size() <= 80
         && request.resource.data.snippet is string && request.resource.data.snippet.size() <= 300
@@ -393,8 +501,17 @@ service cloud.firestore {
         && request.resource.data.readAt == null
         && request.resource.data.emailStatus == 'skipped'
         && request.resource.data.createdAt == request.time
-        && notifyTaskOk(request.resource.data);
+        // About a task (people on it) or about a ticket (open to the whole team).
+        && ((!('ticketId' in request.resource.data) && request.resource.data.type != 'fixed' && notifyTaskOk(request.resource.data))
+            || (('ticketId' in request.resource.data) && notifyTicketOk(request.resource.data)));
       allow delete: if false;
+    }
+
+    function notifyTicketOk(d) {
+      return d.ticketId is string
+        && d.taskId == '' && d.boardId == ''
+        && existsAfter(/databases/$(database)/documents/tickets/$(d.ticketId))
+        && exists(userPath(d.recipientId));
     }
 
     // One lookup: the task (as it will be after the batch) has the right board and both people.
