@@ -34,9 +34,8 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
   return (
     <div
       className={clsx(
-        "group/card relative rounded-xl bg-white p-3 text-left shadow-sm ring-1 dark:bg-slate-900",
-        overdue ? "ring-red-300 dark:ring-red-900" : "ring-slate-200 dark:ring-slate-800",
-        overdue && "border-l-4 border-l-red-500",
+        "group/card relative rounded-lg bg-white/90 p-3 text-left ring-1 ring-slate-900/[0.07] dark:bg-slate-900",
+        "shadow-[inset_0_1px_0_rgb(255_255_255/0.8),0_1px_2px_rgb(15_23_42/0.06),0_6px_16px_-10px_rgb(15_23_42/0.25)] transition-shadow hover:shadow-[inset_0_1px_0_rgb(255_255_255/0.8),0_1px_2px_rgb(15_23_42/0.08),0_10px_22px_-10px_rgb(15_23_42/0.32)]",
         overlay && "rotate-2 shadow-xl ring-brand-400",
         task.deleted ? "opacity-60" : isDone && !overlay && "opacity-70"
       )}

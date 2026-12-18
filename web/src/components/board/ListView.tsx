@@ -139,11 +139,11 @@ export function ListView() {
       </div>
 
       {rows.length === 0 ? (
-        <div className="mt-3 rounded-2xl bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+        <div className="mt-3 rounded-2xl surface">
           <StateMessage icon={ListFilter} title="No tasks match these filters" action={<Button variant="secondary" onClick={() => setF(EMPTY)}>Clear filters</Button>} />
         </div>
       ) : (
-        <div className="mt-3 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+        <div className="mt-3 overflow-hidden rounded-2xl surface">
           <div className="hidden grid-cols-[minmax(0,1fr)_9rem_6.5rem_9.5rem_9rem] gap-4 border-b border-slate-200 px-4 py-2 text-xs font-semibold text-slate-500 md:grid dark:border-slate-800" aria-hidden>
             <span>Task</span><span>Status</span><span>Priority</span><span>Due</span><span>Assignees</span>
           </div>
