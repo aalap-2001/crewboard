@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { errorMessage } from "@/lib/api";
 import { formatDue } from "@/lib/dates";
 import { watchActivity } from "@/lib/firestore";
@@ -69,6 +70,8 @@ function useDescribe() {
             {c.removed?.length ? <>removed link <B>{list(c.removed)}</B></> : null}
           </>
         );
+      case "ticket":
+        return c.text ? <>converted it to ticket <Link to={`/tickets/${c.text}`} className="font-semibold text-brand-700 hover:underline">{c.to}</Link></> : <>converted it to ticket <B>{c.to}</B></>;
       default:
         return <>updated the task</>;
     }

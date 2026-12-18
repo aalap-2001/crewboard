@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { Link2, MoreHorizontal, RotateCcw, SearchX, Trash2, X } from "lucide-react";
+import { Link2, MoreHorizontal, RotateCcw, SearchX, Ticket, Trash2, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { setTaskDeleted } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
@@ -9,7 +9,7 @@ import { dueTone } from "@/lib/dates";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
-import { PRIORITIES, PRIORITY_LABELS, type Priority, type TaskDoc } from "@/lib/types";
+import { PRIORITIES, PRIORITY_LABELS, ticketKey, type Priority, type TaskDoc } from "@/lib/types";
 import { Modal } from "@/components/Modal";
 import { Popover, menuItemCls } from "@/components/Popover";
 import { DateButton } from "@/components/DateButton";
@@ -229,6 +229,14 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
       >
         <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
           <p className="min-w-0 flex-1 truncate text-sm text-slate-500">{board.name}</p>
+          {task?.ticketId && task.ticketNumber != null && (
+            <Link
+              to={`/tickets/${task.ticketId}`}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 font-mono text-xs font-semibold text-slate-700 hover:border-brand-400 hover:text-brand-700"
+            >
+              <Ticket className="h-3.5 w-3.5" aria-hidden /> {ticketKey(task.ticketNumber)}
+            </Link>
+          )}
           <Button size="sm" variant="ghost" icon={Link2} onClick={() => void copyLink()}>Copy link</Button>
           {canDelete && task?.deleted && (
             <Button size="sm" variant="secondary" icon={RotateCcw} loading={busy} onClick={() => void toggleDeleted(false)}>
