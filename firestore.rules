@@ -190,10 +190,12 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'boardId', 'columnId', 'position', 'title', 'description', 'priority', 'labelIds', 'dueDate',
           'assigneeIds', 'mentionedUserIds', 'memberIds', 'checklist', 'attachments', 'done',
-          'deleted', 'deletedBy', 'deletedAt', 'fileCount',
+          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber',
           'commentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && d.get('deleted', false) is bool
         && d.get('fileCount', 0) is int && d.get('fileCount', 0) >= 0 && d.get('fileCount', 0) <= 50
+        && (d.get('ticketId', null) == null || d.get('ticketId', null) is string)
+        && (d.get('ticketNumber', null) == null || d.get('ticketNumber', null) is int)
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
         && d.description is string && d.description.size() <= 20000
         && d.priority in ['low', 'medium', 'high', 'urgent']
@@ -240,6 +242,12 @@ service cloud.firestore {
         && (!changedKeys().hasAny(['memberIds'])
             || request.resource.data.memberIds == boardDataAfter(resource.data.boardId).memberIds)
         && (!changedKeys().hasAny(['columnId']) || columnExists(resource.data.boardId, request.resource.data.columnId))
+        // Converting to a ticket: set once, and only to a ticket created from this task in the same write.
+        && (!changedKeys().hasAny(['ticketId', 'ticketNumber'])
+            || (resource.data.get('ticketId', null) == null
+                && existsAfter(/databases/$(database)/documents/tickets/$(request.resource.data.ticketId))
+                && getAfter(/databases/$(database)/documents/tickets/$(request.resource.data.ticketId)).data.get('taskId', null) == taskId
+                && getAfter(/databases/$(database)/documents/tickets/$(request.resource.data.ticketId)).data.number == request.resource.data.ticketNumber))
         // Only admins delete or reopen (soft delete), and that change is made on its own.
         && (!changedKeys().hasAny(['deleted', 'deletedBy', 'deletedAt'])
             || (isAdmin() && changedKeys().hasOnly(['deleted', 'deletedBy', 'deletedAt', 'updatedBy', 'updatedAt'])
@@ -371,7 +379,9 @@ service cloud.firestore {
     // Tickets are never deleted (set them to Closed or Won't fix instead).
     function validTicket(d) {
       return d.keys().hasOnly(['number', 'title', 'description', 'type', 'priority', 'status', 'tags', 'boardId',
-             'reporterId', 'assigneeId', 'fixedById', 'fixedAt', 'fileCount', 'createdAt', 'updatedAt', 'updatedBy'])
+             'reporterId', 'assigneeId', 'fixedById', 'fixedAt', 'fileCount', 'taskId', 'taskBoardId', 'createdAt', 'updatedAt', 'updatedBy'])
+        && (d.get('taskId', null) == null || d.get('taskId', null) is string)
+        && (d.get('taskBoardId', null) == null || d.get('taskBoardId', null) is string)
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
         && d.description is string && d.description.size() <= 20000
         && d.type in ['bug', 'improvement', 'task']
@@ -410,7 +420,7 @@ service cloud.firestore {
         && getAfter(counterPath()).data.next == request.resource.data.number + 1;
       allow update: if isActive()
         && validTicket(request.resource.data)
-        && !changedKeys().hasAny(['number', 'reporterId', 'createdAt']);
+        && !changedKeys().hasAny(['number', 'reporterId', 'createdAt', 'taskId', 'taskBoardId']);
       allow delete: if false;
 
       match /comments/{commentId} {
