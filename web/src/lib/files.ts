@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   writeBatch,
   type FirestoreError,
+  type WriteBatch,
   type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "./firebase";
@@ -48,10 +49,47 @@ export function checkFile(file: File): string | null {
   return null;
 }
 
-const filesCol = (taskId: string) => collection(db, "tasks", taskId, "files").withConverter(idConverter<TaskFileDoc>());
+/** Files can belong to a task or a ticket; both use the same storage layout. */
+export type FileParent = "tasks" | "tickets";
 
-export function watchFiles(taskId: string, onNext: (f: TaskFileDoc[]) => void, onError: (e: FirestoreError) => void): Unsubscribe {
-  return onSnapshot(query(filesCol(taskId), orderBy("createdAt")), (s) => onNext(s.docs.map((d) => d.data())), onError);
+const filesCol = (id: string, parent: FileParent) => collection(db, parent, id, "files").withConverter(idConverter<TaskFileDoc>());
+
+export function watchFiles(
+  taskId: string,
+  onNext: (f: TaskFileDoc[]) => void,
+  onError: (e: FirestoreError) => void,
+  parent: FileParent = "tasks"
+): Unsubscribe {
+  return onSnapshot(query(filesCol(taskId, parent), orderBy("createdAt")), (s) => onNext(s.docs.map((d) => d.data())), onError);
+}
+
+/** Adds a file's metadata and byte chunks to a batch. Returns the stored file name. */
+export async function addFileWrites(batch: WriteBatch, uid: string, parent: FileParent, parentId: string, file: File) {
+  const problem = checkFile(file);
+  if (problem) throw new Error(problem);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const chunkCount = Math.ceil(bytes.length / CHUNK_BYTES);
+  const name = file.name.slice(0, 200);
+  const ref = doc(collection(db, parent, parentId, "files"));
+  batch.set(ref, {
+    name,
+    size: bytes.length,
+    contentType: (file.type || "application/octet-stream").slice(0, 200),
+    chunkCount,
+    uploadedBy: uid,
+    createdAt: serverTimestamp(),
+  });
+  for (let i = 0; i < chunkCount; i++) {
+    batch.set(doc(ref, "chunks", String(i)), { i, uploadedBy: uid, data: Bytes.fromUint8Array(bytes.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES)) });
+  }
+  return name;
+}
+
+/** Adds the deletes for a file (metadata and chunks) to a batch. */
+export function addFileDeletes(batch: WriteBatch, parent: FileParent, parentId: string, file: TaskFileDoc) {
+  const ref = doc(db, parent, parentId, "files", file.id);
+  for (let i = 0; i < file.chunkCount; i++) batch.delete(doc(ref, "chunks", String(i)));
+  batch.delete(ref);
 }
 
 /** Uploads one file to a task, with an Activity entry, in a single atomic batch. */
@@ -90,18 +128,18 @@ export async function removeFile(uid: string, taskId: string, file: TaskFileDoc)
   await batch.commit();
 }
 
-async function loadBlob(taskId: string, file: TaskFileDoc, viewable: boolean) {
-  const s = await getDocs(query(collection(db, "tasks", taskId, "files", file.id, "chunks"), orderBy("i")));
+async function loadBlob(taskId: string, file: TaskFileDoc, viewable: boolean, parent: FileParent = "tasks") {
+  const s = await getDocs(query(collection(db, parent, taskId, "files", file.id, "chunks"), orderBy("i")));
   const parts = s.docs.map((d) => (d.data().data as Bytes).toUint8Array());
   return new Blob(parts, { type: viewable ? file.contentType : "application/octet-stream" });
 }
 
 /** Opens PDFs, images and text in a new tab; downloads anything else. */
-export async function openFile(taskId: string, file: TaskFileDoc) {
+export async function openFile(taskId: string, file: TaskFileDoc, parent: FileParent = "tasks") {
   const viewable = VIEWABLE.has(file.contentType);
   // Open the tab first (inside the click) so pop-up blockers allow it.
   const win = viewable ? window.open("", "_blank") : null;
-  const blob = await loadBlob(taskId, file, viewable);
+  const blob = await loadBlob(taskId, file, viewable, parent);
   const url = URL.createObjectURL(blob);
   if (win) {
     win.location.href = url;
@@ -114,8 +152,8 @@ export async function openFile(taskId: string, file: TaskFileDoc) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export async function downloadFile(taskId: string, file: TaskFileDoc) {
-  const blob = await loadBlob(taskId, file, false);
+export async function downloadFile(taskId: string, file: TaskFileDoc, parent: FileParent = "tasks") {
+  const blob = await loadBlob(taskId, file, false, parent);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

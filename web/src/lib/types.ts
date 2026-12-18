@@ -115,7 +115,9 @@ export interface CommentDoc extends WithId {
 
 export type ActivityField =
   | "title" | "column" | "priority" | "dueDate" | "description"
-  | "assignees" | "labels" | "checklist" | "attachments" | "comment" | "files";
+  | "assignees" | "labels" | "checklist" | "attachments" | "comment" | "files"
+  // ticket fields
+  | "status" | "type" | "assignee" | "fixedBy" | "board" | "tags";
 
 export interface ActivityChange {
   field: ActivityField;
@@ -144,7 +146,7 @@ export const DEFAULT_COLUMNS: { name: string; isDone: boolean }[] = [
 ];
 
 // ---------- Phase 3: notifications ----------
-export type NotificationType = "assigned" | "mentioned";
+export type NotificationType = "assigned" | "mentioned" | "fixed";
 
 export interface NotificationDoc extends WithId {
   recipientId: string;
@@ -155,7 +157,9 @@ export interface NotificationDoc extends WithId {
   boardId: string;
   taskTitle: string;
   boardName: string;
-  source: "task" | "description" | "comment" | "checklist";
+  source: "task" | "description" | "comment" | "checklist" | "ticket";
+  /** Set when the notification is about a ticket (then boardId/taskId are empty). */
+  ticketId?: string;
   commentId: string | null;
   snippet: string;
   read: boolean;
@@ -185,3 +189,44 @@ export interface InviteDoc extends WithId {
   createdAt: Timestamp | null;
   lastSentAt: Timestamp | null;
 }
+
+// ---------- Tickets (bugs, improvements, small jobs) ----------
+export const TICKET_TYPES = ["bug", "improvement", "task"] as const;
+export type TicketType = (typeof TICKET_TYPES)[number];
+export const TICKET_TYPE_LABELS: Record<TicketType, string> = { bug: "Bug", improvement: "Improvement", task: "Task" };
+
+export const TICKET_STATUSES = ["open", "in_progress", "in_review", "fixed", "closed", "wont_fix"] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
+  open: "Open",
+  in_progress: "In progress",
+  in_review: "In review",
+  fixed: "Fixed",
+  closed: "Closed",
+  wont_fix: "Won't fix",
+};
+/** Statuses where the ticket still needs work. */
+export const OPEN_TICKET_STATUSES: TicketStatus[] = ["open", "in_progress", "in_review"];
+
+export interface TicketDoc extends WithId {
+  /** Sequential number, shown as CB-<number>. */
+  number: number;
+  title: string;
+  description: string;
+  type: TicketType;
+  priority: Priority;
+  status: TicketStatus;
+  /** Lower-case #tags, shared across all tickets. */
+  tags: string[];
+  boardId: string | null;
+  reporterId: string;
+  assigneeId: string | null;
+  fixedById: string | null;
+  fixedAt: Timestamp | null;
+  fileCount?: number;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  updatedBy: string;
+}
+
+export const ticketKey = (n: number) => `CB-${n}`;
