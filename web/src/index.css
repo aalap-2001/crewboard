@@ -3,13 +3,22 @@
 @tailwind utilities;
 
 @layer base {
-  html { @apply bg-slate-50 text-slate-800 antialiased; color-scheme: light; }
+  html {
+    @apply bg-slate-50 text-slate-800 antialiased;
+    color-scheme: light;
+    /* A soft, cool wash behind everything so the frosted surfaces have something to blur. */
+    background-image:
+      radial-gradient(60rem 40rem at 8% -10%, rgb(199 210 254 / 0.55), transparent 60%),
+      radial-gradient(50rem 36rem at 100% 0%, rgb(186 230 253 / 0.45), transparent 60%),
+      radial-gradient(60rem 40rem at 50% 110%, rgb(221 214 254 / 0.35), transparent 60%);
+    background-attachment: fixed;
+  }
   /* The .dark class sits on <html> itself, so `dark:` variants (which target descendants) can't style it. */
   html.dark { @apply bg-slate-950 text-slate-200; color-scheme: dark; }
   body { @apply min-h-screen font-sans; }
   h1, h2, h3 { @apply font-display tracking-tight text-slate-900 dark:text-white; }
   :focus-visible { @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-white dark:ring-offset-slate-950; }
-  dialog::backdrop { background: rgb(15 23 42 / 0.55); }
+  dialog::backdrop { background: rgb(15 23 42 / 0.45); backdrop-filter: blur(3px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -18,6 +27,11 @@
 
 /* Rendered markdown (task descriptions, comments) */
 @layer components {
+  /* Frosted-glass surface: translucent white, soft blur, hairline light edge, gentle shadow. */
+  .surface {
+    @apply bg-white/70 ring-1 ring-slate-900/[0.06] backdrop-blur-md;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 1px 2px rgb(15 23 42 / 0.05), 0 10px 28px -14px rgb(15 23 42 / 0.18);
+  }
   .markdown { @apply text-sm leading-relaxed text-slate-700 dark:text-slate-300; overflow-wrap: anywhere; }
   .markdown > * + * { @apply mt-2.5; }
   .markdown h1, .markdown h2, .markdown h3 { @apply font-sans text-base font-semibold; }
