@@ -97,6 +97,9 @@ export interface TaskDoc extends WithId {
   deletedAt?: Timestamp | null;
   /** Number of uploaded files (tasks/{id}/files). */
   fileCount?: number;
+  /** Set when the task was converted to a ticket (the task stays; both link to each other). */
+  ticketId?: string | null;
+  ticketNumber?: number | null;
   commentCount: number;
   createdBy: string;
   updatedBy: string;
@@ -117,7 +120,9 @@ export type ActivityField =
   | "title" | "column" | "priority" | "dueDate" | "description"
   | "assignees" | "labels" | "checklist" | "attachments" | "comment" | "files"
   // ticket fields
-  | "status" | "type" | "assignee" | "fixedBy" | "board" | "tags";
+  | "status" | "type" | "assignee" | "fixedBy" | "board" | "tags"
+  // task ↔ ticket link: "ticket" on a task (converted to CB-n), "task" on a ticket (created from a task)
+  | "ticket" | "task";
 
 export interface ActivityChange {
   field: ActivityField;
@@ -224,6 +229,9 @@ export interface TicketDoc extends WithId {
   fixedById: string | null;
   fixedAt: Timestamp | null;
   fileCount?: number;
+  /** The task this ticket was converted from, if any. */
+  taskId?: string | null;
+  taskBoardId?: string | null;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
   updatedBy: string;

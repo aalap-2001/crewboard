@@ -128,7 +128,7 @@ export async function removeFile(uid: string, taskId: string, file: TaskFileDoc)
   await batch.commit();
 }
 
-async function loadBlob(taskId: string, file: TaskFileDoc, viewable: boolean, parent: FileParent = "tasks") {
+export async function loadBlob(taskId: string, file: TaskFileDoc, viewable: boolean, parent: FileParent = "tasks") {
   const s = await getDocs(query(collection(db, parent, taskId, "files", file.id, "chunks"), orderBy("i")));
   const parts = s.docs.map((d) => (d.data().data as Bytes).toUint8Array());
   return new Blob(parts, { type: viewable ? file.contentType : "application/octet-stream" });

@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -15,7 +16,7 @@ import {
 import { db } from "./firebase";
 import { idConverter } from "./firestore";
 import { commentSnippet } from "./activity";
-import { addFileDeletes, addFileWrites } from "./files";
+import { addFileDeletes, addFileWrites, loadBlob } from "./files";
 import {
   PRIORITY_LABELS,
   TICKET_STATUS_LABELS,
@@ -25,6 +26,7 @@ import {
   type ActivityDoc,
   type CommentDoc,
   type Priority,
+  type TaskDoc,
   type TaskFileDoc,
   type TicketDoc,
   type TicketStatus,
@@ -152,6 +154,77 @@ export async function createTicket(uid: string, t: NewTicket): Promise<string> {
   return ref.id;
 }
 
+// ---------- convert a board task ----------
+/**
+ * Creates a ticket from a task. The task stays on its board; both link to each other.
+ * One transaction: next CB-number, the ticket, the link on the task, an Activity entry on each,
+ * and notifications. Returns the new ticket's id and number.
+ */
+export async function convertTaskToTicket(uid: string, task: TaskDoc, t: NewTicket): Promise<{ id: string; number: number }> {
+  const ref = doc(collection(db, "tickets"));
+  const taskRef = doc(db, "tasks", task.id);
+  let number = 0;
+  await runTransaction(db, async (tx) => {
+    const c = await tx.get(counterRef);
+    const current = await tx.get(taskRef);
+    if (!current.exists()) throw new Error("This task no longer exists.");
+    if (current.data().ticketId) throw new Error(`This task is already ${ticketKey(current.data().ticketNumber)}.`);
+    number = c.exists() ? (c.data().next as number) : 1;
+    tx.set(counterRef, { next: number + 1 });
+    tx.set(ref, {
+      number,
+      title: t.title.trim().slice(0, 200),
+      description: t.description.slice(0, 20000),
+      type: t.type,
+      priority: t.priority,
+      status: "open",
+      tags: [...new Set(t.tags.map(cleanTag).filter(Boolean))].slice(0, 10),
+      boardId: t.boardId,
+      reporterId: uid,
+      assigneeId: t.assigneeId,
+      fixedById: null,
+      fixedAt: null,
+      fileCount: 0,
+      taskId: task.id,
+      taskBoardId: task.boardId,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    });
+    tx.update(taskRef, { ticketId: ref.id, ticketNumber: number, updatedBy: uid, updatedAt: serverTimestamp() });
+    logTicketActivity(tx, uid, ref.id, "created", [{ field: "task", to: task.title.slice(0, 200), text: task.id }]);
+    (tx as unknown as WriteBatch).set(doc(collection(db, "tasks", task.id, "activity")), {
+      type: "updated",
+      actorId: uid,
+      changes: [{ field: "ticket", to: ticketKey(number), text: ref.id }],
+      createdAt: serverTimestamp(),
+    });
+    const info = { id: ref.id, number, title: t.title };
+    if (t.assigneeId) notify(tx, uid, info, t.assigneeId, "assigned");
+    t.mentioned.filter((m) => m !== t.assigneeId).slice(0, 10).forEach((m) => notify(tx, uid, info, m, "mentioned", { snippet: commentSnippet(t.description) }));
+  });
+  return { id: ref.id, number };
+}
+
+/** Copies a task's uploaded files onto its ticket, one file at a time. Returns how many couldn't be copied. */
+export async function copyTaskFilesToTicket(uid: string, taskId: string, ticketId: string, ticketNumber: number): Promise<number> {
+  const s = await getDocs(collection(db, "tasks", taskId, "files"));
+  let count = 0;
+  let failed = 0;
+  for (const d of s.docs) {
+    const f = { id: d.id, ...d.data() } as TaskFileDoc;
+    try {
+      const blob = await loadBlob(taskId, f, true, "tasks");
+      const file = new File([blob], f.name, { type: f.contentType });
+      await uploadTicketFile(uid, { id: ticketId, number: ticketNumber, fileCount: count } as TicketDoc, file);
+      count++;
+    } catch {
+      failed++;
+    }
+  }
+  return failed;
+}
+
 // ---------- update ----------
 export type TicketPatch = Partial<
   Pick<TicketDoc, "title" | "description" | "type" | "priority" | "status" | "tags" | "boardId" | "assigneeId" | "fixedById">
@@ -259,6 +332,25 @@ export async function removeTicketFile(uid: string, ticket: TicketDoc, file: Tas
 }
 
 // ---------- readable activity ----------
+/** Readable lines for a ticket activity entry, starting with a capital ("Changed status from …"). */
+export function describeTicketActivity(a: ActivityDoc, user: (uid: string) => string, board: (id: string) => string): string[] {
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+  const quote = a.changes.find((c) => c.field === "comment")?.text;
+  const from = a.changes.find((c) => c.field === "task")?.to;
+  switch (a.type) {
+    case "created":
+      return [from ? `Created the ticket from the board task “${from}”` : "Created the ticket"];
+    case "commented":
+      return [`Commented${quote ? `: “${quote}”` : ""}`];
+    case "comment_edited":
+      return [`Edited a comment${quote ? `: “${quote}”` : ""}`];
+    case "comment_deleted":
+      return ["Deleted a comment"];
+    default:
+      return a.changes.length ? a.changes.map((c) => cap(describeTicketChange(c, user, board))) : ["Updated the ticket"];
+  }
+}
+
 export function describeTicketChange(c: ActivityChange, user: (uid: string) => string, board: (id: string) => string): string {
   const list = (xs: string[] = []) => xs.join(", ");
   switch (c.field) {
@@ -284,6 +376,8 @@ export function describeTicketChange(c: ActivityChange, user: (uid: string) => s
         .join(" and ");
     case "files":
       return [c.added?.length ? `uploaded ${list(c.added)}` : "", c.removed?.length ? `removed file ${list(c.removed)}` : ""].filter(Boolean).join(" and ");
+    case "task":
+      return `created it from the board task “${c.to}”`;
     default:
       return "updated it";
   }

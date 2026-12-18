@@ -58,9 +58,33 @@ export async function recentActivity(taskId: string, max = 5): Promise<ActivityD
   return s.docs.map((d) => d.data());
 }
 
-/** An activity entry plus the task it belongs to (from its document path). */
+/** An activity entry plus the task or ticket it belongs to (from its document path). */
 export interface TaskActivity extends ActivityDoc {
+  /** Id of the task, or of the ticket when parent is "tickets". */
   taskId: string;
+  parent: "tasks" | "tickets";
+}
+
+/** On a ticket, an "update" is its creation, a status change or a comment. */
+export function asTicketUpdate<T extends ActivityDoc>(a: T): T | null {
+  if (a.type === "created" || a.type === "commented") return a;
+  if (a.type !== "updated") return null;
+  const status = a.changes.filter((c) => c.field === "status");
+  return status.length ? { ...a, changes: status } : null;
+}
+
+/** A ticket's latest creation or status change, or null. */
+export async function latestTicketEvent(ticketId: string): Promise<ActivityDoc | null> {
+  const s = await getDocs(
+    query(collection(db, "tickets", ticketId, "activity").withConverter(idConverter<ActivityDoc>()), orderBy("createdAt", "desc"), limit(30))
+  );
+  for (const d of s.docs) {
+    const a = d.data();
+    if (a.type === "created") return a;
+    const u = a.type === "updated" ? asTicketUpdate(a) : null;
+    if (u) return u;
+  }
+  return null;
 }
 
 /** Everyone's activity in [from, to), newest first, live (admins only). */
@@ -79,6 +103,7 @@ export function watchActivityBetween(from: Date, to: Date | null, onNext: (a: Ta
           ...(d.data({ serverTimestamps: "estimate" }) as Omit<ActivityDoc, "id">),
           id: d.id,
           taskId: d.ref.parent.parent?.id ?? "",
+          parent: d.ref.parent.parent?.parent.id === "tickets" ? "tickets" : "tasks",
         }))
       ),
     onError
@@ -140,6 +165,8 @@ function describeChange(c: ActivityChange, n: Names): string {
         c.added?.length ? `Added link ${list(c.added)}` : "",
         c.removed?.length ? `removed link ${list(c.removed)}` : ""
       );
+    case "ticket":
+      return `Converted it to ticket ${c.to}`;
     default:
       return "Updated the task";
   }
