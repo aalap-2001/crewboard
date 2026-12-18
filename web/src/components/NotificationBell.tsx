@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { AtSign, Bell, BellOff, Check, CheckCheck, UserPlus } from "lucide-react";
+import { AtSign, Bell, BellOff, Check, CheckCheck, CheckCircle2, UserPlus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { markAllRead, setNotificationRead, watchNotifications, watchUnread } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
@@ -15,6 +15,7 @@ import { useToast } from "./Toast";
 const LIMIT = 30;
 
 function describe(n: NotificationDoc) {
+  if (n.type === "fixed") return "marked as fixed:";
   if (n.type === "assigned" && n.source === "checklist") return "assigned you a checklist item on";
   if (n.type === "assigned") return n.alsoMentioned ? "assigned you and mentioned you in" : "assigned you to";
   return n.source === "comment" ? "mentioned you in a comment on" : "mentioned you in";
@@ -24,7 +25,7 @@ export function NotificationItem({ n, onOpen }: { n: NotificationDoc; onOpen: ()
   const { byId } = useUsers();
   const toast = useToast();
   const actor = byId.get(n.actorId);
-  const Icon = n.type === "assigned" ? UserPlus : AtSign;
+  const Icon = n.type === "assigned" ? UserPlus : n.type === "fixed" ? CheckCircle2 : AtSign;
   return (
     <li className={clsx("group relative flex gap-3 rounded-lg px-2.5 py-2.5", !n.read && "bg-brand-50/70 dark:bg-brand-950/40")}>
       <span className="relative shrink-0">
@@ -121,7 +122,7 @@ export function NotificationBell() {
                     onOpen={() => {
                       close();
                       if (!n.read) void setNotificationRead(n.id, true);
-                      navigate(`/boards/${n.boardId}/tasks/${n.taskId}`);
+                      navigate(n.ticketId ? `/tickets/${n.ticketId}` : `/boards/${n.boardId}/tasks/${n.taskId}`);
                     }}
                   />
                 ))}
