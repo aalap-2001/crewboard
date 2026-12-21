@@ -117,7 +117,7 @@ export function ActivityList({ task }: { task: TaskDoc }) {
                   : a.changes.map(describe);
         return (
           <li key={a.id} className="flex gap-3 text-sm text-slate-600 dark:text-slate-400">
-            <Avatar name={a.actorId === "system" ? "Crewboard" : actor?.displayName ?? "?"} url={actor?.avatarUrl} seed={a.actorId} size="sm" />
+            <Avatar name={a.actorId === "system" ? "OneDesk" : actor?.displayName ?? "?"} url={actor?.avatarUrl} seed={a.actorId} size="sm" />
             <div className="min-w-0 flex-1">
               {lines.map((line, i) => (
                 <p key={i}>
