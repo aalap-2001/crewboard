@@ -1,0 +1,185 @@
+import { useMemo, useRef, useState } from "react";
+import { Download, Trash2, Upload } from "lucide-react";
+import { useSignedIn } from "@/auth/AuthProvider";
+import {
+  deleteAnnouncement,
+  downloadAnnouncementsXlsx,
+  importAnnouncements,
+  planAnnouncementsImport,
+  saveAnnouncement,
+  type AnnouncementPlan,
+} from "@/lib/announcements";
+import { errorMessage } from "@/lib/api";
+import { formatDate } from "@/lib/dates";
+import type { AnnouncementDoc, AnnouncementKind } from "@/lib/types";
+import { DateButton } from "../DateButton";
+import { Modal } from "../Modal";
+import { useToast } from "../Toast";
+import { Alert, Button, SelectField, TextField } from "../ui";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dateCls =
+  "h-10 rounded-lg bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400";
+
+/** Admin only: add birthdays and holidays one at a time, or upload a sheet. */
+export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boolean; onClose: () => void; announcements: AnnouncementDoc[] }) {
+  const { user } = useSignedIn();
+  const toast = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [kind, setKind] = useState<AnnouncementKind>("holiday");
+  const [name, setName] = useState("");
+  const [date, setDate] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [plan, setPlan] = useState<AnnouncementPlan | null>(null);
+
+  const holidays = useMemo(() => announcements.filter((a) => a.kind === "holiday").sort((a, b) => a.date.localeCompare(b.date)), [announcements]);
+  const birthdays = useMemo(
+    () => announcements.filter((a) => a.kind === "birthday").sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name)),
+    [announcements]
+  );
+
+  const add = async () => {
+    setError(null);
+    if (!name.trim()) return setError("Add a name.");
+    if (!date) return setError(kind === "holiday" ? "Choose the date of the holiday." : "Choose the day and month of the birthday.");
+    setBusy(true);
+    try {
+      await saveAnnouncement(user.uid, { kind, name, date, note });
+      toast(kind === "holiday" ? "Holiday added." : "Birthday added.", "success");
+      setName("");
+      setNote("");
+      setDate(null);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (a: AnnouncementDoc) => {
+    try {
+      await deleteAnnouncement(a.id);
+      toast("Removed.", "success");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  };
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setBusy(true);
+    try {
+      setPlan(await planAnnouncementsImport(file));
+    } catch (e) {
+      setError(`That file couldn't be read. ${errorMessage(e)}`);
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const confirmImport = async () => {
+    if (!plan?.entries.length) return;
+    setBusy(true);
+    try {
+      await importAnnouncements(user.uid, plan.entries);
+      toast(`${plan.entries.length} ${plan.entries.length === 1 ? "entry" : "entries"} saved.`, "success");
+      setPlan(null);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const row = (a: AnnouncementDoc) => (
+    <li key={a.id} className="flex items-center gap-3 py-2">
+      <span className="w-20 shrink-0 text-sm font-semibold text-slate-700">
+        {a.kind === "holiday" ? formatDate(a.date).replace(/, \d{4}$/, "") : `${MONTHS[a.month - 1]} ${a.day}`}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-sm text-slate-800">
+        {a.name}
+        {a.note && <span className="text-slate-500"> · {a.note}</span>}
+      </span>
+      <button onClick={() => void remove(a)} aria-label={`Remove ${a.name}`} className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600">
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </li>
+  );
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title="Birthdays and holidays"
+      description="Everyone sees these in Updates and on the Boards page. Only admins can change them."
+      footer={<Button variant="secondary" onClick={onClose}>Done</Button>}
+    >
+      <div className="space-y-5">
+        {error && <Alert>{error}</Alert>}
+
+        <section className="rounded-xl bg-slate-50/80 p-4 ring-1 ring-slate-200">
+          <h3 className="text-sm font-semibold text-slate-900">Add one</h3>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <SelectField label="Type" value={kind} onChange={(e) => { setKind(e.target.value as AnnouncementKind); setDate(null); }}>
+              <option value="holiday">Holiday</option>
+              <option value="birthday">Birthday</option>
+            </SelectField>
+            <TextField label={kind === "holiday" ? "Holiday name" : "Person"} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+            <div>
+              <span className="mb-1.5 block text-sm font-medium text-slate-700">{kind === "holiday" ? "Date" : "Birthday (the year is ignored)"}</span>
+              <DateButton label="Date" value={date} placeholder="Choose date" onChange={setDate} className={dateCls} />
+            </div>
+            <TextField label="Note (optional)" value={note} maxLength={200} placeholder={kind === "holiday" ? "Office closed" : ""} onChange={(e) => setNote(e.target.value)} />
+          </div>
+          <div className="mt-3 flex justify-end">
+            <Button loading={busy && !plan} onClick={() => void add()}>Add</Button>
+          </div>
+        </section>
+
+        <section>
+          <h3 className="text-sm font-semibold text-slate-900">Or use an Excel sheet</h3>
+          <p className="mt-1 text-sm text-slate-600">
+            Columns: Type (Birthday or Holiday), Name, Date and Note. Uploading again updates entries with the same name instead of adding them twice.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="secondary" icon={Download} onClick={() => void downloadAnnouncementsXlsx(announcements).catch((e) => toast(errorMessage(e), "error"))}>
+              Download sheet
+            </Button>
+            <Button variant="secondary" icon={Upload} loading={busy && !plan} onClick={() => fileRef.current?.click()}>Upload from Excel</Button>
+            <input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+          </div>
+          {plan && (
+            <div className="mt-3 rounded-xl bg-white/80 p-4 ring-1 ring-slate-200">
+              <p className="text-sm font-semibold text-slate-900">
+                {plan.entries.length} {plan.entries.length === 1 ? "entry" : "entries"} ready{plan.skipped ? `, ${plan.skipped} skipped` : ""}
+              </p>
+              {plan.warnings.length > 0 && (
+                <ul className="mt-2 max-h-32 list-disc space-y-1 overflow-y-auto pl-5 text-sm text-amber-800">
+                  {plan.warnings.slice(0, 20).map((w, i) => <li key={i}>{w}</li>)}
+                </ul>
+              )}
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" loading={busy} disabled={!plan.entries.length} onClick={() => void confirmImport()}>Save these</Button>
+                <Button size="sm" variant="ghost" onClick={() => setPlan(null)}>Cancel</Button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section>
+          <h3 className="text-sm font-semibold text-slate-900">Holidays ({holidays.length})</h3>
+          {holidays.length ? <ul className="mt-1 divide-y divide-slate-200/70">{holidays.map(row)}</ul> : <p className="mt-1 text-sm text-slate-500">None yet.</p>}
+        </section>
+        <section>
+          <h3 className="text-sm font-semibold text-slate-900">Birthdays ({birthdays.length})</h3>
+          {birthdays.length ? <ul className="mt-1 divide-y divide-slate-200/70">{birthdays.map(row)}</ul> : <p className="mt-1 text-sm text-slate-500">None yet.</p>}
+        </section>
+      </div>
+    </Modal>
+  );
+}

@@ -1,0 +1,174 @@
+import { useEffect, useState } from "react";
+import clsx from "clsx";
+import { Check, X } from "lucide-react";
+import { useSignedIn } from "@/auth/AuthProvider";
+import { errorMessage } from "@/lib/api";
+import { todayISO } from "@/lib/dates";
+import { relativeTime } from "@/lib/format";
+import { askToCancelLeave, cancelApprovedLeave, decideLeave, formatDays, formatRange, leaveDays, watchLeaveDetails, withdrawLeave } from "@/lib/leave";
+import { useUsers } from "@/lib/users";
+import { LEAVE_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveDetails, type LeaveDoc, type LeaveStatus } from "@/lib/types";
+import { Avatar } from "../Avatar";
+import { useToast } from "../Toast";
+import { Button } from "../ui";
+
+const STATUS_CLS: Record<LeaveStatus, string> = {
+  pending: "bg-amber-100 text-amber-800",
+  approved: "bg-emerald-100 text-emerald-800",
+  declined: "bg-red-100 text-red-800",
+  cancelled: "bg-slate-200 text-slate-600",
+};
+
+export function StatusChip({ status }: { status: LeaveStatus }) {
+  return <span className={clsx("inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold", STATUS_CLS[status])}>{LEAVE_STATUS_LABELS[status]}</span>;
+}
+
+/** One leave request: who, which days, who approves, what was decided, and the buttons that person is allowed to use. */
+export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc; holidays: Set<string>; actions?: boolean }) {
+  const { user, role } = useSignedIn();
+  const { byId } = useUsers();
+  const toast = useToast();
+  const applicant = byId.get(leave.applicantId);
+  const approver = byId.get(leave.approverId);
+  const isApplicant = leave.applicantId === user.uid;
+  const isApprover = leave.approverId === user.uid;
+  const canSeeDetails = isApplicant || isApprover || role === "admin";
+
+  const [details, setDetails] = useState<LeaveDetails | null>(null);
+  const [deciding, setDeciding] = useState<"approved" | "declined" | null>(null);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!canSeeDetails) return;
+    return watchLeaveDetails(leave.id, setDetails, () => setDetails(null));
+  }, [leave.id, canSeeDetails]);
+
+  const run = async (fn: () => Promise<void>, done: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      toast(done, "success");
+      setDeciding(null);
+      setComment("");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const days = leaveDays(leave.startDate, leave.endDate, leave.halfDay, holidays);
+  const over = leave.endDate < todayISO();
+  const name = applicant?.displayName ?? "Former teammate";
+
+  return (
+    <li className={clsx("flex gap-3 px-4 py-3.5", leave.status === "cancelled" && "opacity-60")}>
+      <Avatar name={name} url={applicant?.avatarUrl} seed={leave.applicantId} size="md" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm text-slate-800">
+          <strong className="font-semibold text-slate-900">{isApplicant ? "You" : name}</strong> applied for{" "}
+          <strong className="font-semibold text-slate-900">{formatDays(days)}</strong> of {LEAVE_TYPE_LABELS[leave.type].toLowerCase()} leave
+          {leave.halfDay ? " (half day)" : ""}
+        </p>
+        <p className="mt-0.5 text-sm text-slate-600">
+          {formatRange(leave.startDate, leave.endDate)}
+          <span className="text-slate-300" aria-hidden> · </span>
+          Approver: <span className="font-medium text-slate-800">{isApprover ? "You" : approver?.displayName ?? "Former teammate"}</span>
+        </p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+          <StatusChip status={leave.status} />
+          {leave.cancelRequested && leave.status === "approved" && (
+            <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">Asked to cancel</span>
+          )}
+          {(leave.status === "approved" || leave.status === "declined") && leave.decidedAt && (
+            <span>
+              {leave.status === "approved" ? "Approved" : "Declined"} by {isApprover ? "you" : approver?.displayName ?? "the approver"} · {relativeTime(leave.decidedAt)}
+            </span>
+          )}
+          {leave.status === "pending" && <span>Sent {relativeTime(leave.createdAt)}</span>}
+        </p>
+        {details?.reason && <p className="mt-2 text-sm italic text-slate-600">“{details.reason}”</p>}
+        {details?.decisionComment && (
+          <p className="mt-1 text-sm text-slate-700">
+            <span className="font-semibold">{approver?.displayName ?? "Approver"}:</span> {details.decisionComment}
+          </p>
+        )}
+
+        {!actions ? null : deciding ? (
+          <div className="mt-3 rounded-lg bg-slate-50/80 p-3 ring-1 ring-slate-200">
+            <label className="mb-1 block text-xs font-semibold text-slate-600" htmlFor={`c-${leave.id}`}>
+              Comment for {name} (optional)
+            </label>
+            <textarea
+              id={`c-${leave.id}`}
+              rows={2}
+              maxLength={500}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              className="block w-full resize-y rounded-md border-0 bg-white px-2.5 py-2 text-sm ring-1 ring-inset ring-slate-300 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500"
+            />
+            <div className="mt-2 flex gap-2">
+              <Button
+                size="sm"
+                variant={deciding === "declined" ? "danger" : "primary"}
+                loading={busy}
+                onClick={() => void run(() => decideLeave(user.uid, leave, deciding, comment), deciding === "approved" ? "Leave approved." : "Leave declined.")}
+              >
+                {deciding === "approved" ? "Approve leave" : "Decline leave"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setDeciding(null)}>Back</Button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+            {isApprover && leave.status === "pending" && (
+              <>
+                <Button size="sm" icon={Check} onClick={() => setDeciding("approved")}>Approve</Button>
+                <Button size="sm" variant="secondary" icon={X} onClick={() => setDeciding("declined")}>Decline</Button>
+              </>
+            )}
+            {isApplicant && leave.status === "pending" && (
+              <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => withdrawLeave(user.uid, leave), "Request withdrawn.")}>
+                Withdraw request
+              </Button>
+            )}
+            {isApplicant && leave.status === "approved" && !leave.cancelRequested && !over && (
+              <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => askToCancelLeave(user.uid, leave), "Your approver has been asked to cancel it.")}>
+                Ask to cancel
+              </Button>
+            )}
+            {(isApprover || role === "admin") && leave.status === "approved" && !over && (
+              <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => cancelApprovedLeave(user.uid, leave), "Leave cancelled.")}>
+                Cancel this leave
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+const PAGE = 20;
+
+/** Leave requests and decisions, newest first, for everyone in the team. */
+/** `actionsElsewhere` lists requests whose buttons are already shown in the "Waiting for you" card. */
+export function LeaveFeed({ leaves, holidays, actionsElsewhere }: { leaves: LeaveDoc[]; holidays: Set<string>; actionsElsewhere?: Set<string> }) {
+  const [max, setMax] = useState(PAGE);
+  if (!leaves.length) return <p className="px-4 py-8 text-center text-sm text-slate-500">No leave requests yet.</p>;
+  return (
+    <>
+      <ul className="divide-y divide-slate-200/70">
+        {leaves.slice(0, max).map((l) => (
+          <LeaveRow key={l.id} leave={l} holidays={holidays} actions={!actionsElsewhere?.has(l.id)} />
+        ))}
+      </ul>
+      {leaves.length > max && (
+        <div className="border-t border-slate-200/70 p-3 text-center">
+          <Button variant="ghost" size="sm" onClick={() => setMax((m) => m + PAGE)}>Show older</Button>
+        </div>
+      )}
+    </>
+  );
+}
