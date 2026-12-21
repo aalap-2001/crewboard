@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { ArrowLeft, Download, FileText, Link2, MessageSquare, SearchX, Trash2, Upload } from "lucide-react";
@@ -291,7 +291,18 @@ function TicketFiles({ ticket, canAdmin }: { ticket: TicketDoc; canAdmin: boolea
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<TaskFileDoc[] | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const depth = useRef(0);
   useEffect(() => watchFiles(ticket.id, setFiles, () => setFiles([]), "tickets"), [ticket.id]);
+
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const onDrop = (e: DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth.current = 0;
+    setDragging(false);
+    void pick(e.dataTransfer.files);
+  };
 
   const pick = async (list: FileList | null) => {
     if (!list?.length) return;
@@ -311,16 +322,31 @@ function TicketFiles({ ticket, canAdmin }: { ticket: TicketDoc; canAdmin: boolea
   };
 
   return (
-    <section aria-labelledby="t-files" className="rounded-2xl bg-white p-5 ring-1 ring-slate-200">
+    <section
+      aria-labelledby="t-files"
+      onDragEnter={(e) => { if (hasFiles(e)) { e.preventDefault(); depth.current += 1; setDragging(true); } }}
+      onDragOver={(e) => { if (hasFiles(e)) e.preventDefault(); }}
+      onDragLeave={(e) => { if (hasFiles(e)) { depth.current = Math.max(0, depth.current - 1); if (depth.current === 0) setDragging(false); } }}
+      onDrop={onDrop}
+      className={clsx(
+        "rounded-2xl p-5 ring-1 transition",
+        dragging ? "bg-brand-50 ring-2 ring-brand-500" : "bg-white ring-slate-200"
+      )}
+    >
       <div className="mb-2 flex items-center justify-between">
         <h2 id="t-files" className="text-sm font-semibold">Screenshots &amp; files</h2>
         <input ref={input} type="file" multiple accept={ACCEPT_ATTR} className="sr-only" tabIndex={-1} onChange={(e) => void pick(e.target.files)} />
         <Button size="sm" variant="ghost" icon={Upload} loading={uploading} onClick={() => input.current?.click()}>Upload file</Button>
       </div>
+      {dragging && (
+        <div className="mb-2 rounded-xl border-2 border-dashed border-brand-500 bg-white/70 px-4 py-6 text-center text-sm font-medium text-brand-700">
+          Drop to attach
+        </div>
+      )}
       {!files ? (
         <Spinner />
       ) : files.length === 0 ? (
-        <p className="text-sm text-slate-500">PDF, Office files or images up to 5.0 MB. Screenshots help others reproduce a bug.</p>
+        <p className="text-sm text-slate-500">Drag and drop screenshots here, or use Upload file. PDF, Office files or images up to 5.0 MB.</p>
       ) : (
         <ul className="space-y-1">
           {files.map((f) => (
