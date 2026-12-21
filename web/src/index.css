@@ -8,9 +8,11 @@
     color-scheme: light;
     /* A soft, cool wash behind everything so the frosted surfaces have something to blur. */
     background-image:
-      radial-gradient(60rem 40rem at 8% -10%, rgb(199 210 254 / 0.55), transparent 60%),
-      radial-gradient(50rem 36rem at 100% 0%, rgb(186 230 253 / 0.45), transparent 60%),
-      radial-gradient(60rem 40rem at 50% 110%, rgb(221 214 254 / 0.35), transparent 60%);
+      radial-gradient(55rem 38rem at 6% -8%, rgb(165 180 252 / 0.80), transparent 62%),
+      radial-gradient(48rem 34rem at 98% 2%, rgb(125 211 252 / 0.70), transparent 60%),
+      radial-gradient(52rem 38rem at 78% 105%, rgb(196 181 253 / 0.60), transparent 62%),
+      radial-gradient(40rem 30rem at 0% 92%, rgb(251 182 206 / 0.35), transparent 60%),
+      radial-gradient(36rem 26rem at 45% 48%, rgb(199 210 254 / 0.40), transparent 65%);
     background-attachment: fixed;
   }
   /* The .dark class sits on <html> itself, so `dark:` variants (which target descendants) can't style it. */
@@ -18,7 +20,7 @@
   body { @apply min-h-screen font-sans; }
   h1, h2, h3 { @apply font-display tracking-tight text-slate-900 dark:text-white; }
   :focus-visible { @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-white dark:ring-offset-slate-950; }
-  dialog::backdrop { background: rgb(15 23 42 / 0.45); backdrop-filter: blur(3px); }
+  dialog::backdrop { background: rgb(30 27 75 / 0.32); backdrop-filter: blur(6px) saturate(120%); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -29,8 +31,12 @@
 @layer components {
   /* Frosted-glass surface: translucent white, soft blur, hairline light edge, gentle shadow. */
   .surface {
-    @apply bg-white/70 ring-1 ring-slate-900/[0.06] backdrop-blur-md;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 1px 2px rgb(15 23 42 / 0.05), 0 10px 28px -14px rgb(15 23 42 / 0.18);
+    @apply bg-white/50 ring-1 ring-white/70 backdrop-blur-xl backdrop-saturate-150;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.95),
+      inset 0 0 0 1px rgb(255 255 255 / 0.35),
+      0 1px 2px rgb(30 27 75 / 0.05),
+      0 16px 38px -16px rgb(49 46 129 / 0.38);
   }
   .markdown { @apply text-sm leading-relaxed text-slate-700 dark:text-slate-300; overflow-wrap: anywhere; }
   .markdown > * + * { @apply mt-2.5; }
