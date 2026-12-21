@@ -14,8 +14,12 @@ import { normalizeRole, type Role, type UserDoc } from "@/lib/types";
 
 type Status = "loading" | "signedOut" | "unverified" | "signedIn";
 
-/** Anyone can sign up with a valid email; they must verify it before using Crewboard. */
+/** Anyone can sign up with a valid email; they must verify it before using OneDesk. */
 export const isAllowedEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+/** A sign-in lasts 12 hours; after that the person must sign in again. */
+export const SESSION_HOURS = 12;
+const SESSION_MS = SESSION_HOURS * 60 * 60 * 1000;
 
 /** Where links in Firebase's account emails return to (works on GitHub Pages and Firebase Hosting). */
 export const appUrl = (path = "") => window.location.origin + import.meta.env.BASE_URL.replace(/\/$/, "") + path;
@@ -68,6 +72,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  // 12-hour limit: signed out automatically once the last sign-in is that old. Checked every
+  // 30 s and whenever the tab wakes up (timers pause while a laptop sleeps or a tab is in the background).
+  useEffect(() => {
+    if (!user) return;
+    const signedInAt = Date.parse(user.metadata.lastSignInTime ?? "") || Date.now();
+    const check = () => {
+      if (Date.now() - signedInAt < SESSION_MS) return;
+      setNotice(`Your session ended after ${SESSION_HOURS} hours. Please sign in again.`);
+      void fbSignOut(auth);
+    };
+    check();
+    const timer = window.setInterval(check, 30_000);
+    const onWake = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("focus", check);
+    };
+  }, [user]);
+
   // Live profile: handles deactivation and role changes while signed in.
   const [verifiedTick, setVerifiedTick] = useState(0);
 
@@ -89,13 +115,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await user.getIdToken(true); // make sure the token carries email_verified
             await createMyProfile(user.uid, user.email, user.displayName ?? "");
           } catch {
-            await kickOut("We couldn't create your Crewboard profile. Try signing in again.");
+            await kickOut("We couldn't create your OneDesk profile. Try signing in again.");
           }
           return;
         }
         if (!doc && creating) return;
         if (!doc || !doc.active) {
-          await kickOut("Your Crewboard account is deactivated. Contact your admin to regain access.");
+          await kickOut("Your OneDesk account is deactivated. Contact your admin to regain access.");
           return;
         }
         const ts = doc.claimsUpdatedAt?.toMillis() ?? 0;
@@ -107,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfile(doc);
         setStatus("signedIn");
       },
-      () => void kickOut("We couldn't load your Crewboard account. It may have been deactivated.")
+      () => void kickOut("We couldn't load your OneDesk account. It may have been deactivated.")
     );
   }, [user, verifiedTick]);
 

@@ -22,7 +22,7 @@ export function RequireRole({ roles, children }: { roles: Role[]; children: Reac
       <StateMessage
         icon={ShieldAlert}
         title="You don't have access to this page"
-        body="Ask a Crewboard admin if you think you should."
+        body="Ask a OneDesk admin if you think you should."
       />
     );
   }
