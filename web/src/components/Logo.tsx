@@ -1,43 +1,31 @@
-import { useId } from "react";
 import clsx from "clsx";
 
 /**
- * Crewboard board icon — drawn from web/public/crewboard-logo.svg (the source logo).
- * Inline so it stays crisp at every size; the gradient id is unique per instance.
+ * OneDesk app icon, drawn from web/public/onedesk-icon.svg (the source logo).
+ * Inline so it stays crisp at every size.
  */
 export function LogoMark({ className, shadow }: { className?: string; shadow?: boolean }) {
-  const id = useId().replace(/:/g, "");
   return (
     <svg
-      viewBox="16 18 112 112"
+      viewBox="0 0 128 128"
       fill="none"
       aria-hidden="true"
-      className={clsx("shrink-0", shadow && "drop-shadow-[0_4px_6px_rgba(49,46,129,0.18)]", className)}
+      className={clsx("shrink-0", shadow && "drop-shadow-[0_6px_10px_rgba(37,33,49,0.18)]", className)}
     >
-      <defs>
-        <linearGradient id={`cb-${id}`} x1="16" y1="18" x2="130" y2="138" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#6366F1" />
-          <stop offset="1" stopColor="#4338CA" />
-        </linearGradient>
-      </defs>
-      <rect x="16" y="18" width="112" height="112" rx="31" fill={`url(#cb-${id})`} />
-      <rect x="38" y="42" width="68" height="64" rx="12" fill="white" fillOpacity=".15" stroke="white" strokeOpacity=".92" strokeWidth="3" />
-      <path d="M38 58h68" stroke="white" strokeOpacity=".92" strokeWidth="3" />
-      <circle cx="48" cy="50" r="2.5" fill="white" />
-      <circle cx="57" cy="50" r="2.5" fill="white" fillOpacity=".7" />
-      <rect x="48" y="69" width="19" height="26" rx="5" fill="white" />
-      <rect x="75" y="69" width="21" height="8" rx="4" fill="white" fillOpacity=".56" />
-      <rect x="75" y="83" width="21" height="12" rx="5" fill="#C7D2FE" />
-      <path d="m79 89 3 3 7-7" stroke="#4338CA" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="4" y="4" width="120" height="120" rx="30" fill="#F0EDF8" />
+      <path d="M39 31h50a8 8 0 0 1 8 8v50a8 8 0 0 1-8 8H39a8 8 0 0 1-8-8V39a8 8 0 0 1 8-8Z" fill="#252131" />
+      <path d="M48 45h32a4 4 0 0 1 4 4v7H44v-7a4 4 0 0 1 4-4Zm-4 20h40v19a4 4 0 0 1-4 4H48a4 4 0 0 1-4-4V65Z" fill="#FFFDFB" />
+      <path d="M44 58h40v7H44z" fill="#C9443F" />
+      <circle cx="64" cy="76" r="5" fill="#C9443F" />
     </svg>
   );
 }
 
-const WORDMARK = "font-['Inter',ui-sans-serif,system-ui,sans-serif] font-[750] tracking-[-0.045em] text-[#111827] dark:text-white";
+const WORDMARK = "font-['Inter',ui-sans-serif,system-ui,sans-serif] tracking-[-0.04em] text-[#252131]";
 
 /**
- * Icon + wordmark, matching the source logo's proportions (Inter 750, −2.5/56 tracking).
- * The wordmark is live text so it switches color in dark mode.
+ * Icon + wordmark, matching the source logo: "One" medium in charcoal, "Desk" semi-bold in red.
+ * The wordmark is live text so it stays sharp at any size.
  */
 export function Logo({
   size = "md",
@@ -50,19 +38,21 @@ export function Logo({
 }) {
   const lg = size === "lg";
   return (
-    <span className={clsx("inline-flex items-center", lg ? "gap-4" : "gap-2.5")}>
-      <LogoMark className={lg ? "h-16 w-16" : "h-8 w-8"} shadow={lg} />
+    <span className={clsx("inline-flex items-center", lg ? "gap-3.5" : "gap-2")}>
+      <LogoMark className={lg ? "h-16 w-16" : "h-9 w-9"} shadow={lg} />
       <span className="flex flex-col">
-        <span className={clsx(WORDMARK, "leading-none", lg ? "text-[2.125rem]" : "text-[1.3125rem]")}>Crewboard</span>
+        <span className={clsx(WORDMARK, "font-medium leading-none", lg ? "text-[2.125rem]" : "text-[1.3125rem]")}>
+          One<span className="font-semibold text-[#C9443F]">Desk</span>
+        </span>
         {tagline && (
           <span
             className={clsx(
-              "mt-1.5 pl-[0.1em] font-['Inter',ui-sans-serif,system-ui,sans-serif] font-[550] tracking-[0.01em] text-[#6B7280] dark:text-slate-400",
+              "mt-1.5 pl-[0.1em] font-['Inter',ui-sans-serif,system-ui,sans-serif] font-medium tracking-[0.01em] text-slate-500",
               lg ? "text-[0.8125rem]" : "text-xs",
               taglineClassName
             )}
           >
-            Your crew, your board, your flow.
+            People, work and customers in one place.
           </span>
         )}
       </span>

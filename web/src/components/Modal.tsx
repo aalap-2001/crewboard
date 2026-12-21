@@ -34,7 +34,7 @@ export function Modal({
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-labelledby="modal-title"
-      className={`${size === "lg" ? "w-[min(100%-2rem,40rem)]" : "w-[min(100%-2rem,32rem)]"} max-h-[90vh] overflow-y-auto rounded-2xl bg-white/85 p-0 text-slate-800 shadow-2xl ring-1 ring-white/70 backdrop-blur-xl dark:bg-slate-900 dark:text-slate-200`}
+      className={`${size === "lg" ? "w-[min(100%-2rem,40rem)]" : "w-[min(100%-2rem,32rem)]"} max-h-[90vh] overflow-y-auto rounded-2xl bg-white/70 p-0 text-slate-800 shadow-2xl ring-1 ring-white/80 backdrop-blur-2xl backdrop-saturate-150 dark:bg-slate-900 dark:text-slate-200`}
     >
       {open && (
         <div className="p-6">

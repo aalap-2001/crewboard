@@ -41,7 +41,7 @@ function UserMenu() {
         <Avatar name={profile.displayName} url={profile.avatarUrl} seed={profile.uid} />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-40 mt-2 w-60 rounded-xl bg-white/85 p-1.5 shadow-xl ring-1 ring-slate-900/10 backdrop-blur-xl dark:bg-slate-900 dark:ring-slate-700">
+        <div role="menu" className="absolute right-0 z-40 mt-2 w-60 rounded-xl bg-white/75 p-1.5 shadow-xl ring-1 ring-white/70 backdrop-blur-2xl backdrop-saturate-150 dark:bg-slate-900 dark:ring-slate-700">
           <div className="px-3 py-2.5">
             <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{profile.displayName}</p>
             <p className="truncate text-xs text-slate-500">{profile.email} · {ROLE_LABELS[role]}</p>
@@ -64,7 +64,7 @@ export function AppShell() {
   const { pathname } = useLocation();
   const wide = pathname.startsWith("/boards/");
   useEffect(() => {
-    if (!wide) document.title = "Crewboard";
+    if (!wide) document.title = "OneDesk";
   }, [wide, pathname]);
   const nav = [
     { to: "/", label: "Boards", icon: LayoutGrid, show: true, match: (p: string) => p === "/" || p.startsWith("/boards") },
@@ -87,9 +87,9 @@ export function AppShell() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 border-b border-white/70 bg-white/65 shadow-[0_1px_0_rgb(15_23_42/0.06)] backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/90">
+      <header className="sticky top-0 z-30 border-b border-white/60 bg-white/50 shadow-[0_1px_0_rgb(49_46_129/0.08),0_8px_24px_-12px_rgb(49_46_129/0.25)] backdrop-blur-2xl backdrop-saturate-150 dark:border-slate-800 dark:bg-slate-950/90">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:px-6">
-          <Link to="/" aria-label="Crewboard home"><Logo /></Link>
+          <Link to="/" aria-label="OneDesk home"><Logo /></Link>
           <nav aria-label="Main" className="hidden items-center gap-1 sm:flex">
             {nav.map((n) => (
               <NavLink key={n.to} to={n.to} end className={() => linkCls({ isActive: n.match(pathname) })}>
