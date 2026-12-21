@@ -151,7 +151,7 @@ export const DEFAULT_COLUMNS: { name: string; isDone: boolean }[] = [
 ];
 
 // ---------- Phase 3: notifications ----------
-export type NotificationType = "assigned" | "mentioned" | "fixed";
+export type NotificationType = "assigned" | "mentioned" | "fixed" | "leave_request" | "leave_decision" | "leave_cancel";
 
 export interface NotificationDoc extends WithId {
   recipientId: string;
@@ -162,9 +162,11 @@ export interface NotificationDoc extends WithId {
   boardId: string;
   taskTitle: string;
   boardName: string;
-  source: "task" | "description" | "comment" | "checklist" | "ticket";
+  source: "task" | "description" | "comment" | "checklist" | "ticket" | "leave";
   /** Set when the notification is about a ticket (then boardId/taskId are empty). */
   ticketId?: string;
+  /** Set when the notification is about a leave request (then boardId/taskId are empty). */
+  leaveId?: string;
   commentId: string | null;
   snippet: string;
   read: boolean;
@@ -238,3 +240,59 @@ export interface TicketDoc extends WithId {
 }
 
 export const ticketKey = (n: number) => `CB-${n}`;
+
+
+// ---------- Leave, birthdays and holidays ----------
+export const LEAVE_TYPES = ["casual", "sick", "unpaid", "other"] as const;
+export type LeaveType = (typeof LEAVE_TYPES)[number];
+export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
+  casual: "Casual",
+  sick: "Sick",
+  unpaid: "Unpaid (loss of pay)",
+  other: "Other",
+};
+export const LEAVE_STATUSES = ["pending", "approved", "declined", "cancelled"] as const;
+export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
+export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  pending: "Waiting for approval",
+  approved: "Approved",
+  declined: "Declined",
+  cancelled: "Cancelled",
+};
+/** Paid leave days each person gets per calendar year (unpaid leave is not counted). */
+export const LEAVE_YEARLY_DAYS = 12;
+
+/** Public part of a leave request. The reason and the approver's comment live in the private details doc. */
+export interface LeaveDoc extends WithId {
+  applicantId: string;
+  approverId: string;
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  halfDay: boolean;
+  status: LeaveStatus;
+  cancelRequested: boolean;
+  decidedAt: Timestamp | null;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+/** Readable only by the applicant, the chosen approver and admins. */
+export interface LeaveDetails {
+  reason: string;
+  decisionComment: string;
+}
+
+export type AnnouncementKind = "birthday" | "holiday";
+
+export interface AnnouncementDoc extends WithId {
+  kind: AnnouncementKind;
+  name: string;
+  /** Holidays: YYYY-MM-DD. Birthdays: empty (month and day are used, the year is ignored). */
+  date: string;
+  month: number;
+  day: number;
+  note: string;
+  updatedBy: string;
+  updatedAt: Timestamp | null;
+}

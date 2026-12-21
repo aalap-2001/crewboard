@@ -1,0 +1,182 @@
+import {
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  writeBatch,
+  type FirestoreError,
+  type Unsubscribe,
+  type WriteBatch,
+} from "firebase/firestore";
+import { db } from "./firebase";
+import { idConverter } from "./firestore";
+import { addDaysISO, formatDate } from "./dates";
+import {
+  LEAVE_STATUS_LABELS,
+  LEAVE_TYPE_LABELS,
+  LEAVE_YEARLY_DAYS,
+  type LeaveDetails,
+  type LeaveDoc,
+  type LeaveType,
+} from "./types";
+
+type OnError = (e: FirestoreError) => void;
+
+const leavesCol = collection(db, "leaves").withConverter(idConverter<LeaveDoc>());
+const leaveRef = (id: string) => doc(db, "leaves", id);
+const detailsRef = (id: string) => doc(db, "leaves", id, "details", "info");
+
+/** Every leave request, newest first. The team is small, so one live list feeds the feed, calendar and balances. */
+export function watchLeaves(onNext: (l: LeaveDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(query(leavesCol, orderBy("createdAt", "desc"), limit(400)), (s) => onNext(s.docs.map((d) => d.data())), onError);
+}
+
+/** Only the applicant, the approver and admins may read this (firestore.rules); others get a permission error. */
+export function watchLeaveDetails(id: string, onNext: (d: LeaveDetails | null) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(detailsRef(id), (s) => onNext(s.exists() ? (s.data() as LeaveDetails) : null), onError);
+}
+
+// ---------- days ----------
+const parse = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+
+export function isSunday(iso: string) {
+  return parse(iso).getDay() === 0;
+}
+
+/** Working days in a leave: Sundays and holidays are not counted; a half day counts 0.5. */
+export function leaveDays(startDate: string, endDate: string, halfDay: boolean, holidays: Set<string>): number {
+  let n = 0;
+  for (let d = startDate, guard = 0; d <= endDate && guard < 400; d = addDaysISO(d, 1), guard++) {
+    if (!isSunday(d) && !holidays.has(d)) n += 1;
+  }
+  return halfDay ? n * 0.5 : n;
+}
+
+export function formatDays(n: number) {
+  return `${n} ${n === 1 ? "day" : "days"}`;
+}
+
+/** "Dec 24, 2026", or "Dec 24 – Dec 26, 2026" (the year is shown once when both days are in the same year). */
+export function formatRange(start: string, end: string) {
+  if (start === end) return formatDate(start);
+  const first = start.slice(0, 4) === end.slice(0, 4) ? formatDate(start).replace(/, \d{4}$/, "") : formatDate(start);
+  return `${first} – ${formatDate(end)}`;
+}
+
+/** Paid days approved this year (and still waiting) for one person. Unpaid leave is not counted. */
+export function leaveBalance(leaves: LeaveDoc[], uid: string, holidays: Set<string>, year = new Date().getFullYear()) {
+  let used = 0;
+  let pending = 0;
+  for (const l of leaves) {
+    if (l.applicantId !== uid || l.type === "unpaid" || !l.startDate.startsWith(String(year))) continue;
+    if (l.status === "approved") used += leaveDays(l.startDate, l.endDate, l.halfDay, holidays);
+    else if (l.status === "pending") pending += leaveDays(l.startDate, l.endDate, l.halfDay, holidays);
+  }
+  return { used, pending, total: LEAVE_YEARLY_DAYS, left: Math.max(0, LEAVE_YEARLY_DAYS - used) };
+}
+
+// ---------- writes ----------
+function title(l: Pick<LeaveDoc, "type" | "startDate" | "endDate" | "halfDay">) {
+  return `${LEAVE_TYPE_LABELS[l.type]} leave${l.halfDay ? " (half day)" : ""}, ${formatRange(l.startDate, l.endDate)}`.slice(0, 200);
+}
+
+function notify(
+  w: WriteBatch,
+  uid: string,
+  leaveId: string,
+  l: Pick<LeaveDoc, "type" | "startDate" | "endDate" | "halfDay">,
+  recipientId: string,
+  type: "leave_request" | "leave_decision" | "leave_cancel",
+  snippet: string
+) {
+  if (!recipientId || recipientId === uid) return;
+  w.set(doc(collection(db, "notifications")), {
+    recipientId,
+    type,
+    alsoMentioned: false,
+    actorId: uid,
+    taskId: "",
+    boardId: "",
+    leaveId,
+    taskTitle: title(l),
+    boardName: "Leave",
+    source: "leave",
+    commentId: null,
+    snippet: snippet.slice(0, 300),
+    read: false,
+    readAt: null,
+    emailStatus: "skipped",
+    createdAt: serverTimestamp(),
+  });
+}
+
+export interface LeaveInput {
+  approverId: string;
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  halfDay: boolean;
+  reason: string;
+}
+
+/** Saves the request, its private details and the approver's notification in one batch. */
+export async function applyForLeave(uid: string, input: LeaveInput) {
+  const ref = doc(collection(db, "leaves"));
+  const batch = writeBatch(db);
+  batch.set(ref, {
+    applicantId: uid,
+    approverId: input.approverId,
+    type: input.type,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    halfDay: input.halfDay,
+    status: "pending",
+    cancelRequested: false,
+    decidedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(detailsRef(ref.id), { reason: input.reason.trim(), decisionComment: "" });
+  notify(batch, uid, ref.id, input, input.approverId, "leave_request", input.reason.trim());
+  await batch.commit();
+}
+
+/** The chosen approver approves or declines, optionally with a comment. */
+export async function decideLeave(uid: string, leave: LeaveDoc, decision: "approved" | "declined", comment: string) {
+  const batch = writeBatch(db);
+  batch.update(leaveRef(leave.id), { status: decision, decidedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  batch.update(detailsRef(leave.id), { decisionComment: comment.trim() });
+  const c = comment.trim();
+  notify(batch, uid, leave.id, leave, leave.applicantId, "leave_decision", `${LEAVE_STATUS_LABELS[decision]}${c ? `: ${c}` : ""}`);
+  await batch.commit();
+}
+
+/** The applicant withdraws a request that has not been decided yet. */
+export async function withdrawLeave(uid: string, leave: LeaveDoc) {
+  const batch = writeBatch(db);
+  batch.update(leaveRef(leave.id), { status: "cancelled", updatedAt: serverTimestamp() });
+  notify(batch, uid, leave.id, leave, leave.approverId, "leave_cancel", "Withdrew the request.");
+  await batch.commit();
+}
+
+/** After approval the applicant can only ask; the approver (or an admin) does the cancelling. */
+export async function askToCancelLeave(uid: string, leave: LeaveDoc) {
+  const batch = writeBatch(db);
+  batch.update(leaveRef(leave.id), { cancelRequested: true, updatedAt: serverTimestamp() });
+  notify(batch, uid, leave.id, leave, leave.approverId, "leave_cancel", "Asked to cancel this approved leave.");
+  await batch.commit();
+}
+
+/** The approver (or an admin) cancels approved leave. */
+export async function cancelApprovedLeave(uid: string, leave: LeaveDoc) {
+  const batch = writeBatch(db);
+  batch.update(leaveRef(leave.id), { status: "cancelled", updatedAt: serverTimestamp() });
+  notify(batch, uid, leave.id, leave, leave.applicantId, "leave_decision", "Cancelled");
+  await batch.commit();
+}
