@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { AtSign, Bell, BellOff, Check, CheckCheck, CheckCircle2, UserPlus } from "lucide-react";
+import { AtSign, Bell, BellOff, CalendarDays, Check, CheckCheck, CheckCircle2, UserPlus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { markAllRead, setNotificationRead, watchNotifications, watchUnread } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
@@ -15,17 +15,25 @@ import { useToast } from "./Toast";
 const LIMIT = 30;
 
 function describe(n: NotificationDoc) {
+  if (n.type === "leave_request") return "asked you to approve";
+  if (n.type === "leave_decision") return "updated your leave:";
+  if (n.type === "leave_cancel") return "sent you a leave update:";
   if (n.type === "fixed") return "marked as fixed:";
   if (n.type === "assigned" && n.source === "checklist") return "assigned you a checklist item on";
   if (n.type === "assigned") return n.alsoMentioned ? "assigned you and mentioned you in" : "assigned you to";
   return n.source === "comment" ? "mentioned you in a comment on" : "mentioned you in";
 }
 
+/** Where a notification leads: a leave request opens Updates, a ticket its page, anything else the task. */
+export function notificationPath(n: NotificationDoc) {
+  return n.leaveId ? "/updates" : n.ticketId ? `/tickets/${n.ticketId}` : `/boards/${n.boardId}/tasks/${n.taskId}`;
+}
+
 export function NotificationItem({ n, onOpen }: { n: NotificationDoc; onOpen: () => void }) {
   const { byId } = useUsers();
   const toast = useToast();
   const actor = byId.get(n.actorId);
-  const Icon = n.type === "assigned" ? UserPlus : n.type === "fixed" ? CheckCircle2 : AtSign;
+  const Icon = n.leaveId ? CalendarDays : n.type === "assigned" ? UserPlus : n.type === "fixed" ? CheckCircle2 : AtSign;
   return (
     <li className={clsx("group relative flex gap-3 rounded-lg px-2.5 py-2.5", !n.read && "bg-brand-50/70 dark:bg-brand-950/40")}>
       <span className="relative shrink-0">
@@ -40,7 +48,7 @@ export function NotificationItem({ n, onOpen }: { n: NotificationDoc; onOpen: ()
           <strong className="font-semibold text-slate-900 dark:text-white">{n.taskTitle}</strong>
         </span>
         {n.snippet && <span className="mt-0.5 line-clamp-2 block text-sm text-slate-500">{n.snippet}</span>}
-        <span className="mt-1 block text-xs text-slate-400">{n.boardName} · {relativeTime(n.createdAt)}</span>
+        <span className="mt-1 block text-xs text-slate-400">{n.boardName ? `${n.boardName} · ` : ""}{relativeTime(n.createdAt)}</span>
       </button>
       <button
         onClick={() => void setNotificationRead(n.id, !n.read).catch((e) => toast(errorMessage(e), "error"))}
@@ -122,7 +130,7 @@ export function NotificationBell() {
                     onOpen={() => {
                       close();
                       if (!n.read) void setNotificationRead(n.id, true);
-                      navigate(n.ticketId ? `/tickets/${n.ticketId}` : `/boards/${n.boardId}/tasks/${n.taskId}`);
+                      navigate(notificationPath(n));
                     }}
                   />
                 ))}
