@@ -71,7 +71,7 @@ export function BoardsPage() {
     <>
       <PageHeader
         title="Boards"
-        subtitle={isAdmin ? "Every board in Crewboard. As an admin you can open and join any of them." : "Boards you're a member of."}
+        subtitle={isAdmin ? "Every board in OneDesk. As an admin you can open and join any of them." : "Boards you're a member of."}
         actions={canCreate && <Button icon={Plus} onClick={() => setCreating(true)}>New board</Button>}
       />
 

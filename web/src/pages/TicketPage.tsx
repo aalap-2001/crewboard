@@ -67,8 +67,8 @@ export function TicketPage() {
   // Tag suggestions from every ticket.
   useEffect(() => watchTickets((ts) => setAllTags([...new Set(ts.flatMap((t) => t.tags))].sort()), () => undefined), []);
   useEffect(() => {
-    if (ticket) document.title = `${ticketKey(ticket.number)} ${ticket.title} · Crewboard`;
-    return () => { document.title = "Crewboard"; };
+    if (ticket) document.title = `${ticketKey(ticket.number)} ${ticket.title} · OneDesk`;
+    return () => { document.title = "OneDesk"; };
   }, [ticket]);
 
   const save = async (patch: TicketPatch) => {

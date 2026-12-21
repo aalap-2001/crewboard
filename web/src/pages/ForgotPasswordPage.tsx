@@ -39,7 +39,7 @@ export function ForgotPasswordPage() {
         <div className="flex gap-3 rounded-xl bg-brand-50 p-4 text-sm text-brand-900 dark:bg-brand-950/60 dark:text-brand-100">
           <MailCheck className="h-5 w-5 shrink-0" aria-hidden />
           <p>
-            If <strong>{email.trim()}</strong> has a Crewboard account, a reset link is on its way. The link works for 1 hour.
+            If <strong>{email.trim()}</strong> has a OneDesk account, a reset link is on its way. The link works for 1 hour.
           </p>
         </div>
         <Link to="/login" className="mt-6 inline-block text-sm font-semibold text-brand-600 dark:text-brand-400">Back to sign in</Link>

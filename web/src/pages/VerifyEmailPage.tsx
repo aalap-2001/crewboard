@@ -34,7 +34,7 @@ export function VerifyEmailPage() {
       <div className="space-y-5">
         <div className="flex gap-3 rounded-xl bg-brand-50 p-4 text-sm text-brand-900 dark:bg-brand-950/60 dark:text-brand-100">
           <MailCheck className="h-5 w-5 shrink-0" aria-hidden />
-          <p>Open the email from Crewboard and click the link to activate your account. Then come back here.</p>
+          <p>Open the email from OneDesk and click the link to activate your account. Then come back here.</p>
         </div>
         {msg && <Alert tone={msg.tone === "info" ? "info" : undefined}>{msg.text}</Alert>}
         <Button className="w-full" loading={busy === "check"} onClick={() => void act("check")}>I've verified, continue</Button>

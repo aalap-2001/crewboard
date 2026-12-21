@@ -47,8 +47,8 @@ export function BoardPage() {
   }, [boardId, user.uid]);
 
   useEffect(() => {
-    document.title = board ? `${board.name} · Crewboard` : "Crewboard";
-    return () => { document.title = "Crewboard"; };
+    document.title = board ? `${board.name} · OneDesk` : "OneDesk";
+    return () => { document.title = "OneDesk"; };
   }, [board]);
 
   const data = useMemo<BoardData | null>(() => {

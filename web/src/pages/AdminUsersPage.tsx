@@ -65,17 +65,17 @@ export function AdminUsersPage() {
     }
   }
 
-  // Crewboard must always keep at least one active admin.
+  // OneDesk must always keep at least one active admin.
   const activeAdmins = users?.filter((u) => u.active && u.role === "admin").length ?? 0;
   const isLastAdmin = (u: UserDoc) => u.role === "admin" && u.active && activeAdmins <= 1;
 
   const changeRole = (u: UserDoc, role: Role) => {
     if (role === normalizeRole(u.role)) return;
-    if (isLastAdmin(u)) return toast("Crewboard needs at least one admin. Make someone else an admin first.", "error");
+    if (isLastAdmin(u)) return toast("OneDesk needs at least one admin. Make someone else an admin first.", "error");
     void run(u.uid, "role", () => setUserAccess(u.uid, { role }), `${u.displayName} is now ${ROLE_LABELS[role].toLowerCase()}`);
   };
   const setActive = (u: UserDoc, active: boolean) => {
-    if (!active && isLastAdmin(u)) return toast("Crewboard needs at least one active admin.", "error");
+    if (!active && isLastAdmin(u)) return toast("OneDesk needs at least one active admin.", "error");
     void run(u.uid, "active", () => setUserAccess(u.uid, { active }), `${u.displayName} ${active ? "reactivated" : "deactivated"}`);
   };
 
@@ -245,7 +245,7 @@ function InviteModal({ open, onClose, users, adminUid }: { open: boolean; onClos
     <Modal
       open={open}
       onClose={() => !busy && onClose()}
-      title="Invite someone to Crewboard"
+      title="Invite someone to OneDesk"
       description="They get an email with a link to choose their password. Once they've set it, they can sign in. Add them to boards from each board's settings."
     >
       <form onSubmit={submit} className="space-y-4">
@@ -256,7 +256,7 @@ function InviteModal({ open, onClose, users, adminUid }: { open: boolean; onClos
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          error={exists ? "This person already has a Crewboard account." : email.includes("@") && email.includes(".") && !valid ? "Enter a valid email address." : null}
+          error={exists ? "This person already has a OneDesk account." : email.includes("@") && email.includes(".") && !valid ? "Enter a valid email address." : null}
         />
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} hint="Optional. They can change it later." />
         <SelectField label="Role" value={role} onChange={(e) => setRole(e.target.value as Role)}>

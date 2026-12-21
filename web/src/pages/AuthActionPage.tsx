@@ -64,8 +64,8 @@ export function AuthActionPage() {
   if (isVerify && !linkError) {
     if (!verified) return <FullPageSpinner />;
     return (
-      <AuthLayout title="Email verified" subtitle="Your Crewboard account is ready.">
-        <Button className="w-full" onClick={() => window.location.assign(import.meta.env.BASE_URL)}>Continue to Crewboard</Button>
+      <AuthLayout title="Email verified" subtitle="Your OneDesk account is ready.">
+        <Button className="w-full" onClick={() => window.location.assign(import.meta.env.BASE_URL)}>Continue to OneDesk</Button>
       </AuthLayout>
     );
   }
@@ -75,7 +75,7 @@ export function AuthActionPage() {
       <AuthLayout title={isVerify ? "This verification link doesn't work" : isSetup ? "This invite link doesn't work" : "This reset link doesn't work"}>
         <Alert>{linkError}</Alert>
         <p className="mt-4 text-sm text-slate-600 dark:text-slate-400">
-          {isSetup ? "Ask your Crewboard admin to resend your invite, or " : "You can "}
+          {isSetup ? "Ask your OneDesk admin to resend your invite, or " : "You can "}
           <Link to="/forgot-password" className="font-semibold text-brand-600 dark:text-brand-400">request a new link</Link>.
         </p>
       </AuthLayout>

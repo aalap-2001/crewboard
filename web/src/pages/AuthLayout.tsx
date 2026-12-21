@@ -32,7 +32,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         </div>
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-brand-900 via-brand-900/80 to-transparent p-12 pt-40">
           <p className="max-w-md font-display text-4xl font-extrabold leading-tight text-white">
-            Your crew, your board, your flow.
+            One place for your people, your work and your customers.
           </p>
         </div>
       </aside>

@@ -52,7 +52,7 @@ export function LoginPage() {
           Sign in
         </Button>
         <p className="text-center text-sm text-slate-600 dark:text-slate-400">
-          New to Crewboard?{" "}
+          New to OneDesk?{" "}
           <Link to="/signup" className="font-semibold text-brand-600 dark:text-brand-400">Create an account</Link>
         </p>
       </form>
