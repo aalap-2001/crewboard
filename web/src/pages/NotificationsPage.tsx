@@ -5,7 +5,7 @@ import { useSignedIn } from "@/auth/AuthProvider";
 import { markAllRead, setNotificationRead, watchNotifications, watchUnread } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import type { NotificationDoc } from "@/lib/types";
-import { NotificationItem } from "@/components/NotificationBell";
+import { NotificationItem, notificationPath } from "@/components/NotificationBell";
 import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/Toast";
 import { Alert, Button, Spinner, StateMessage } from "@/components/ui";
@@ -29,7 +29,7 @@ export function NotificationsPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="Notifications"
-        subtitle="Assignments and @mentions, newest first."
+        subtitle="Assignments, @mentions and leave requests, newest first."
         actions={
           <Button
             variant="secondary"
@@ -59,7 +59,7 @@ export function NotificationsPage() {
                 n={n}
                 onOpen={() => {
                   if (!n.read) void setNotificationRead(n.id, true);
-                  navigate(n.ticketId ? `/tickets/${n.ticketId}` : `/boards/${n.boardId}/tasks/${n.taskId}`);
+                  navigate(notificationPath(n));
                 }}
               />
             ))}
