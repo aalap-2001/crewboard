@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarPlus, CalendarCog } from "lucide-react";
+import { AlertTriangle, CalendarPlus, CalendarCog, LogIn, Check } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
 import { formatDate, todayISO } from "@/lib/dates";
+import { checkIn, watchCheckIns, type CheckInDoc } from "@/lib/checkins";
 import { leaveBalance, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
@@ -13,6 +14,7 @@ import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
 import { LeaveFeed, LeaveRow } from "@/components/leave/LeaveFeed";
 import { UpcomingPanel } from "@/components/leave/UpcomingPanel";
 import { PageHeader } from "@/components/PageHeader";
+import { useToast } from "@/components/Toast";
 import { Button, Spinner, StateMessage } from "@/components/ui";
 
 function Card({ title, subtitle, children, tone }: { title: string; subtitle?: string; children: React.ReactNode; tone?: "attention" }) {
@@ -36,12 +38,23 @@ export function UpdatesPage() {
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [managing, setManaging] = useState(false);
+  const [checkins, setCheckins] = useState<CheckInDoc[]>([]);
+  const [checking, setChecking] = useState(false);
+  const toast = useToast();
 
   useEffect(() => watchLeaves(setLeaves, (e) => setError(errorMessage(e))), []);
   useEffect(() => watchAnnouncements(setAnnouncements, (e) => setError(errorMessage(e))), []);
 
-  const holidays = useMemo(() => holidaySet(announcements ?? []), [announcements]);
   const today = todayISO();
+  useEffect(() => watchCheckIns(today, setCheckins, () => setCheckins([])), [today]);
+  const myCheckIn = checkins.find((c) => c.userId === user.uid);
+  const timeOf = (c: CheckInDoc) => (c.checkedInAt ? c.checkedInAt.toDate().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "now");
+  async function doCheckIn() {
+    setChecking(true);
+    try { await checkIn(user.uid, today); } catch (e) { toast(errorMessage(e), "error"); } finally { setChecking(false); }
+  }
+
+  const holidays = useMemo(() => holidaySet(announcements ?? []), [announcements]);
   const items = useMemo(() => upcoming(announcements ?? [], today), [announcements, today]);
   const waiting = useMemo(
     () => (leaves ?? []).filter((l) => l.approverId === user.uid && (l.status === "pending" || (l.status === "approved" && l.cancelRequested && l.endDate >= today))),
@@ -62,6 +75,13 @@ export function UpdatesPage() {
           <>
             {role === "admin" && (
               <Button variant="secondary" icon={CalendarCog} onClick={() => setManaging(true)}>Birthdays and holidays</Button>
+            )}
+            {myCheckIn ? (
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700 ring-1 ring-emerald-200">
+                <Check className="h-4 w-4" /> Checked in {timeOf(myCheckIn)}
+              </span>
+            ) : (
+              <Button variant="secondary" icon={LogIn} onClick={doCheckIn} disabled={checking}>Check in</Button>
             )}
             <Button icon={CalendarPlus} onClick={() => setApplying(true)}>Apply for leave</Button>
           </>
@@ -103,6 +123,17 @@ export function UpdatesPage() {
                   {balance.used} used{balance.pending ? `, ${balance.pending} waiting for approval` : ""}. Unpaid leave isn't counted.
                 </p>
               </div>
+            </Card>
+            <Card title="Checked in today" subtitle={`${checkins.length} so far`}>
+              {checkins.length ? (
+                <ul className="px-4 py-3 text-sm text-slate-800">
+                  {[...checkins].sort((a, b) => (a.checkedInAt?.toMillis() ?? 0) - (b.checkedInAt?.toMillis() ?? 0)).map((c) => (
+                    <li key={c.id} className="flex justify-between py-1"><span>{byId.get(c.userId)?.displayName ?? "Someone"}</span><span className="text-slate-500">{timeOf(c)}</span></li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="px-4 py-4 text-sm text-slate-500">Nobody has checked in yet.</p>
+              )}
             </Card>
             <Card title="Away today">
               {awayToday.length ? (

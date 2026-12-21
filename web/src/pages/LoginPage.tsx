@@ -9,12 +9,13 @@ export function LoginPage() {
   const { status, signIn } = useAuth();
   const location = useLocation();
   const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? "/";
+  const landing = from === "/" ? "/updates" : from;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (status === "signedIn" || status === "unverified") return <Navigate to={from} replace />;
+  if (status === "signedIn" || status === "unverified") return <Navigate to={landing} replace />;
   if (status === "loading" && !busy) return <FullPageSpinner />;
 
   async function onSubmit(e: FormEvent) {
