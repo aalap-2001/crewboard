@@ -1,37 +1,25 @@
 import type { ReactNode } from "react";
-import { Logo } from "@/components/Logo";
+import { Logo, LogoMark } from "@/components/Logo";
 
 /**
- * Signed-out screens. The left panel is a quiet board of columns and cards echoing the
- * logo's board icon; it's decorative and hidden from assistive tech.
+ * Signed-out screens. The left panel carries the OneDesk mark on the logo's charcoal;
+ * it's decorative and hidden from assistive tech.
  */
-const columns = [
-  { cards: [44, 28, 36] },
-  { cards: [28, 52] },
-  { cards: [36, 24, 40, 20] },
-  { cards: [24] },
-];
-
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
-      <aside aria-hidden className="relative hidden overflow-hidden bg-brand-700 lg:block">
-        <div className="absolute inset-0 flex gap-4 p-12 pt-24">
-          {columns.map((col, i) => (
-            <div key={i} className="flex w-1/4 flex-col gap-3 rounded-2xl bg-white/[0.07] p-3">
-              <div className="mb-1 h-2.5 w-1/2 rounded-full bg-white/30" />
-              {col.cards.map((h, j) => (
-                <div
-                  key={j}
-                  className="rounded-lg bg-white/90 shadow-sm"
-                  style={{ height: `${h * 2}px`, opacity: 1 - j * 0.12 }}
-                />
-              ))}
-            </div>
-          ))}
-        </div>
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-brand-900 via-brand-900/80 to-transparent p-12 pt-40">
-          <p className="max-w-md font-display text-4xl font-extrabold leading-tight text-white">
+      <aside
+        aria-hidden
+        className="relative hidden overflow-hidden bg-[#252131] lg:flex lg:flex-col lg:justify-center lg:px-16"
+      >
+        <div className="pointer-events-none absolute -left-32 -top-32 h-[28rem] w-[28rem] rounded-full bg-[#F0EDF8]/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-40 -right-24 h-[30rem] w-[30rem] rounded-full bg-[#C9443F]/20 blur-3xl" />
+        <div className="relative">
+          <LogoMark className="h-28 w-28" />
+          <p className="mt-8 font-display text-5xl font-semibold tracking-tight text-white">
+            One<span className="text-[#E5645F]">Desk</span>
+          </p>
+          <p className="mt-6 max-w-sm text-xl leading-snug text-[#F0EDF8]/80">
             One place for your people, your work and your customers.
           </p>
         </div>

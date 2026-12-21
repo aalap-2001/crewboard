@@ -6,7 +6,7 @@ import { Alert, Button, FullPageSpinner, TextField } from "@/components/ui";
 import { AuthLayout } from "./AuthLayout";
 
 export function LoginPage() {
-  const { status, signIn, notice } = useAuth();
+  const { status, signIn } = useAuth();
   const location = useLocation();
   const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? "/";
   const [email, setEmail] = useState("");
@@ -32,7 +32,6 @@ export function LoginPage() {
   return (
     <AuthLayout title="Sign in" subtitle="Welcome back. Sign in to see your boards and tasks.">
       <form onSubmit={onSubmit} className="space-y-5" noValidate>
-        {notice && !error && <Alert tone="info">{notice}</Alert>}
         {error && <Alert>{error}</Alert>}
         <TextField label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <div>
