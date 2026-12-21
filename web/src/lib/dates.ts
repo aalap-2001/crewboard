@@ -8,7 +8,7 @@ function parse(iso: string): Date {
   return new Date(y, m - 1, d);
 }
 
-/** One date style everywhere in Crewboard: "Dec 2, 2026". */
+/** One date style everywhere in OneDesk: "Dec 2, 2026". */
 export function formatDate(iso: string): string {
   return parse(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

@@ -67,7 +67,7 @@ export async function downloadBoardXlsx(board: BoardDoc, columns: ColumnDoc[], t
     sheet: "Tasks",
     stickyRowsCount: 1,
     columns: [{ width: 40 }, { width: 16 }, { width: 10 }, { width: 12 }, { width: 30 }, { width: 22 }, { width: 50 }, { width: 36 }, { width: 36 }, { width: 17 }, { width: 17 }],
-  }).toFile(`${safeFileName(board.name)} - Crewboard.xlsx`);
+  }).toFile(`${safeFileName(board.name)} - OneDesk.xlsx`);
 }
 
 export interface ImportPlan {

@@ -7,7 +7,7 @@ function callable<Req, Res>(name: string) {
   return async (data: Req): Promise<Res> => (await fn(data)).data;
 }
 
-/** Typed wrappers around Crewboard Cloud Functions. */
+/** Typed wrappers around OneDesk Cloud Functions. */
 export const api = {
   inviteUser: callable<{ name: string; email: string; role: Role }, { uid: string; emailSent: boolean }>("inviteUser"),
   resendInvite: callable<{ uid: string }, { ok: true }>("resendInvite"),
@@ -21,13 +21,13 @@ const AUTH_MESSAGES: Record<string, string> = {
   "auth/wrong-password": "That email and password don't match.",
   "auth/user-not-found": "That email and password don't match.",
   "auth/invalid-email": "Enter a valid email address.",
-  "auth/user-disabled": "This account has been deactivated. Contact your Crewboard admin.",
+  "auth/user-disabled": "This account has been deactivated. Contact your OneDesk admin.",
   "auth/too-many-requests": "Too many attempts. Wait a few minutes, then try again.",
-  "auth/network-request-failed": "Can't reach Crewboard. Check your connection and try again.",
+  "auth/network-request-failed": "Can't reach OneDesk. Check your connection and try again.",
   "auth/expired-action-code": "This link has expired. Request a new one.",
   "auth/invalid-action-code": "This link is invalid or was already used. Request a new one.",
   "auth/weak-password": "Choose a password with at least 8 characters.",
-  "functions/unavailable": "Crewboard's server is unreachable right now. Try again shortly.",
+  "functions/unavailable": "OneDesk's server is unreachable right now. Try again shortly.",
   "permission-denied": "You don't have access to that.",
 };
 

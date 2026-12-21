@@ -28,5 +28,5 @@ export function useUsers() {
 /** Display name for a uid, with sensible fallbacks. */
 export function useUserName() {
   const { byId } = useUsers();
-  return (uid: string) => (uid === "system" ? "Crewboard" : byId.get(uid)?.displayName ?? "Former teammate");
+  return (uid: string) => (uid === "system" ? "OneDesk" : byId.get(uid)?.displayName ?? "Former teammate");
 }
