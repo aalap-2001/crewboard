@@ -157,13 +157,13 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
           </InlineSelect>
         </Row>
         <Row label="Due date">
-          <div className="flex items-center gap-2">
+          <div className="min-w-0 space-y-1.5">
             <DateButton
               label="Due date"
               value={task.dueDate}
               placeholder="No due date"
               onChange={(v) => void save({ dueDate: v })}
-              wrapperClassName="min-w-0 flex-1"
+              wrapperClassName="w-full"
               className={clsx(
                 fieldCls,
                 "font-semibold",
@@ -172,10 +172,12 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
                 tone === "green" && "text-emerald-700 ring-emerald-300 dark:text-emerald-300"
               )}
             />
-            {tone === "red" && <span className="shrink-0 rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950 dark:text-red-300">Overdue</span>}
-            {tone === "orange" && <span className="shrink-0 rounded-md bg-orange-100 px-1.5 py-0.5 text-xs font-semibold text-orange-800 dark:bg-orange-950 dark:text-orange-200">Due soon</span>}
             {task.dueDate && (
-              <button className="shrink-0 text-xs font-semibold text-slate-500 hover:text-slate-800" onClick={() => void save({ dueDate: null })}>Clear</button>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {tone === "red" && <span className="rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950 dark:text-red-300">Overdue</span>}
+                {tone === "orange" && <span className="rounded-md bg-orange-100 px-1.5 py-0.5 text-xs font-semibold text-orange-800 dark:bg-orange-950 dark:text-orange-200">Due soon</span>}
+                <button className="text-xs font-semibold text-slate-500 hover:text-slate-800" onClick={() => void save({ dueDate: null })}>Clear date</button>
+              </div>
             )}
           </div>
         </Row>
