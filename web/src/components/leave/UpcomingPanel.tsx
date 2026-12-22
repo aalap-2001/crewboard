@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import clsx from "clsx";
-import { Cake, PartyPopper } from "lucide-react";
+import { BIRTHDAY_LEFT, BIRTHDAY_RIGHT, festivalEmoji } from "@/lib/festivals";
 import { watchAnnouncements, upcoming, type UpcomingItem } from "@/lib/announcements";
 import { todayISO } from "@/lib/dates";
 import type { AnnouncementDoc } from "@/lib/types";
@@ -35,14 +35,14 @@ export function UpcomingPanel({ items, max, empty = "No birthdays or holidays in
   return (
     <ul className="divide-y divide-slate-200/70">
       {shown.map((i) => {
-        const Icon = i.kind === "birthday" ? Cake : PartyPopper;
         return (
           <li key={`${i.key}-${i.date}`} className={clsx("flex items-center gap-3 px-4 py-2.5", i.daysAway === 0 && "bg-brand-50/70")}>
             <DateChip iso={i.date} today={i.daysAway === 0} />
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-slate-900">
-                <Icon className={clsx("h-4 w-4 shrink-0", i.kind === "birthday" ? "text-pink-600" : "text-amber-600")} aria-hidden />
+                <span className="shrink-0 text-base leading-none" aria-hidden>{i.kind === "birthday" ? BIRTHDAY_LEFT : festivalEmoji(i.name)}</span>
                 <span className="truncate">{i.kind === "birthday" ? `${i.name}'s birthday` : i.name}</span>
+                {i.kind === "birthday" && <span className="shrink-0 text-base leading-none" aria-hidden>{BIRTHDAY_RIGHT}</span>}
               </p>
               {i.note && <p className="truncate text-xs text-slate-500">{i.note}</p>}
             </div>

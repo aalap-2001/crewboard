@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { Cake, ChevronLeft, ChevronRight, Home } from "lucide-react";
+import { ChevronLeft, ChevronRight, Home } from "lucide-react";
+import { BIRTHDAY_LEFT, BIRTHDAY_RIGHT, festivalEmoji } from "@/lib/festivals";
 import { todayISO } from "@/lib/dates";
 import { firstName } from "@/lib/format";
 import { useUsers } from "@/lib/users";
@@ -88,12 +89,16 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
                 </span>
                 <div className="space-y-0.5">
                   {info.holidays.map((h) => (
-                    <p key={h} className="truncate font-semibold text-amber-800" title={h}>{h}</p>
+                    <p key={h} className="flex items-center gap-1 font-semibold text-amber-800" title={h}>
+                      <span className="shrink-0 text-xs leading-none" aria-hidden>{festivalEmoji(h)}</span>
+                      <span className="truncate">{h}</span>
+                    </p>
                   ))}
                   {info.birthdays.map((b) => (
                     <p key={b} className="flex items-center gap-1 truncate font-medium text-pink-700" title={`${b}'s birthday`}>
-                      <Cake className="h-3 w-3 shrink-0" aria-hidden />
+                      <span className="shrink-0 text-xs leading-none" aria-hidden>{BIRTHDAY_LEFT}</span>
                       <span className="truncate">{firstName(b)}</span>
+                      <span className="shrink-0 text-xs leading-none" aria-hidden>{BIRTHDAY_RIGHT}</span>
                     </p>
                   ))}
                   {homeShown.map((a, k) => (
