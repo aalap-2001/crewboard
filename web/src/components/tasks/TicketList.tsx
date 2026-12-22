@@ -14,7 +14,7 @@ import { OwnerChip } from "@/components/Avatar";
 import { DueChip, PriorityIcon } from "@/components/chips";
 import { TypeBadge } from "@/components/ItemType";
 import { useBoardsList } from "@/components/tickets/useBoardsList";
-import { Badge, Spinner, StateMessage } from "@/components/ui";
+import { Badge, InlineSelect, Spinner, StateMessage } from "@/components/ui";
 
 type Scope = "all" | "assigned" | "mentioned" | "done" | "everyone";
 const ORDER: DueGroup[] = ["overdue", "today", "tomorrow", "week", "later", "none"];
@@ -144,11 +144,11 @@ export function TicketList({ boards: myBoards }: { boards: BoardDoc[] }) {
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
             <input type="search" aria-label="Search tickets" placeholder="Search tickets" value={q} onChange={(e) => setQ(e.target.value)} className="block h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200" />
           </div>
-          <select aria-label="Show type" value={type} onChange={(e) => setType(e.target.value as typeof type)} className="h-9 rounded-lg border border-slate-200 bg-white pl-2 pr-8 text-sm text-slate-700">
+          <InlineSelect aria-label="Show type" className="w-40 shrink-0" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
             <option value="any">All types</option>
             {ITEM_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_PLURALS[t]}</option>)}
             {rows.some((r) => r.type === "improvement") && <option value="improvement">Improvements</option>}
-          </select>
+          </InlineSelect>
         </div>
       </div>
 
