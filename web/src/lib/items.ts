@@ -77,4 +77,10 @@ export function ancestorsOf(task: TaskDoc, byId: Map<string, TaskDoc>): TaskDoc[
   return out;
 }
 
+/** The product an item belongs to: its own (epics, loose bugs) or the one of the epic it sits under. */
+export function productIdOf(task: TaskDoc, byId: Map<string, TaskDoc>): string | null {
+  const top = ancestorsOf(task, byId)[0] ?? task;
+  return top.productId ?? task.productId ?? null;
+}
+
 export const childrenOf = (taskId: string, tasks: TaskDoc[]) => tasks.filter((t) => t.parentId === taskId && !t.deleted);

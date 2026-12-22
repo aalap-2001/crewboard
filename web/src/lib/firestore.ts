@@ -284,8 +284,6 @@ export interface NewTask {
   productId?: string | null;
   productName?: string;
   assigneeIds?: string[];
-  /** Labels from the board (for example the product or team it belongs to). */
-  labelIds?: string[];
   dueDate?: string | null;
   description?: string;
   attachments?: Attachment[];
@@ -315,7 +313,7 @@ export async function createTask(uid: string, t: NewTask) {
     title: t.title,
     description: t.description ?? "",
     priority: t.priority ?? "medium",
-    labelIds: (t.labelIds ?? []).filter((id) => t.board.labels.some((l) => l.id === id)).slice(0, 20),
+    labelIds: [],
     dueDate: t.dueDate ?? null,
     assigneeIds,
     mentionedUserIds: [],
@@ -547,6 +545,45 @@ export async function createProduct(uid: string, p: ProductInput) {
   const ref = doc(collection(db, "products"));
   await setDoc(ref, { ...p, archived: false, createdBy: uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
   return ref.id;
+}
+
+/**
+ * One-time admin clean-up: labels and products are the same thing, so every distinct board label name
+ * becomes a company-wide product (same colour), and epics (and loose bugs) that carried the label are
+ * put in that product. Labels themselves are left untouched. Safe to run again: it only adds what's missing.
+ */
+export async function convertLabelsToProducts(uid: string): Promise<{ products: number; items: number }> {
+  const [boardsSnap, productsSnap, tasksSnap] = await Promise.all([
+    getDocs(collection(db, "boards")),
+    getDocs(collection(db, "products")),
+    getDocs(collection(db, "tasks")),
+  ]);
+  const key = (n: string) => n.trim().toLowerCase();
+  const byName = new Map<string, string>();
+  productsSnap.docs.forEach((d) => byName.set(key(String(d.data().name ?? "")), d.id));
+  const labelOf = new Map<string, { name: string }>();
+  let products = 0;
+  for (const b of boardsSnap.docs) {
+    for (const l of (b.data().labels ?? []) as { id: string; name: string; color: LabelColor }[]) {
+      labelOf.set(`${b.id}:${l.id}`, l);
+      const k = key(l.name);
+      if (!k || byName.has(k)) continue;
+      byName.set(k, await createProduct(uid, { name: l.name.trim().slice(0, 80), description: "", color: l.color }));
+      products++;
+    }
+  }
+  let items = 0;
+  for (const d of tasksSnap.docs) {
+    const t = { id: d.id, ...d.data() } as TaskDoc;
+    const type = t.itemType ?? "task";
+    if (t.deleted || t.productId || !(type === "epic" || (type === "bug" && !t.parentId))) continue;
+    const label = (t.labelIds ?? []).map((id) => labelOf.get(`${t.boardId}:${id}`)).find((l) => !!l);
+    const productId = label ? byName.get(key(label.name)) : undefined;
+    if (!productId) continue;
+    await updateTask(uid, t.id, { productId }, t);
+    items++;
+  }
+  return { products, items };
 }
 
 /** Admin-only. Products are archived, never deleted, so nothing inside them is lost. */
