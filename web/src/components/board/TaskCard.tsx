@@ -5,6 +5,8 @@ import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
 import { AlertCircle, CalendarDays, CheckSquare, ExternalLink, Link2, MessageSquare, MoreHorizontal, Paperclip, Ticket } from "lucide-react";
 import { ticketKey } from "@/lib/types";
+import { childrenOf, itemTypeOf } from "@/lib/items";
+import { TypeBadge } from "@/components/ItemType";
 import { cleanTag } from "@/lib/tickets";
 import { dueTone, formatDue } from "@/lib/dates";
 import type { TaskDoc, UserDoc } from "@/lib/types";
@@ -21,7 +23,11 @@ export function taskUrl(boardId: string, taskId: string) {
 
 /** Visual card, shared by the board and the drag overlay. */
 export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boolean }) {
-  const { board, usersById, columnsById } = useBoard();
+  const { board, usersById, columnsById, tasks, tasksById } = useBoard();
+  const type = itemTypeOf(task);
+  const parent = task.parentId ? tasksById.get(task.parentId) : undefined;
+  const kids = type === "task" && !task.parentId ? [] : childrenOf(task.id, tasks);
+  const kidsDone = kids.filter((k) => k.done || columnsById.get(k.columnId)?.isDone).length;
   // Finished tasks (marked done, or sitting in a "done" list) are struck through and dimmed.
   const isDone = task.done || !!columnsById.get(task.columnId)?.isDone;
   const labels = task.labelIds.map((id) => board.labels.find((l) => l.id === id)).filter((l) => !!l);
@@ -42,6 +48,12 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
     >
       {showMenu && <CardMenu task={task} labelNames={labels.map((l) => cleanTag(l.name)).filter(Boolean)} />}
       {task.deleted && <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-red-700">Deleted</p>}
+      {(type !== "task" || parent) && (
+        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+          {type !== "task" && <TypeBadge type={type} small />}
+          {parent && <span className="min-w-0 max-w-full truncate text-[11px] font-medium text-slate-500" title={`Under ${parent.title}`}>↑ {parent.title}</span>}
+        </div>
+      )}
       {labels.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1">
           {labels.map((l) => <LabelChip key={l.id} label={l} small />)}
@@ -74,6 +86,12 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
             {overdue ? <AlertCircle className="h-3.5 w-3.5" aria-hidden /> : <CalendarDays className="h-3.5 w-3.5" aria-hidden />}
             {overdue ? "Overdue · " : ""}
             {formatDue(task.dueDate)}
+          </span>
+        )}
+        {kids.length > 0 && (
+          <span className={clsx("inline-flex items-center gap-1", kidsDone === kids.length && "text-emerald-600")} title="Items inside this one that are done">
+            {kidsDone}/{kids.length}
+            <span className="sr-only">items inside are done</span>
           </span>
         )}
         {task.checklist.length > 0 && (
