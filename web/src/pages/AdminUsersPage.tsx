@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, CircleDot, Info, MailPlus, Search, ShieldCheck, Users } from "lucide-react";
+import { AlertTriangle, CircleDot, Info, MailPlus, Pencil, Search, ShieldCheck, Users } from "lucide-react";
 import { appUrl, isAllowedEmail, useSignedIn } from "@/auth/AuthProvider";
-import { setUserAccess, watchUsers } from "@/lib/firestore";
+import { setUserAccess, updateUserDetails, watchUsers } from "@/lib/firestore";
 import { cancelInvite, inviteUser, resendInvite, watchInvites } from "@/lib/invites";
 import { errorMessage } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
@@ -24,6 +24,7 @@ export function AdminUsersPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
   const [pending, setPending] = useState<Record<string, string>>({}); // uid → action label
   const [confirmTarget, setConfirmTarget] = useState<UserDoc | null>(null);
+  const [editTarget, setEditTarget] = useState<UserDoc | null>(null);
 
   const [invites, setInvites] = useState<InviteDoc[]>([]);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -150,7 +151,11 @@ export function AdminUsersPage() {
                         {!u.active && <Badge tone="muted">Deactivated</Badge>}
                       </p>
                       <p className="truncate text-sm text-slate-500">{u.email}</p>
-                      <p className="text-xs text-slate-400">Joined {relativeTime(u.createdAt)}</p>
+                      <p className="truncate text-xs text-slate-400">
+                        Joined {relativeTime(u.createdAt)}
+                        {u.employeeId ? ` \u00b7 ID ${u.employeeId}` : ""}
+                        {u.department ? ` \u00b7 ${u.department}` : ""}
+                      </p>
                     </div>
                   </div>
 
@@ -166,6 +171,7 @@ export function AdminUsersPage() {
                   </SelectField>
 
                   <div className="flex flex-wrap gap-2 sm:justify-end">
+                    <Button size="sm" variant="secondary" icon={Pencil} disabled={!!busy} onClick={() => setEditTarget(u)}>Edit</Button>
                     {!isMe &&
                       (u.active ? (
                         <Button size="sm" variant="secondary" disabled={!!busy} loading={busy === "active"} onClick={() => setConfirmTarget(u)}>
@@ -185,6 +191,8 @@ export function AdminUsersPage() {
       </div>
 
       {pendingInvites.length > 0 && <PendingInvites invites={pendingInvites} />}
+
+      <EditPersonModal person={editTarget} onClose={() => setEditTarget(null)} />
 
       <InviteModal open={inviteOpen} onClose={() => setInviteOpen(false)} users={users ?? []} adminUid={me.uid} />
 
@@ -209,6 +217,62 @@ export function AdminUsersPage() {
         }
       />
     </>
+  );
+}
+
+/** Admins fix a person's name and fill in the details the attendance sheet needs. */
+function EditPersonModal({ person, onClose }: { person: UserDoc | null; onClose: () => void }) {
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
+  const [department, setDepartment] = useState("");
+  const [manager, setManager] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!person) return;
+    setName(person.displayName);
+    setEmployeeId(person.employeeId ?? "");
+    setDepartment(person.department ?? "");
+    setManager(person.managerName ?? "");
+  }, [person]);
+
+  const valid = name.trim().length >= 1;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!person || !valid) return;
+    setBusy(true);
+    try {
+      await updateUserDetails(person.uid, { displayName: name, employeeId, department, managerName: manager });
+      toast("Details saved");
+      onClose();
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={!!person}
+      onClose={busy ? () => undefined : onClose}
+      title={`Edit ${person?.displayName ?? "person"}`}
+      description="Fix a name that was entered wrongly and add the details used on the attendance sheet. The email and role are changed elsewhere."
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <TextField label="Name" autoFocus required value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField label="Employee ID" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} maxLength={60} />
+          <TextField label="Department" value={department} onChange={(e) => setDepartment(e.target.value)} maxLength={80} />
+        </div>
+        <TextField label="Manager" value={manager} onChange={(e) => setManager(e.target.value)} maxLength={80} hint="Shown on this person's attendance sheet." />
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" loading={busy} disabled={!valid}>Save</Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

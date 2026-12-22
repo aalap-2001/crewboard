@@ -9,6 +9,7 @@ import { approversOf, leaveBalance, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { AnnouncementsAdmin } from "@/components/leave/AnnouncementsAdmin";
+import { AttendanceModal } from "@/components/leave/AttendanceModal";
 import { ApplyLeaveModal } from "@/components/leave/ApplyLeaveModal";
 import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
 import { LeaveFeed, LeaveRow } from "@/components/leave/LeaveFeed";
@@ -57,6 +58,7 @@ export function UpdatesPage() {
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [managing, setManaging] = useState(false);
+  const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [punches, setPunches] = useState<PunchDoc[]>([]);
   const [punching, setPunching] = useState(false);
   const [place, setPlace] = useState<PunchPlace>("office");
@@ -90,7 +92,7 @@ export function UpdatesPage() {
     } catch (e) { toast(errorMessage(e), "error"); } finally { setPunching(false); }
   }
 
-  useEffect(() => watchLeaves(setLeaves, (e) => setError(errorMessage(e))), []);
+  useEffect(() => watchLeaves(isAdmin, user.uid, setLeaves, (e) => setError(errorMessage(e))), [isAdmin, user.uid]);
   useEffect(() => watchAnnouncements(setAnnouncements, (e) => setError(errorMessage(e))), []);
 
   const holidays = useMemo(() => holidaySet(announcements ?? []), [announcements]);
@@ -110,10 +112,11 @@ export function UpdatesPage() {
     <>
       <PageHeader
         title="Updates"
-        subtitle="Leave, birthdays and holidays for the whole team."
+        subtitle={isAdmin ? "Leave, birthdays and holidays for the whole team." : "Your leave, birthdays and holidays."}
         actions={
           <>
             <Button icon={CalendarPlus} onClick={() => setApplying(true)}>Request</Button>
+            {isAdmin && <Button variant="secondary" icon={Download} onClick={() => setAttendanceOpen(true)}>Attendance</Button>}
             {signedIn ? (
               <Button variant="danger" icon={LogOut} onClick={doPunch} disabled={punching}>Sign out</Button>
             ) : (
@@ -136,7 +139,7 @@ export function UpdatesPage() {
       ) : (
         <div className="space-y-4">
           {/* Row 1: four small cards about today. Each one scrolls inside itself, so the row stays short. */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
             <Card title="Your leave this year">
               <div className="px-4 py-3">
                 <p className="text-xl font-bold tracking-tight text-slate-900">
@@ -174,6 +177,7 @@ export function UpdatesPage() {
                 <p className="px-4 py-3 text-sm text-slate-500">{isAdmin ? "Nobody has signed in yet." : "You haven't signed in yet."}</p>
               )}
             </Card>
+            {isAdmin && (
             <Card title="Away or at home today" scroll="max-h-[8.5rem]">
               {awayToday.length ? (
                 <ul className="px-4 py-2 text-sm text-slate-800">
@@ -193,6 +197,7 @@ export function UpdatesPage() {
                 <p className="px-4 py-3 text-sm text-slate-500">Everyone is in today.</p>
               )}
             </Card>
+            )}
             <Card title="Upcoming" subtitle="Birthdays and holidays, next 30 days" scroll="max-h-[8.5rem]">
               <UpcomingPanel items={items} />
             </Card>
@@ -222,7 +227,7 @@ export function UpdatesPage() {
                   </ul>
                 </Card>
               )}
-              <Card title="Requests and decisions" subtitle="Newest first." scroll={waiting.length ? "max-h-64" : "max-h-[26rem]"}>
+              <Card title="Requests and decisions" subtitle={isAdmin ? "Newest first." : "Your requests, and requests that name you. Newest first."} scroll={waiting.length ? "max-h-64" : "max-h-[26rem]"}>
                 <LeaveFeed leaves={leaves} holidays={holidays} actionsElsewhere={new Set(waiting.map((l) => l.id))} />
               </Card>
             </div>
@@ -231,6 +236,7 @@ export function UpdatesPage() {
       )}
 
       <ApplyLeaveModal open={applying} onClose={() => setApplying(false)} holidays={holidays} />
+      {isAdmin && <AttendanceModal open={attendanceOpen} onClose={() => setAttendanceOpen(false)} />}
       {role === "admin" && <AnnouncementsAdmin open={managing} onClose={() => setManaging(false)} announcements={announcements ?? []} />}
     </>
   );
