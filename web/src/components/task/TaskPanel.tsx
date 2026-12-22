@@ -17,7 +17,7 @@ import { Modal } from "@/components/Modal";
 import { Popover, menuItemCls } from "@/components/Popover";
 import { DateButton } from "@/components/DateButton";
 import { useToast } from "@/components/Toast";
-import { Button, StateMessage } from "@/components/ui";
+import { Button, InlineSelect, StateMessage } from "@/components/ui";
 import { useBoard } from "@/components/board/BoardContext";
 import { ActivityList } from "./ActivityList";
 import { Attachments } from "./Attachments";
@@ -29,8 +29,8 @@ import { parseWhere, whereOf, WhereOptions } from "./ParentSelect";
 import { AssigneePicker, LabelPicker } from "./Pickers";
 import { useTaskUpdate } from "./useTaskUpdate";
 
-const selectCls =
-  "rounded-lg border-0 bg-transparent py-1 pl-2 pr-8 text-sm font-medium ring-1 ring-transparent hover:bg-slate-100 hover:ring-slate-200 focus:ring-2 focus:ring-brand-500 dark:hover:bg-slate-800 dark:hover:ring-slate-700";
+// Every field in the details list has the same height, width and edge, so the arrows line up in one column.
+const fieldCls = "h-9 w-full justify-start rounded-lg bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500";
 
 function Row({ label, children, htmlFor }: { label: string; children: React.ReactNode; htmlFor?: string }) {
   return (
@@ -144,29 +144,26 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   const fields = (
       <div className="px-2">
         <Row label="Type" htmlFor="t-type">
-          <div className="flex items-center gap-2">
-            <TypeBadge type={type} />
-            <select id="t-type" className={selectCls} value={type} disabled={hasKids} onChange={(e) => changeType(e.target.value as ItemType)} title={hasKids ? "Move or remove what's inside it before changing its type" : undefined}>
-              {ITEM_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_LABELS[t]}</option>)}
-            </select>
-          </div>
+          <InlineSelect id="t-type" value={type} disabled={hasKids} onChange={(e) => changeType(e.target.value as ItemType)} title={hasKids ? "Move or remove what's inside it before changing its type" : undefined}>
+            {ITEM_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_LABELS[t]}</option>)}
+          </InlineSelect>
         </Row>
         {(canHaveParent(type) || (canHaveProduct(type) && !!products?.length)) && (
           <Row label="Goes under" htmlFor="t-parent">
-            <select id="t-parent" className={clsx(selectCls, "max-w-full")} value={whereOf(task)} onChange={(e) => moveUnder(e.target.value)}>
+            <InlineSelect id="t-parent" value={whereOf(task)} onChange={(e) => moveUnder(e.target.value)}>
               <WhereOptions type={type} tasks={tasks} selfId={task.id} current={task.productId} />
-            </select>
+            </InlineSelect>
           </Row>
         )}
         <Row label="Status" htmlFor="t-status">
-          <select id="t-status" className={selectCls} value={task.columnId} onChange={(e) => moveTo(e.target.value)}>
+          <InlineSelect id="t-status" value={task.columnId} onChange={(e) => moveTo(e.target.value)}>
             {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          </InlineSelect>
         </Row>
         <Row label="Priority" htmlFor="t-priority">
-          <select id="t-priority" className={selectCls} value={task.priority} onChange={(e) => void save({ priority: e.target.value as Priority })}>
+          <InlineSelect id="t-priority" value={task.priority} onChange={(e) => void save({ priority: e.target.value as Priority })}>
             {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
-          </select>
+          </InlineSelect>
         </Row>
         <Row label="Due date">
           <div className="flex items-center gap-2">
@@ -175,18 +172,19 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
               value={task.dueDate}
               placeholder="No due date"
               onChange={(v) => void save({ dueDate: v })}
+              wrapperClassName="min-w-0 flex-1"
               className={clsx(
-                selectCls,
-                "pr-2 font-semibold",
+                fieldCls,
+                "font-semibold",
                 tone === "red" && "text-red-700 ring-red-300 dark:text-red-300",
                 tone === "orange" && "text-orange-700 ring-orange-300 dark:text-orange-300",
                 tone === "green" && "text-emerald-700 ring-emerald-300 dark:text-emerald-300"
               )}
             />
-            {tone === "red" && <span className="rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950 dark:text-red-300">Overdue</span>}
-            {tone === "orange" && <span className="rounded-md bg-orange-100 px-1.5 py-0.5 text-xs font-semibold text-orange-800 dark:bg-orange-950 dark:text-orange-200">Due soon</span>}
+            {tone === "red" && <span className="shrink-0 rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950 dark:text-red-300">Overdue</span>}
+            {tone === "orange" && <span className="shrink-0 rounded-md bg-orange-100 px-1.5 py-0.5 text-xs font-semibold text-orange-800 dark:bg-orange-950 dark:text-orange-200">Due soon</span>}
             {task.dueDate && (
-              <button className="text-xs font-semibold text-slate-500 hover:text-slate-800" onClick={() => void save({ dueDate: null })}>Clear</button>
+              <button className="shrink-0 text-xs font-semibold text-slate-500 hover:text-slate-800" onClick={() => void save({ dueDate: null })}>Clear</button>
             )}
           </div>
         </Row>

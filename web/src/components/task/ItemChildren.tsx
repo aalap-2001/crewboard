@@ -8,7 +8,7 @@ import { endPosition } from "@/lib/position";
 import { ITEM_TYPE_LABELS, type ItemType, type TaskDoc } from "@/lib/types";
 import { ItemTree } from "@/components/tasks/ItemTree";
 import { useToast } from "@/components/Toast";
-import { Button } from "@/components/ui";
+import { Button, InlineSelect } from "@/components/ui";
 import { useBoard } from "@/components/board/BoardContext";
 
 /** What sits inside this item (features in an epic, tasks in a feature, ...), with a quick way to add more. */
@@ -67,9 +67,9 @@ export function ItemChildren({ task, expand }: { task: TaskDoc; expand?: boolean
       )}
       {options.length > 0 && !task.deleted && (
         <form onSubmit={add} className="flex flex-wrap items-center gap-2">
-          <select aria-label="What to add" value={childType} onChange={(e) => setChildType(e.target.value as ItemType)} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm">
+          <InlineSelect aria-label="What to add" className="w-32 shrink-0" value={childType} onChange={(e) => setChildType(e.target.value as ItemType)}>
             {options.map((o) => <option key={o} value={o}>{ITEM_TYPE_LABELS[o]}</option>)}
-          </select>
+          </InlineSelect>
           <input
             aria-label="Title"
             value={title}
