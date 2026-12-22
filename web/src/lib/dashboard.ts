@@ -176,6 +176,8 @@ function describeChange(c: ActivityChange, n: Names): string {
       return c.from ? `Changed the type from ${ITEM_TYPE_LABELS[c.from as ItemType] ?? c.from} to ${ITEM_TYPE_LABELS[c.to as ItemType] ?? c.to}` : "";
     case "parent":
       return c.to ? `Put it under ${c.text || "another item"}` : "Took it out from under its parent";
+    case "product":
+      return c.to ? "Put it in a product" : "Took it out of its product";
     default:
       return "Updated the task";
   }

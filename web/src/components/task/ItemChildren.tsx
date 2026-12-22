@@ -1,32 +1,31 @@
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import clsx from "clsx";
+import { useMemo, useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { createTask } from "@/lib/firestore";
-import { CHILD_TYPES, childrenOf, itemTypeOf } from "@/lib/items";
+import { CHILD_TYPES, childrenIndex, descendantsOf, isItemDone, itemTypeOf } from "@/lib/items";
 import { endPosition } from "@/lib/position";
 import { ITEM_TYPE_LABELS, type ItemType, type TaskDoc } from "@/lib/types";
-import { TypeBadge } from "@/components/ItemType";
+import { ItemTree } from "@/components/tasks/ItemTree";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui";
-import { taskUrl } from "@/components/board/TaskCard";
 import { useBoard } from "@/components/board/BoardContext";
 
 /** What sits inside this item (features in an epic, tasks in a feature, ...), with a quick way to add more. */
-export function ItemChildren({ task }: { task: TaskDoc }) {
+export function ItemChildren({ task, expand }: { task: TaskDoc; expand?: boolean }) {
   const { user } = useSignedIn();
-  const { board, tasks, columns, columnsById, usersById } = useBoard();
+  const { board, tasks, columns, columnsById, usersById, itemHref } = useBoard();
   const toast = useToast();
   const type = itemTypeOf(task);
   const options = CHILD_TYPES[type];
-  const kids = childrenOf(task.id, tasks).sort((a, b) => Number(a.done) - Number(b.done) || a.title.localeCompare(b.title));
+  const index = useMemo(() => childrenIndex(tasks), [tasks]);
+  const kids = index.get(task.id) ?? [];
   const [childType, setChildType] = useState<ItemType>(options[0] ?? "task");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   if (!options.length && !kids.length) return null;
-  const doneCount = kids.filter((k) => k.done || columnsById.get(k.columnId)?.isDone).length;
+  const below = descendantsOf([task.id], index);
+  const doneCount = below.filter((k) => isItemDone(k, columnsById)).length;
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
@@ -59,25 +58,12 @@ export function ItemChildren({ task }: { task: TaskDoc }) {
     <section aria-label="Inside this item">
       <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900">
         Inside this {ITEM_TYPE_LABELS[type].toLowerCase()}
-        {kids.length > 0 && <span className="rounded-full bg-slate-200 px-2 text-xs font-medium text-slate-600">{doneCount} of {kids.length} done</span>}
+        {kids.length > 0 && <span className="rounded-full bg-slate-200 px-2 text-xs font-medium text-slate-600">{doneCount} of {below.length} done</span>}
       </h3>
       {kids.length > 0 && (
-        <ul className="mb-3 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
-          {kids.map((k) => {
-            const done = k.done || !!columnsById.get(k.columnId)?.isDone;
-            const who = k.assigneeIds.map((id) => usersById.get(id)?.displayName.split(" ")[0]).filter(Boolean).join(", ");
-            return (
-              <li key={k.id}>
-                <Link to={taskUrl(board.id, k.id)} className="flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-slate-50">
-                  <TypeBadge type={itemTypeOf(k)} small />
-                  <span className={clsx("min-w-0 flex-1 truncate font-medium", done ? "text-slate-500 line-through" : "text-slate-900")}>{k.title}</span>
-                  {who && <span className="shrink-0 text-xs text-slate-500">{who}</span>}
-                  <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{columnsById.get(k.columnId)?.name ?? ""}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="mb-3">
+          <ItemTree label={`Inside ${task.title}`} roots={kids} openTo={expand ? 2 : 0} data={{ index, columns: columnsById, usersById, href: (t) => itemHref(t.id) }} />
+        </div>
       )}
       {options.length > 0 && !task.deleted && (
         <form onSubmit={add} className="flex flex-wrap items-center gap-2">

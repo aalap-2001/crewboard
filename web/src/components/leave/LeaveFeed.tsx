@@ -60,6 +60,8 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
 
   const days = leaveDays(leave.startDate, leave.endDate, leave.halfDay, holidays);
   const over = leave.endDate < todayISO();
+  // Once any of its days has passed, the person on leave can no longer cancel it (firestore.rules checks this too).
+  const started = leave.startDate < todayISO();
   const name = applicant?.displayName ?? "Former teammate";
 
   return (
@@ -133,15 +135,18 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
                 Withdraw request
               </Button>
             )}
-            {isApplicant && leave.status === "approved" && !leave.cancelRequested && !over && (
+            {isApplicant && leave.status === "approved" && !leave.cancelRequested && !started && (
               <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => askToCancelLeave(user.uid, leave), "Your approver has been asked to cancel it.")}>
                 Ask to cancel
               </Button>
             )}
-            {(isApprover || role === "admin") && leave.status === "approved" && !over && (
+            {(isApprover || role === "admin") && leave.status === "approved" && !over && !(isApplicant && started) && (
               <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => cancelApprovedLeave(user.uid, leave), "Leave cancelled.")}>
                 Cancel this leave
               </Button>
+            )}
+            {isApplicant && leave.status === "approved" && started && !over && (
+              <p className="text-xs text-slate-500">This leave has started, so you can't cancel it. Your approver still can.</p>
             )}
           </div>
         )}

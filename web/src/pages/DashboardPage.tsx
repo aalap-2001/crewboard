@@ -764,7 +764,7 @@ function TicketsCard({ tickets, ctx }: { tickets: TicketDoc[]; ctx: Ctx }) {
           <h2 id="tk-h" className="flex items-center gap-2 font-semibold"><Ticket className="h-4 w-4 text-slate-500" aria-hidden /> Tickets</h2>
           <p className="text-xs text-slate-500">Bugs, improvements and small jobs. Creating a ticket or changing its status is logged here.</p>
         </div>
-        <Link to="/my-tasks?view=tickets" className="shrink-0 text-sm font-semibold text-brand-700 hover:underline">All tickets</Link>
+        <Link to="/my-tasks?show=everyone" className="shrink-0 text-sm font-semibold text-brand-700 hover:underline">All tickets</Link>
       </header>
       <div className="grid grid-cols-2 gap-px bg-slate-100 sm:grid-cols-4">
         {tiles.map((t) => (

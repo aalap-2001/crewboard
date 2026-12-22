@@ -13,6 +13,8 @@ import { MyTasksPage } from "@/pages/MyTasksPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { NotificationsPage } from "@/pages/NotificationsPage";
 import { UpdatesPage } from "@/pages/UpdatesPage";
+import { ProductPage } from "@/pages/ProductPage";
+import { ItemPage } from "@/pages/ItemPage";
 import { TicketPage } from "@/pages/TicketPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { AdminUsersPage } from "@/pages/AdminUsersPage";
@@ -38,6 +40,8 @@ export default function App() {
               <Route index element={<BoardsPage />} />
               <Route path="boards/:boardId/*" element={<BoardPage />} />
               <Route path="my-tasks" element={<MyTasksPage />} />
+              <Route path="products/:productId" element={<ProductPage />} />
+              <Route path="items/:taskId" element={<ItemPage />} />
               <Route path="updates" element={<UpdatesPage />} />
               <Route
                 path="dashboard"

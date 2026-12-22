@@ -12,6 +12,8 @@ export interface BoardData {
   usersById: Map<string, UserDoc>;
   /** Admin: can edit board details, members and columns. */
   canManage: boolean;
+  /** Where links to other items go: the board's side panel, or the full item page. */
+  itemHref: (id: string) => string;
 }
 
 export const BoardContext = createContext<BoardData | null>(null);

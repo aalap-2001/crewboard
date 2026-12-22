@@ -4,10 +4,11 @@ import clsx from "clsx";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { createTask, newId, watchBoardTasks, watchColumns } from "@/lib/firestore";
-import { CHILD_TYPES, canHaveParent, parentCandidates, parentRequired } from "@/lib/items";
+import { CHILD_TYPES, ancestorsOf, canHaveParent, canHaveProduct, itemUrl, parentCandidates, parentRequired } from "@/lib/items";
+import { useProducts } from "@/lib/products";
 import { endPosition } from "@/lib/position";
 import { useUsers } from "@/lib/users";
-import { ITEM_TYPES, ITEM_TYPE_LABELS, PRIORITIES, PRIORITY_LABELS, type ColumnDoc, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
+import { ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_PLURALS, PRIORITIES, PRIORITY_LABELS, type ColumnDoc, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
 import { Modal } from "@/components/Modal";
 import { DateButton } from "@/components/DateButton";
 import { ITEM_TYPE_STYLES } from "@/components/ItemType";
@@ -16,11 +17,11 @@ import { Button, SelectField, TextField } from "@/components/ui";
 import { useBoardsList } from "@/components/tickets/useBoardsList";
 
 const HINTS: Record<ItemType, string> = {
-  epic: "A big goal. Features go under it.",
+  epic: "A big goal inside a product. Features go under it.",
   feature: "Goes under an epic. Tasks go under it.",
   task: "Goes under a feature. Stories go under it.",
   story: "Goes under a task.",
-  bug: "Can go under anything, or stand alone.",
+  bug: "Can go under a product or any item, or stand alone.",
 };
 
 /** Where new items start: the "To Do" list if the board has one, else the first list that isn't a done list. */
@@ -38,11 +39,12 @@ function parseLink(raw: string): URL | null {
 }
 
 /** New epic, feature, task, story or bug on a board, assigned to anyone on that board. */
-export function NewItemModal({ open, onClose, defaultType = "task" }: { open: boolean; onClose: () => void; defaultType?: ItemType }) {
+export function NewItemModal({ open, onClose, defaultType = "task", productId, defaultBoardId }: { open: boolean; onClose: () => void; defaultType?: ItemType; productId?: string; defaultBoardId?: string }) {
   const { user } = useSignedIn();
   const { users } = useUsers();
   const toast = useToast();
   const navigate = useNavigate();
+  const { products, byId: productsById } = useProducts();
   const allBoards = useBoardsList();
   // Only boards the person is on can take new items.
   const boards = useMemo(() => allBoards.filter((b) => b.memberIds.includes(user.uid)), [allBoards, user.uid]);
@@ -51,6 +53,8 @@ export function NewItemModal({ open, onClose, defaultType = "task" }: { open: bo
   const [title, setTitle] = useState("");
   const [boardId, setBoardId] = useState("");
   const [columnId, setColumnId] = useState("");
+  // Product first, then the epic, feature or task inside it that this goes under.
+  const [product, setProduct] = useState("");
   const [parentId, setParentId] = useState("");
   const [assigneeId, setAssigneeId] = useState(user.uid);
   const [priority, setPriority] = useState<Priority>("medium");
@@ -64,14 +68,14 @@ export function NewItemModal({ open, onClose, defaultType = "task" }: { open: bo
 
   useEffect(() => {
     if (!open) return;
-    setType(defaultType); setTitle(""); setParentId(""); setAssigneeId(user.uid); setPriority("medium");
+    setType(defaultType); setTitle(""); setProduct(productId ?? ""); setParentId(""); setAssigneeId(user.uid); setPriority("medium");
     setDueDate(null); setDescription(""); setLinkUrl(""); setLinkName("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   useEffect(() => {
-    if (open && !boards.some((b) => b.id === boardId)) setBoardId(boards[0]?.id ?? "");
-  }, [open, boards, boardId]);
+    if (open && !boards.some((b) => b.id === boardId)) setBoardId((boards.find((b) => b.id === defaultBoardId) ?? boards[0])?.id ?? "");
+  }, [open, boards, boardId, defaultBoardId]);
 
   const board = boards.find((b) => b.id === boardId);
   useEffect(() => {
@@ -86,12 +90,23 @@ export function NewItemModal({ open, onClose, defaultType = "task" }: { open: bo
     () => (users ?? []).filter((u) => u.active && board?.memberIds.includes(u.uid)).sort((a, b) => a.displayName.localeCompare(b.displayName)),
     [users, board]
   );
-  const candidates = useMemo(() => parentCandidates(type, tasks), [type, tasks]);
+  const activeProducts = (products ?? []).filter((p) => !p.archived);
+  const hasProducts = activeProducts.length > 0;
+  // Only parents inside the chosen product (all of them while none is chosen).
+  const candidates = useMemo(() => {
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    return parentCandidates(type, tasks).filter((t) => !product || (ancestorsOf(t, byId)[0] ?? t).productId === product);
+  }, [type, tasks, product]);
   const needsParent = parentRequired(type);
+  // Epics need a product as soon as there is one to choose.
+  const needsProduct = type === "epic" && hasProducts;
+  const parentType: ItemType = type === "feature" ? "epic" : type === "task" ? "feature" : "task";
   const link = linkUrl.trim() ? parseLink(linkUrl) : null;
   const linkBad = !!linkUrl.trim() && !link;
   const blocked = needsParent && candidates.length === 0;
-  const canSubmit = !!board && !!columnId && !!title.trim() && !(needsParent && !parentId) && !linkBad && !busy;
+  // Epics and loose bugs record the product; the rest belong to it through their parent.
+  const ownProduct = canHaveProduct(type) && !parentId && product ? product : null;
+  const canSubmit = !!board && !!columnId && !!title.trim() && !(needsParent && !parentId) && !(needsProduct && !product) && !linkBad && !busy;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -111,6 +126,8 @@ export function NewItemModal({ open, onClose, defaultType = "task" }: { open: bo
         itemType: type,
         parentId: parent?.id ?? null,
         parentTitle: parent?.title,
+        productId: ownProduct,
+        productName: productsById.get(ownProduct ?? "")?.name,
         assigneeIds: assigneeId ? [assigneeId] : [],
         dueDate,
         description: description.trim(),
@@ -118,7 +135,7 @@ export function NewItemModal({ open, onClose, defaultType = "task" }: { open: bo
       });
       toast(`${ITEM_TYPE_LABELS[type]} created`);
       onClose();
-      navigate(`/boards/${board.id}/tasks/${id}`);
+      navigate(itemUrl(id));
     } catch (err) {
       toast(errorMessage(err), "error");
     } finally {
@@ -127,7 +144,7 @@ export function NewItemModal({ open, onClose, defaultType = "task" }: { open: bo
   };
 
   return (
-    <Modal open={open} onClose={() => !busy && onClose()} size="lg" title="New task" description="Pick what kind of item it is, then where it lives and who does it. You can attach documents once it's created.">
+    <Modal open={open} onClose={() => !busy && onClose()} size="lg" title="New ticket" description="Pick the type, the product it belongs to and who does it. You can attach documents once it's created.">
       {boards.length === 0 ? (
         <p className="text-sm text-slate-600">You aren't on any board yet. Ask an admin to add you to one, then you can create items here.</p>
       ) : (
@@ -164,16 +181,22 @@ export function NewItemModal({ open, onClose, defaultType = "task" }: { open: bo
             <SelectField label="Status" value={columnId} onChange={(e) => setColumnId(e.target.value)}>
               {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </SelectField>
+            {hasProducts && (
+              <SelectField label={needsProduct ? "Product" : "Product (optional)"} value={product} required={needsProduct} onChange={(e) => { setProduct(e.target.value); setParentId(""); }}>
+                <option value="">{needsProduct ? "Choose one" : needsParent ? "Any product" : "None"}</option>
+                {activeProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </SelectField>
+            )}
             {canHaveParent(type) && (
               <SelectField
-                label={needsParent ? `Goes under (${ITEM_TYPE_LABELS[type === "feature" ? "epic" : type === "task" ? "feature" : "task"]})` : "Goes under (optional)"}
+                label={needsParent ? ITEM_TYPE_LABELS[parentType] : "Goes under (optional)"}
                 value={parentId}
                 onChange={(e) => setParentId(e.target.value)}
                 required={needsParent}
-                hint={blocked ? `Create ${type === "feature" ? "an epic" : type === "task" ? "a feature" : "a task"} on this board first.` : undefined}
+                hint={blocked ? `No ${ITEM_TYPE_PLURALS[parentType].toLowerCase()} ${product ? "in this product" : "on this board"} yet. Create ${parentType === "epic" ? "an epic" : `a ${parentType}`} first.` : undefined}
               >
-                <option value="">{needsParent ? "Choose one" : "Nothing, on its own"}</option>
-                {candidates.map((c) => <option key={c.id} value={c.id}>{ITEM_TYPE_LABELS[c.itemType ?? "task"]}: {c.title}</option>)}
+                <option value="">{needsParent ? `Choose ${parentType === "epic" ? "an epic" : `a ${parentType}`}` : product ? "Straight in the product" : "Nothing, on its own"}</option>
+                {candidates.map((c) => <option key={c.id} value={c.id}>{needsParent ? "" : `${ITEM_TYPE_LABELS[c.itemType ?? "task"]}: `}{c.title}</option>)}
               </SelectField>
             )}
             <SelectField label="Assign to" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
@@ -206,7 +229,7 @@ export function NewItemModal({ open, onClose, defaultType = "task" }: { open: bo
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-slate-500">{CHILD_TYPES[type].length ? `Inside a ${ITEM_TYPE_LABELS[type].toLowerCase()} you can add: ${CHILD_TYPES[type].map((t) => ITEM_TYPE_LABELS[t].toLowerCase() + "s").join(" and ")}.` : ""}</p>
+            <p className="text-xs text-slate-500">{CHILD_TYPES[type].length ? `Inside a ${ITEM_TYPE_LABELS[type].toLowerCase()} you can add: ${CHILD_TYPES[type].map((t) => ITEM_TYPE_PLURALS[t].toLowerCase()).join(" and ")}.` : ""}</p>
             <div className="flex gap-2">
               <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
               <Button type="submit" loading={busy} disabled={!canSubmit}>Create {ITEM_TYPE_LABELS[type].toLowerCase()}</Button>

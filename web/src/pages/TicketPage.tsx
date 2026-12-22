@@ -83,7 +83,7 @@ export function TicketPage() {
   };
 
   const back = (
-    <Link to="/my-tasks?view=tickets" className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900">
+    <Link to="/my-tasks" className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900">
       <ArrowLeft className="h-4 w-4" aria-hidden /> Tickets
     </Link>
   );

@@ -6,7 +6,8 @@ import { watchActivity } from "@/lib/firestore";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { ITEM_TYPE_LABELS, PRIORITY_LABELS, type ActivityChange, type ActivityDoc, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
-import { taskUrl } from "@/components/board/TaskCard";
+import { productUrl } from "@/lib/items";
+import { useProducts } from "@/lib/products";
 import { Avatar } from "@/components/Avatar";
 import { Spinner } from "@/components/ui";
 import { useBoard } from "@/components/board/BoardContext";
@@ -14,7 +15,8 @@ import { useBoard } from "@/components/board/BoardContext";
 const B = ({ children }: { children: ReactNode }) => <strong className="font-semibold text-slate-800 dark:text-slate-200">{children}</strong>;
 
 function useDescribe() {
-  const { columnsById, board, tasksById } = useBoard();
+  const { columnsById, board, tasksById, itemHref } = useBoard();
+  const { byId: productsById } = useProducts();
   const name = useUserName();
   const col = (id?: string | null) => (id && columnsById.get(id)?.name) || "a deleted column";
   const label = (id: string) => board.labels.find((l) => l.id === id)?.name ?? "a deleted label";
@@ -78,24 +80,26 @@ function useDescribe() {
       case "parent": {
         if (!c.to) return <>took it out from under its parent</>;
         const title = tasksById.get(c.to)?.title ?? c.text ?? "another item";
-        return <>put it under <Link to={taskUrl(board.id, c.to)} className="font-semibold text-brand-700 hover:underline">{title}</Link></>;
+        return <>put it under <Link to={itemHref(c.to)} className="font-semibold text-brand-700 hover:underline">{title}</Link></>;
       }
+      case "product":
+        return c.to ? <>put it in the product <Link to={productUrl(c.to)} className="font-semibold text-brand-700 hover:underline">{productsById.get(c.to)?.name ?? c.text ?? "a product"}</Link></> : <>took it out of its product</>;
       default:
         return <>updated the task</>;
     }
   };
 }
 
-function createdLine(a: ActivityDoc, task: TaskDoc): ReactNode {
+function createdLine(a: ActivityDoc, task: TaskDoc, itemHref: (id: string) => string): ReactNode {
   const t = (a.changes.find((c) => c.field === "itemType")?.to ?? task.itemType ?? "task") as ItemType;
   const under = a.changes.find((c) => c.field === "parent");
   const label = (ITEM_TYPE_LABELS[t] ?? "Task").toLowerCase();
-  return under?.to ? <>created this {label} under <Link to={taskUrl(task.boardId, under.to)} className="font-semibold text-brand-700 hover:underline">{under.text ?? "another item"}</Link></> : <>created this {label}</>;
+  return under?.to ? <>created this {label} under <Link to={itemHref(under.to)} className="font-semibold text-brand-700 hover:underline">{under.text ?? "another item"}</Link></> : <>created this {label}</>;
 }
 
 export function ActivityList({ task }: { task: TaskDoc }) {
   const taskId = task.id;
-  const { usersById } = useBoard();
+  const { usersById, itemHref } = useBoard();
   const name = useUserName();
   const describe = useDescribe();
   const [items, setItems] = useState<ActivityDoc[] | null>(null);
@@ -118,7 +122,7 @@ export function ActivityList({ task }: { task: TaskDoc }) {
         const quote = comment ? <> <span className="text-slate-500">“{comment}”</span></> : null;
         const lines: ReactNode[] =
           a.type === "created"
-            ? [createdLine(a, task)]
+            ? [createdLine(a, task, itemHref)]
             : a.type === "deleted"
               ? [<span className="font-semibold text-red-700">deleted this task</span>]
               : a.type === "restored"

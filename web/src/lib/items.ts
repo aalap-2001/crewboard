@@ -1,4 +1,4 @@
-import type { ItemType, TaskDoc } from "./types";
+import type { ColumnDoc, ItemType, TaskDoc } from "./types";
 
 export const itemTypeOf = (t: Pick<TaskDoc, "itemType">): ItemType => t.itemType ?? "task";
 
@@ -23,6 +23,39 @@ export function isValidParent(type: ItemType, parent: Pick<TaskDoc, "itemType">)
   const rule = PARENT_RULE[type];
   return rule === "any" || (rule !== null && itemTypeOf(parent) === rule);
 }
+
+/** Epics, and bugs that aren't under an item, sit straight in a product. The rest belong to one through their parent. */
+export const canHaveProduct = (type: ItemType) => type === "epic" || type === "bug";
+
+/** The full page for an item. */
+export const itemUrl = (id: string) => `/items/${id}`;
+export const productUrl = (id: string) => `/products/${id}`;
+
+/** The order types are listed in: epics first, bugs last. */
+const TYPE_RANK: Record<ItemType, number> = { epic: 0, feature: 1, task: 2, story: 3, bug: 4 };
+export const byTypeThenTitle = (a: TaskDoc, b: TaskDoc) =>
+  TYPE_RANK[itemTypeOf(a)] - TYPE_RANK[itemTypeOf(b)] || a.title.localeCompare(b.title);
+
+/** Children of every item, keyed by parent id (deleted items left out). */
+export function childrenIndex(tasks: TaskDoc[]): Map<string, TaskDoc[]> {
+  const m = new Map<string, TaskDoc[]>();
+  for (const t of tasks) if (t.parentId && !t.deleted) m.set(t.parentId, [...(m.get(t.parentId) ?? []), t]);
+  for (const list of m.values()) list.sort(byTypeThenTitle);
+  return m;
+}
+
+/** Everything below these items, at any depth (each item once). */
+export function descendantsOf(ids: string[], index: Map<string, TaskDoc[]>): TaskDoc[] {
+  const out = new Map<string, TaskDoc>();
+  const queue = [...ids];
+  while (queue.length) {
+    for (const k of index.get(queue.shift()!) ?? []) if (!out.has(k.id)) { out.set(k.id, k); queue.push(k.id); }
+  }
+  return [...out.values()];
+}
+
+/** Done: marked done, or sitting in a list marked "tasks here are done". */
+export const isItemDone = (t: TaskDoc, columns: Map<string, ColumnDoc>) => t.done || !!columns.get(t.columnId)?.isDone;
 
 /** Items that can be chosen as the parent of an item of this type (same board, not deleted). */
 export function parentCandidates(type: ItemType, tasks: TaskDoc[], selfId?: string): TaskDoc[] {

@@ -39,6 +39,7 @@ import {
   type NotificationPrefs,
   type LabelColor,
   type Priority,
+  type ProductDoc,
   type Role,
   type TaskDoc,
   type UserDoc,
@@ -249,6 +250,11 @@ export function watchBoardTasks(boardId: string, uid: string, onNext: (t: TaskDo
   );
 }
 
+/** Every item on every board this person is on (the memberIds filter makes it provable by the rules). */
+export function watchMemberTasks(uid: string, onNext: (t: TaskDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(query(tasksCol, where("memberIds", "array-contains", uid)), (s) => onNext(s.docs.map((d) => d.data())), onError);
+}
+
 /** Tasks where `field` (assigneeIds or mentionedUserIds) contains uid — provable by the rules. */
 export function watchTasksFor(
   field: "assigneeIds" | "mentionedUserIds",
@@ -274,6 +280,9 @@ export interface NewTask {
   itemType?: ItemType;
   parentId?: string | null;
   parentTitle?: string;
+  /** Epics, and bugs with no parent, can sit in a product. */
+  productId?: string | null;
+  productName?: string;
   assigneeIds?: string[];
   dueDate?: string | null;
   description?: string;
@@ -314,6 +323,7 @@ export async function createTask(uid: string, t: NewTask) {
     done: t.columnIsDone,
     itemType: t.itemType ?? "task",
     parentId: t.parentId ?? null,
+    ...(t.productId ? { productId: t.productId } : {}),
     commentCount: 0,
     createdBy: uid,
     updatedBy: uid,
@@ -326,6 +336,7 @@ export async function createTask(uid: string, t: NewTask) {
     changes: [
       { field: "itemType", to: t.itemType ?? "task" },
       ...(t.parentId ? [{ field: "parent" as const, to: t.parentId, ...(t.parentTitle ? { text: t.parentTitle.slice(0, 200) } : {}) }] : []),
+      ...(t.productId ? [{ field: "product" as const, to: t.productId, ...(t.productName ? { text: t.productName } : {}) }] : []),
     ],
   });
   if (assigneeIds.length) {
@@ -446,7 +457,7 @@ export type TaskPatch = Partial<
   Pick<
     TaskDoc,
     | "columnId" | "position" | "title" | "description" | "priority" | "labelIds" | "dueDate"
-    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId"
+    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId" | "productId"
   >
 >;
 
@@ -518,6 +529,27 @@ export async function setTaskDeleted(uid: string, taskId: string, deleted: boole
   });
   logActivity(batch, uid, taskId, { type: deleted ? "deleted" : "restored", changes: [] });
   await batch.commit();
+}
+
+// ======================= products =======================
+const productsCol = collection(db, "products").withConverter(idConverter<ProductDoc>());
+
+export function watchProducts(onNext: (p: ProductDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(productsCol, (s) => onNext(s.docs.map((d) => d.data()).sort((a, b) => a.name.localeCompare(b.name))), onError);
+}
+
+export type ProductInput = Pick<ProductDoc, "name" | "description" | "color">;
+
+/** Admin-only (rules enforce it). Returns the new product's id. */
+export async function createProduct(uid: string, p: ProductInput) {
+  const ref = doc(collection(db, "products"));
+  await setDoc(ref, { ...p, archived: false, createdBy: uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  return ref.id;
+}
+
+/** Admin-only. Products are archived, never deleted, so nothing inside them is lost. */
+export function updateProduct(id: string, patch: Partial<ProductInput & { archived: boolean }>) {
+  return updateDoc(doc(db, "products", id), { ...patch, updatedAt: serverTimestamp() });
 }
 
 // ======================= comments & activity =======================

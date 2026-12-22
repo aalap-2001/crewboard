@@ -10,7 +10,7 @@ import { addDaysISO, todayISO } from "@/lib/dates";
 import { useUserName, useUsers } from "@/lib/users";
 import type { ActivityDoc, TaskDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
-import { taskUrl } from "@/components/board/TaskCard";
+import { itemUrl } from "@/lib/items";
 import { Spinner } from "@/components/ui";
 import { DateButton } from "@/components/DateButton";
 
@@ -80,7 +80,7 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-600">
-          Comments and status changes on tasks assigned to you or mentioning you, on <strong className="font-semibold text-slate-800">{dayLabel(day)}</strong>.
+          Comments and status changes on tickets assigned to you or mentioning you, on <strong className="font-semibold text-slate-800">{dayLabel(day)}</strong>.
         </p>
         <div className="flex items-center gap-1.5">
           <button aria-label="Previous day" onClick={() => setDay(addDaysISO(day, -1))} className="rounded-md p-1.5 text-slate-500 ring-1 ring-slate-300 hover:bg-slate-50">
@@ -108,7 +108,7 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
         <div className="grid place-items-center py-12"><Spinner /></div>
       ) : entries.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">
-          No comments or status changes on your tasks this day.
+          No comments or status changes on your tickets this day.
         </p>
       ) : (
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl surface">
@@ -117,7 +117,7 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
             const who = a.actorId === user.uid ? "You" : name(a.actorId);
             const move = a.changes.find((c) => c.field === "column");
             const comment = a.changes.find((c) => c.field === "comment")?.text;
-            const link = `${taskUrl(a.task.boardId, a.task.id)}?from=my-tasks`;
+            const link = `${itemUrl(a.task.id)}?from=activity`;
             return (
               <li key={`${a.task.id}-${a.id}`}>
                 <Link to={link} className="flex gap-3 px-4 py-3 hover:bg-slate-50">
@@ -130,7 +130,7 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
                   <span className="min-w-0 flex-1 text-sm text-slate-700">
                     <span className="block">
                       <strong className="font-semibold text-slate-900">{who}</strong>{" "}
-                      {a.type === "commented" ? "commented on " : "moved "}
+                      {a.type === "commented" ? "commented on " : a.type === "created" ? "created " : move ? "moved " : "updated "}
                       <strong className="font-semibold text-slate-900">{a.task.title}</strong>
                       {move && (
                         <>

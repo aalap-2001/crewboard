@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { Link2, MoreHorizontal, RotateCcw, SearchX, Ticket, Trash2, X } from "lucide-react";
-import { useSignedIn } from "@/auth/AuthProvider";
-import { setTaskDeleted } from "@/lib/firestore";
+import { Link2, Maximize2, MoreHorizontal, Package, RotateCcw, SearchX, Ticket, Trash2, X } from "lucide-react";
+import { appUrl, useSignedIn } from "@/auth/AuthProvider";
+import { setTaskDeleted, type TaskPatch } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { dueTone } from "@/lib/dates";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
-import { ancestorsOf, canHaveParent, childrenOf, isValidParent, itemTypeOf, parentCandidates } from "@/lib/items";
+import { ancestorsOf, canHaveParent, canHaveProduct, childrenOf, isValidParent, itemTypeOf, itemUrl, productUrl } from "@/lib/items";
+import { useProducts } from "@/lib/products";
 import { ITEM_TYPES, ITEM_TYPE_LABELS, PRIORITIES, PRIORITY_LABELS, ticketKey, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
 import { TypeBadge } from "@/components/ItemType";
 import { Modal } from "@/components/Modal";
@@ -17,7 +18,6 @@ import { Popover, menuItemCls } from "@/components/Popover";
 import { DateButton } from "@/components/DateButton";
 import { useToast } from "@/components/Toast";
 import { Button, StateMessage } from "@/components/ui";
-import { taskUrl } from "@/components/board/TaskCard";
 import { useBoard } from "@/components/board/BoardContext";
 import { ActivityList } from "./ActivityList";
 import { Attachments } from "./Attachments";
@@ -25,6 +25,7 @@ import { Checklist } from "./Checklist";
 import { Comments } from "./Comments";
 import { Description } from "./Description";
 import { ItemChildren } from "./ItemChildren";
+import { parseWhere, whereOf, WhereOptions } from "./ParentSelect";
 import { AssigneePicker, LabelPicker } from "./Pickers";
 import { useTaskUpdate } from "./useTaskUpdate";
 
@@ -71,19 +72,28 @@ function TitleEditor({ task }: { task: TaskDoc }) {
   );
 }
 
-function TaskBody({ task }: { task: TaskDoc }) {
-  const { columns, columnsById, tasks, tasksById, board } = useBoard();
+/** Everything about one item. In the side panel it's one column; as a page, the details sit beside the content. */
+export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
+  const { columns, columnsById, tasks, tasksById, itemHref } = useBoard();
+  const { products, byId: productsById } = useProducts();
   const save = useTaskUpdate(task.id);
   const type = itemTypeOf(task);
   const trail = ancestorsOf(task, tasksById);
   const hasKids = childrenOf(task.id, tasks).length > 0;
-  const parentOptions = parentCandidates(type, tasks, task.id);
+  const product = productsById.get((trail[0] ?? task).productId ?? "");
   const changeType = (next: ItemType) => {
     if (next === type) return;
     const parent = task.parentId ? tasksById.get(task.parentId) : undefined;
     // Keep the parent only if the new type may sit under it.
     const keep = !!parent && canHaveParent(next) && isValidParent(next, parent);
-    void save({ itemType: next, ...(task.parentId && !keep ? { parentId: null } : {}) });
+    void save({ itemType: next, ...(task.parentId && !keep ? { parentId: null } : {}), ...(task.productId && !canHaveProduct(next) ? { productId: null } : {}) });
+  };
+  const moveUnder = (v: string) => {
+    const w = parseWhere(v);
+    const patch: TaskPatch = {};
+    if (w.parentId !== (task.parentId ?? null)) patch.parentId = w.parentId;
+    if (w.productId !== (task.productId ?? null)) patch.productId = w.productId;
+    if (Object.keys(patch).length) void save(patch, { parentTitle: w.parentId ? tasksById.get(w.parentId)?.title : undefined });
   };
   const name = useUserName();
   const [tab, setTab] = useState<"comments" | "activity">("comments");
@@ -99,21 +109,25 @@ function TaskBody({ task }: { task: TaskDoc }) {
   const tabCls = (t: string) =>
     clsx("border-b-2 px-1 pb-2 text-sm font-semibold", tab === t ? "border-brand-600 text-brand-700 dark:text-brand-300" : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200");
 
-  return (
-    <div className="space-y-7">
-      {task.deleted && (
+  const deletedNote = task.deleted && (
         <div role="status" className="rounded-lg bg-red-50 px-3.5 py-3 text-sm text-red-800">
           <strong>This task was deleted</strong> by {name(task.deletedBy ?? "")} {relativeTime(task.deletedAt)}. It stays on the board struck
           through; an admin can reopen it.
         </div>
-      )}
+      );
+  const heading = (
       <div>
-        {trail.length > 0 && (
+        {!page && (trail.length > 0 || product) && (
           <nav aria-label="Where this sits" className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2 text-xs text-slate-500">
+            {product && (
+              <Link to={productUrl(product.id)} className="inline-flex items-center gap-1 font-medium hover:text-brand-700">
+                <Package className="h-3.5 w-3.5" aria-hidden /> <span className="max-w-[12rem] truncate">{product.name}</span>
+              </Link>
+            )}
             {trail.map((a, i) => (
               <span key={a.id} className="inline-flex items-center gap-1.5">
-                {i > 0 && <span aria-hidden>›</span>}
-                <Link to={taskUrl(board.id, a.id)} className="inline-flex items-center gap-1 hover:text-brand-700">
+                {(i > 0 || product) && <span aria-hidden>›</span>}
+                <Link to={itemHref(a.id)} className="inline-flex items-center gap-1 hover:text-brand-700">
                   <TypeBadge type={itemTypeOf(a)} small />
                   <span className="max-w-[12rem] truncate font-medium">{a.title}</span>
                 </Link>
@@ -126,7 +140,8 @@ function TaskBody({ task }: { task: TaskDoc }) {
           Created by {name(task.createdBy)} {relativeTime(task.createdAt)} · updated {relativeTime(task.updatedAt)}
         </p>
       </div>
-
+  );
+  const fields = (
       <div className="px-2">
         <Row label="Type" htmlFor="t-type">
           <div className="flex items-center gap-2">
@@ -136,16 +151,10 @@ function TaskBody({ task }: { task: TaskDoc }) {
             </select>
           </div>
         </Row>
-        {canHaveParent(type) && (
+        {(canHaveParent(type) || (canHaveProduct(type) && !!products?.length)) && (
           <Row label="Goes under" htmlFor="t-parent">
-            <select
-              id="t-parent"
-              className={clsx(selectCls, "max-w-full")}
-              value={task.parentId ?? ""}
-              onChange={(e) => void save({ parentId: e.target.value || null }, { parentTitle: tasksById.get(e.target.value)?.title })}
-            >
-              <option value="">Nothing</option>
-              {parentOptions.map((p) => <option key={p.id} value={p.id}>{ITEM_TYPE_LABELS[itemTypeOf(p)]}: {p.title}</option>)}
+            <select id="t-parent" className={clsx(selectCls, "max-w-full")} value={whereOf(task)} onChange={(e) => moveUnder(e.target.value)}>
+              <WhereOptions type={type} tasks={tasks} selfId={task.id} current={task.productId} />
             </select>
           </Row>
         )}
@@ -190,14 +199,16 @@ function TaskBody({ task }: { task: TaskDoc }) {
           </p>
         </Row>
       </div>
-
+  );
+  const content = (
       <div className="space-y-7 px-2">
-        <ItemChildren task={task} />
+        <ItemChildren task={task} expand={page} />
         <Description task={task} />
         <Checklist task={task} />
         <Attachments task={task} />
       </div>
-
+  );
+  const discussion = (
       <div className="px-2">
         <div role="tablist" aria-label="Task discussion" className="mb-4 flex gap-5 border-b border-slate-200 dark:border-slate-800">
           <button role="tab" aria-selected={tab === "comments"} className={tabCls("comments")} onClick={() => setTab("comments")}>
@@ -207,18 +218,121 @@ function TaskBody({ task }: { task: TaskDoc }) {
         </div>
         <div role="tabpanel">{tab === "comments" ? <Comments task={task} /> : <ActivityList task={task} />}</div>
       </div>
+  );
+
+  if (page) {
+    return (
+      <div className="space-y-5">
+        {deletedNote}
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
+          <div className="min-w-0 space-y-7 rounded-2xl p-4 surface sm:p-6">{heading}{content}{discussion}</div>
+          <aside aria-label="Details" className="min-w-0 rounded-2xl p-3 surface">{fields}</aside>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-7">
+      {deletedNote}
+      {heading}
+      {fields}
+      {content}
+      {discussion}
     </div>
+  );
+}
+
+/** Ticket link, copy link, delete and reopen: shared by the side panel and the full page. */
+export function TaskActions({ task }: { task: TaskDoc }) {
+  const { canManage, itemHref } = useBoard();
+  const { user } = useSignedIn();
+  const toast = useToast();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(appUrl(itemHref(task.id)));
+      toast("Link copied");
+    } catch {
+      toast("Couldn't copy. Copy the address from your browser instead.", "error");
+    }
+  };
+
+  // Only admins delete, and deleting is a soft delete that can be reopened.
+  const canDelete = canManage;
+  const [busy, setBusy] = useState(false);
+  const toggleDeleted = async (deleted: boolean) => {
+    setBusy(true);
+    try {
+      await setTaskDeleted(user.uid, task.id, deleted);
+      toast(deleted ? "Task deleted. Admins can reopen it." : "Task reopened");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+          {task.ticketId && task.ticketNumber != null && (
+            <Link
+              to={`/tickets/${task.ticketId}`}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 font-mono text-xs font-semibold text-slate-700 hover:border-brand-400 hover:text-brand-700"
+            >
+              <Ticket className="h-3.5 w-3.5" aria-hidden /> {ticketKey(task.ticketNumber)}
+            </Link>
+          )}
+          <Button size="sm" variant="ghost" icon={Link2} onClick={() => void copyLink()}>Copy link</Button>
+          {canDelete && task.deleted && (
+            <Button size="sm" variant="secondary" icon={RotateCcw} loading={busy} onClick={() => void toggleDeleted(false)}>
+              Reopen task
+            </Button>
+          )}
+          {canDelete && !task.deleted && (
+            // Kept in a menu so it can't be hit by accident next to Copy link / Close.
+            <Popover
+              label="More task options"
+              align="right"
+              width="w-48"
+              buttonClassName="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
+              buttonContent={<MoreHorizontal className="h-5 w-5" />}
+            >
+              {(closeMenu) => (
+                <button className={`${menuItemCls} text-red-700`} onClick={() => { closeMenu(); setConfirmDelete(true); }}>
+                  <Trash2 className="h-4 w-4" aria-hidden /> Delete task
+                </button>
+              )}
+            </Popover>
+          )}
+      <Modal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title="Delete this task?"
+        description="The task stays on the board, struck through, and the deletion is recorded in its activity. An admin can reopen it at any time."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Keep task</Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                setConfirmDelete(false);
+                await toggleDeleted(true);
+              }}
+            >
+              Delete task
+            </Button>
+          </>
+        }
+      />
+    </>
   );
 }
 
 /** Side panel for one task. Lives at /boards/:boardId/tasks/:taskId so the URL can be shared. */
 export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean }) {
-  const { board, tasksById, canManage } = useBoard();
-  const { user } = useSignedIn();
-  const toast = useToast();
+  const { board, tasksById } = useBoard();
   const navigate = useNavigate();
   const panel = useRef<HTMLElement>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const task = tasksById.get(taskId);
   const { search } = useLocation();
   // Return to wherever the task was opened from: My Tasks, the list view, or the board.
@@ -241,30 +355,6 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
 
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      toast("Link copied");
-    } catch {
-      toast("Couldn't copy. Copy the address from your browser instead.", "error");
-    }
-  };
-
-  // Only admins delete, and deleting is a soft delete that can be reopened.
-  const canDelete = !!task && canManage;
-  const [busy, setBusy] = useState(false);
-  const toggleDeleted = async (deleted: boolean) => {
-    setBusy(true);
-    try {
-      await setTaskDeleted(user.uid, taskId, deleted);
-      toast(deleted ? "Task deleted. Admins can reopen it." : "Task reopened");
-    } catch (err) {
-      toast(errorMessage(err), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-40">
       <div className="absolute inset-0 bg-slate-900/30 backdrop-blur-[1px]" onClick={close} aria-hidden />
@@ -279,36 +369,12 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
       >
         <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
           <p className="min-w-0 flex-1 truncate text-sm text-slate-500">{board.name}</p>
-          {task?.ticketId && task.ticketNumber != null && (
-            <Link
-              to={`/tickets/${task.ticketId}`}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 font-mono text-xs font-semibold text-slate-700 hover:border-brand-400 hover:text-brand-700"
-            >
-              <Ticket className="h-3.5 w-3.5" aria-hidden /> {ticketKey(task.ticketNumber)}
+          {task && (
+            <Link to={itemUrl(task.id)} className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100">
+              <Maximize2 className="h-4 w-4" aria-hidden /> Full page
             </Link>
           )}
-          <Button size="sm" variant="ghost" icon={Link2} onClick={() => void copyLink()}>Copy link</Button>
-          {canDelete && task?.deleted && (
-            <Button size="sm" variant="secondary" icon={RotateCcw} loading={busy} onClick={() => void toggleDeleted(false)}>
-              Reopen task
-            </Button>
-          )}
-          {canDelete && !task?.deleted && (
-            // Kept in a menu so it can't be hit by accident next to Copy link / Close.
-            <Popover
-              label="More task options"
-              align="right"
-              width="w-48"
-              buttonClassName="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
-              buttonContent={<MoreHorizontal className="h-5 w-5" />}
-            >
-              {(closeMenu) => (
-                <button className={`${menuItemCls} text-red-700`} onClick={() => { closeMenu(); setConfirmDelete(true); }}>
-                  <Trash2 className="h-4 w-4" aria-hidden /> Delete task
-                </button>
-              )}
-            </Popover>
-          )}
+          {task && <TaskActions task={task} />}
           <button onClick={close} aria-label="Close task" className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
             <X className="h-5 w-5" />
           </button>
@@ -321,27 +387,6 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
           ) : null}
         </div>
       </aside>
-
-      <Modal
-        open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
-        title="Delete this task?"
-        description="The task stays on the board, struck through, and the deletion is recorded in its activity. An admin can reopen it at any time."
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Keep task</Button>
-            <Button
-              variant="danger"
-              onClick={async () => {
-                setConfirmDelete(false);
-                await toggleDeleted(true);
-              }}
-            >
-              Delete task
-            </Button>
-          </>
-        }
-      />
     </div>
   );
 }

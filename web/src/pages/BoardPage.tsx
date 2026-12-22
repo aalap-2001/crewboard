@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 import { AlertTriangle, ChevronLeft, Columns3, List, Lock, LogIn, Settings } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { setBoardMembers, watchBoard, watchBoardTasks, watchColumns } from "@/lib/firestore";
+import { setBoardMembers } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
-import { useUsers } from "@/lib/users";
-import type { BoardDoc, ColumnDoc, TaskDoc, UserDoc } from "@/lib/types";
 import { AvatarStack } from "@/components/Avatar";
-import { BoardContext, type BoardData } from "@/components/board/BoardContext";
+import { BoardContext } from "@/components/board/BoardContext";
+import { useBoardData } from "@/components/board/useBoardData";
 import { BoardSettingsModal } from "@/components/board/BoardSettingsModal";
 import { KanbanBoard } from "@/components/board/KanbanBoard";
 import { ListView } from "@/components/board/ListView";
@@ -22,54 +21,15 @@ export function BoardPage() {
   const [search, setSearch] = useSearchParams();
   const view = search.get("view") === "list" ? "list" : "board";
   const { user, role } = useSignedIn();
-  const { byId: usersById } = useUsers();
-  const [board, setBoard] = useState<BoardDoc | null | undefined>(undefined);
-  const [columns, setColumns] = useState<ColumnDoc[] | null>(null);
-  const [tasks, setTasks] = useState<TaskDoc[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { board, data, error, setError } = useBoardData(boardId);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [joining, setJoining] = useState(false);
   const isAdmin = role === "admin";
 
   useEffect(() => {
-    setBoard(undefined);
-    setColumns(null);
-    setTasks(null);
-    setError(null);
-    const onErr = (e: { code?: string; message: string }) =>
-      e.code === "permission-denied" ? setBoard(null) : setError(errorMessage(e));
-    const unsubs = [
-      watchBoard(boardId, setBoard, onErr),
-      watchColumns(boardId, setColumns, onErr),
-      watchBoardTasks(boardId, user.uid, setTasks, onErr),
-    ];
-    return () => unsubs.forEach((u) => u());
-  }, [boardId, user.uid]);
-
-  useEffect(() => {
     document.title = board ? `${board.name} · OneDesk` : "OneDesk";
     return () => { document.title = "OneDesk"; };
   }, [board]);
-
-  const data = useMemo<BoardData | null>(() => {
-    if (!board || !columns || !tasks) return null;
-    const members = board.memberIds
-      .map((id) => usersById.get(id))
-      .filter((u): u is UserDoc => !!u)
-      .sort((a, b) => a.displayName.localeCompare(b.displayName));
-    // Deleted tasks are only shown to admins (struck through, so they can reopen them).
-    const visible = role === "admin" ? tasks : tasks.filter((t) => !t.deleted);
-    return {
-      board,
-      columns,
-      tasks: visible,
-      tasksById: new Map(visible.map((t) => [t.id, t])),
-      columnsById: new Map(columns.map((c) => [c.id, c])),
-      members,
-      usersById,
-      canManage: role === "admin",
-    };
-  }, [board, columns, tasks, usersById, role]);
 
   if (error) return <StateMessage icon={AlertTriangle} tone="error" title="This board couldn't load" body={error} />;
   if (board === null) {
@@ -144,7 +104,7 @@ export function BoardPage() {
 
       {view === "list" ? <ListView /> : <KanbanBoard />}
 
-      {taskId && <TaskPanel taskId={taskId} loaded={!!tasks} />}
+      {taskId && <TaskPanel taskId={taskId} loaded />}
       <BoardSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </BoardContext.Provider>
   );

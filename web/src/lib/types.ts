@@ -80,6 +80,7 @@ export interface Attachment { id: string; url: string; title: string }
 export const ITEM_TYPES = ["epic", "feature", "task", "story", "bug"] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
 export const ITEM_TYPE_LABELS: Record<ItemType, string> = { epic: "Epic", feature: "Feature", task: "Task", story: "Story", bug: "Bug" };
+export const ITEM_TYPE_PLURALS: Record<ItemType, string> = { epic: "Epics", feature: "Features", task: "Tasks", story: "Stories", bug: "Bugs" };
 
 export interface TaskDoc extends WithId {
   boardId: string;
@@ -100,6 +101,8 @@ export interface TaskDoc extends WithId {
   itemType?: ItemType;
   /** The item this one sits under (same board), or null. */
   parentId?: string | null;
+  /** The product this sits straight inside: epics, and bugs with no parent. The rest get their product through their parent. */
+  productId?: string | null;
   /** Soft delete: only admins can delete, and a deleted task stays (struck through) so it can be reopened. */
   deleted?: boolean;
   deletedBy?: string | null;
@@ -112,6 +115,18 @@ export interface TaskDoc extends WithId {
   commentCount: number;
   createdBy: string;
   updatedBy: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+/** A product: the top level of the Tasks area. Admins create them; any type of item can go inside. */
+export interface ProductDoc extends WithId {
+  name: string;
+  description: string;
+  color: LabelColor;
+  /** Archived products are hidden from the lists but keep everything inside them. */
+  archived: boolean;
+  createdBy: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
@@ -133,7 +148,7 @@ export type ActivityField =
   // task ↔ ticket link: "ticket" on a task (converted to CB-n), "task" on a ticket (created from a task)
   | "ticket" | "task"
   // work item type and parent
-  | "itemType" | "parent";
+  | "itemType" | "parent" | "product";
 
 export interface ActivityChange {
   field: ActivityField;
