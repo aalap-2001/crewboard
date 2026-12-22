@@ -3,13 +3,14 @@ import clsx from "clsx";
 import { ChevronDown, Loader2, type LucideIcon } from "lucide-react";
 
 // ---------- Button ----------
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "success";
 const variants: Record<Variant, string> = {
   primary: "bg-brand-600 text-white hover:bg-brand-700 disabled:bg-brand-600/60",
   secondary:
     "bg-white text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800",
   ghost: "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
   danger: "bg-red-600 text-white hover:bg-red-700 disabled:bg-red-600/60",
+  success: "bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-emerald-600/60",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
