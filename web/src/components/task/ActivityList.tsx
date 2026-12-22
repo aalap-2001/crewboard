@@ -5,7 +5,8 @@ import { formatDue } from "@/lib/dates";
 import { watchActivity } from "@/lib/firestore";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
-import { PRIORITY_LABELS, type ActivityChange, type ActivityDoc, type Priority, type TaskDoc } from "@/lib/types";
+import { ITEM_TYPE_LABELS, PRIORITY_LABELS, type ActivityChange, type ActivityDoc, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
+import { taskUrl } from "@/components/board/TaskCard";
 import { Avatar } from "@/components/Avatar";
 import { Spinner } from "@/components/ui";
 import { useBoard } from "@/components/board/BoardContext";
@@ -13,7 +14,7 @@ import { useBoard } from "@/components/board/BoardContext";
 const B = ({ children }: { children: ReactNode }) => <strong className="font-semibold text-slate-800 dark:text-slate-200">{children}</strong>;
 
 function useDescribe() {
-  const { columnsById, board } = useBoard();
+  const { columnsById, board, tasksById } = useBoard();
   const name = useUserName();
   const col = (id?: string | null) => (id && columnsById.get(id)?.name) || "a deleted column";
   const label = (id: string) => board.labels.find((l) => l.id === id)?.name ?? "a deleted label";
@@ -72,10 +73,24 @@ function useDescribe() {
         );
       case "ticket":
         return c.text ? <>converted it to ticket <Link to={`/tickets/${c.text}`} className="font-semibold text-brand-700 hover:underline">{c.to}</Link></> : <>converted it to ticket <B>{c.to}</B></>;
+      case "itemType":
+        return <>changed the type from <B>{ITEM_TYPE_LABELS[c.from as ItemType] ?? c.from}</B> to <B>{ITEM_TYPE_LABELS[c.to as ItemType] ?? c.to}</B></>;
+      case "parent": {
+        if (!c.to) return <>took it out from under its parent</>;
+        const title = tasksById.get(c.to)?.title ?? c.text ?? "another item";
+        return <>put it under <Link to={taskUrl(board.id, c.to)} className="font-semibold text-brand-700 hover:underline">{title}</Link></>;
+      }
       default:
         return <>updated the task</>;
     }
   };
+}
+
+function createdLine(a: ActivityDoc, task: TaskDoc): ReactNode {
+  const t = (a.changes.find((c) => c.field === "itemType")?.to ?? task.itemType ?? "task") as ItemType;
+  const under = a.changes.find((c) => c.field === "parent");
+  const label = (ITEM_TYPE_LABELS[t] ?? "Task").toLowerCase();
+  return under?.to ? <>created this {label} under <Link to={taskUrl(task.boardId, under.to)} className="font-semibold text-brand-700 hover:underline">{under.text ?? "another item"}</Link></> : <>created this {label}</>;
 }
 
 export function ActivityList({ task }: { task: TaskDoc }) {
@@ -103,7 +118,7 @@ export function ActivityList({ task }: { task: TaskDoc }) {
         const quote = comment ? <> <span className="text-slate-500">“{comment}”</span></> : null;
         const lines: ReactNode[] =
           a.type === "created"
-            ? ["created this task"]
+            ? [createdLine(a, task)]
             : a.type === "deleted"
               ? [<span className="font-semibold text-red-700">deleted this task</span>]
               : a.type === "restored"

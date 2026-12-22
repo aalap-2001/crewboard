@@ -9,18 +9,22 @@ import { dueTone } from "@/lib/dates";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
-import { PRIORITIES, PRIORITY_LABELS, ticketKey, type Priority, type TaskDoc } from "@/lib/types";
+import { ancestorsOf, canHaveParent, childrenOf, isValidParent, itemTypeOf, parentCandidates } from "@/lib/items";
+import { ITEM_TYPES, ITEM_TYPE_LABELS, PRIORITIES, PRIORITY_LABELS, ticketKey, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
+import { TypeBadge } from "@/components/ItemType";
 import { Modal } from "@/components/Modal";
 import { Popover, menuItemCls } from "@/components/Popover";
 import { DateButton } from "@/components/DateButton";
 import { useToast } from "@/components/Toast";
 import { Button, StateMessage } from "@/components/ui";
+import { taskUrl } from "@/components/board/TaskCard";
 import { useBoard } from "@/components/board/BoardContext";
 import { ActivityList } from "./ActivityList";
 import { Attachments } from "./Attachments";
 import { Checklist } from "./Checklist";
 import { Comments } from "./Comments";
 import { Description } from "./Description";
+import { ItemChildren } from "./ItemChildren";
 import { AssigneePicker, LabelPicker } from "./Pickers";
 import { useTaskUpdate } from "./useTaskUpdate";
 
@@ -68,8 +72,19 @@ function TitleEditor({ task }: { task: TaskDoc }) {
 }
 
 function TaskBody({ task }: { task: TaskDoc }) {
-  const { columns, columnsById, tasks } = useBoard();
+  const { columns, columnsById, tasks, tasksById, board } = useBoard();
   const save = useTaskUpdate(task.id);
+  const type = itemTypeOf(task);
+  const trail = ancestorsOf(task, tasksById);
+  const hasKids = childrenOf(task.id, tasks).length > 0;
+  const parentOptions = parentCandidates(type, tasks, task.id);
+  const changeType = (next: ItemType) => {
+    if (next === type) return;
+    const parent = task.parentId ? tasksById.get(task.parentId) : undefined;
+    // Keep the parent only if the new type may sit under it.
+    const keep = !!parent && canHaveParent(next) && isValidParent(next, parent);
+    void save({ itemType: next, ...(task.parentId && !keep ? { parentId: null } : {}) });
+  };
   const name = useUserName();
   const [tab, setTab] = useState<"comments" | "activity">("comments");
   const tone = dueTone(task.dueDate, task.done);
@@ -93,6 +108,19 @@ function TaskBody({ task }: { task: TaskDoc }) {
         </div>
       )}
       <div>
+        {trail.length > 0 && (
+          <nav aria-label="Where this sits" className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2 text-xs text-slate-500">
+            {trail.map((a, i) => (
+              <span key={a.id} className="inline-flex items-center gap-1.5">
+                {i > 0 && <span aria-hidden>›</span>}
+                <Link to={taskUrl(board.id, a.id)} className="inline-flex items-center gap-1 hover:text-brand-700">
+                  <TypeBadge type={itemTypeOf(a)} small />
+                  <span className="max-w-[12rem] truncate font-medium">{a.title}</span>
+                </Link>
+              </span>
+            ))}
+          </nav>
+        )}
         <TitleEditor task={task} />
         <p className="mt-1 px-2 text-xs text-slate-500">
           Created by {name(task.createdBy)} {relativeTime(task.createdAt)} · updated {relativeTime(task.updatedAt)}
@@ -100,6 +128,27 @@ function TaskBody({ task }: { task: TaskDoc }) {
       </div>
 
       <div className="px-2">
+        <Row label="Type" htmlFor="t-type">
+          <div className="flex items-center gap-2">
+            <TypeBadge type={type} />
+            <select id="t-type" className={selectCls} value={type} disabled={hasKids} onChange={(e) => changeType(e.target.value as ItemType)} title={hasKids ? "Move or remove what's inside it before changing its type" : undefined}>
+              {ITEM_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_LABELS[t]}</option>)}
+            </select>
+          </div>
+        </Row>
+        {canHaveParent(type) && (
+          <Row label="Goes under" htmlFor="t-parent">
+            <select
+              id="t-parent"
+              className={clsx(selectCls, "max-w-full")}
+              value={task.parentId ?? ""}
+              onChange={(e) => void save({ parentId: e.target.value || null }, { parentTitle: tasksById.get(e.target.value)?.title })}
+            >
+              <option value="">Nothing</option>
+              {parentOptions.map((p) => <option key={p.id} value={p.id}>{ITEM_TYPE_LABELS[itemTypeOf(p)]}: {p.title}</option>)}
+            </select>
+          </Row>
+        )}
         <Row label="Status" htmlFor="t-status">
           <select id="t-status" className={selectCls} value={task.columnId} onChange={(e) => moveTo(e.target.value)}>
             {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -143,6 +192,7 @@ function TaskBody({ task }: { task: TaskDoc }) {
       </div>
 
       <div className="space-y-7 px-2">
+        <ItemChildren task={task} />
         <Description task={task} />
         <Checklist task={task} />
         <Attachments task={task} />

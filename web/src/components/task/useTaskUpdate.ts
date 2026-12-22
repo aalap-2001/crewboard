@@ -11,9 +11,9 @@ export function useTaskUpdate(taskId: string) {
   const toast = useToast();
   const { tasksById, board } = useBoard();
   return useCallback(
-    async (patch: TaskPatch) => {
+    async (patch: TaskPatch, opts?: { parentTitle?: string }) => {
       try {
-        await updateTask(user.uid, taskId, patch, tasksById.get(taskId), board.name);
+        await updateTask(user.uid, taskId, patch, tasksById.get(taskId), board.name, opts?.parentTitle);
         return true;
       } catch (err) {
         toast(errorMessage(err), "error");
