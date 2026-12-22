@@ -80,7 +80,7 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
       open={open}
       onClose={onClose}
       title="New request"
-      description="The people you choose are asked to approve it, and any one of them can say yes. Everyone can see who is away or working from home; only you, your approvers and admins see the reason."
+      description="The people you choose are asked to approve it, and any one of them can say yes. Only you, the people you choose and admins can see this request, the reason and what is decided."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
