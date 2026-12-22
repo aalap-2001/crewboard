@@ -5,6 +5,7 @@ import { todayISO } from "@/lib/dates";
 import { firstName } from "@/lib/format";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
+import { Avatar } from "../Avatar";
 import { Button } from "../ui";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -29,7 +30,7 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
     const cells: (string | null)[] = [...Array(offset).fill(null), ...days];
     while (cells.length % 7) cells.push(null);
 
-    const perDay = new Map<string, { holidays: string[]; birthdays: string[]; away: { name: string; pending: boolean }[] }>();
+    const perDay = new Map<string, { holidays: string[]; birthdays: string[]; away: { uid: string; name: string; full: string; avatarUrl: string | null; pending: boolean }[] }>();
     for (const iso of days) {
       const day = Number(iso.slice(8));
       perDay.set(iso, {
@@ -37,7 +38,11 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
         birthdays: announcements.filter((a) => a.kind === "birthday" && a.month === m && a.day === day).map((a) => a.name),
         away: leaves
           .filter((l) => (l.status === "approved" || l.status === "pending") && l.startDate <= iso && iso <= l.endDate)
-          .map((l) => ({ name: firstName(byId.get(l.applicantId)?.displayName ?? "Someone"), pending: l.status === "pending" })),
+          .map((l) => {
+            const u = byId.get(l.applicantId);
+            const full = u?.displayName ?? "Someone";
+            return { uid: l.applicantId, name: firstName(full), full, avatarUrl: u?.avatarUrl ?? null, pending: l.status === "pending" };
+          }),
       });
     }
     return { cells, perDay };
@@ -69,7 +74,7 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
             const info = perDay.get(iso)!;
             const sunday = i % 7 === 6;
             const isToday = iso === today;
-            const shown = info.away.slice(0, 2);
+            const shown = info.away.slice(0, 3);
             return (
               <div key={iso} className={clsx("min-h-[4.5rem] p-1.5 text-[11px]", sunday ? "bg-slate-100/80" : "bg-white/80", info.holidays.length > 0 && "bg-amber-50/80")}>
                 <span className={clsx("mb-1 grid h-5 w-5 place-items-center rounded-full text-xs font-semibold", isToday ? "bg-brand-600 text-white" : "text-slate-600")}>
@@ -85,20 +90,26 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
                       <span className="truncate">{firstName(b)}</span>
                     </p>
                   ))}
-                  {shown.map((a, k) => (
-                    <p
-                      key={k}
-                      className={clsx(
-                        "truncate rounded px-1 py-0.5 font-medium",
-                        a.pending ? "border border-dashed border-brand-300 text-brand-700" : "bg-brand-100 text-brand-800"
+                  {info.away.length > 0 && (
+                    // Round photos show who is on leave. A solid ring is approved leave; a dashed ring is still waiting for approval.
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                      {shown.map((a, k) => (
+                        <span
+                          key={k}
+                          title={a.pending ? `${a.full} (waiting for approval)` : `${a.full} is on leave`}
+                          className={clsx(
+                            "inline-grid rounded-full p-px",
+                            a.pending ? "border border-dashed border-brand-400 opacity-70" : "ring-2 ring-brand-500"
+                          )}
+                        >
+                          <Avatar name={a.full} url={a.avatarUrl} seed={a.uid} size="xs" />
+                        </span>
+                      ))}
+                      {info.away.length > shown.length && (
+                        <span className="text-slate-500" title={info.away.map((a) => a.full).join(", ")}>+{info.away.length - shown.length}</span>
                       )}
-                      title={a.pending ? `${a.name} (waiting for approval)` : a.name}
-                    >
-                      {a.name}
-                    </p>
-                  ))}
-                  {info.away.length > shown.length && (
-                    <p className="text-slate-500" title={info.away.map((a) => a.name).join(", ")}>+{info.away.length - shown.length} more</p>
+                      {info.away.length === 1 && <span className="min-w-0 truncate font-medium text-slate-700">{info.away[0].name}</span>}
+                    </div>
                   )}
                 </div>
               </div>
