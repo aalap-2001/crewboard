@@ -1,0 +1,701 @@
+import {
+  addDoc,
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+  writeBatch,
+  type DocumentData,
+  limit,
+  type FirestoreDataConverter,
+  type FirestoreError,
+  type QueryDocumentSnapshot,
+  type Unsubscribe,
+  type WithFieldValue,
+  type WriteBatch,
+} from "firebase/firestore";
+import { db } from "./firebase";
+import { commentSnippet, diffTask } from "./activity";
+import {
+  DEFAULT_COLUMNS,
+  type ActivityChange,
+  type ActivityDoc,
+  type Attachment,
+  type BoardDoc,
+  type BoardLabel,
+  type ColumnDoc,
+  type CommentDoc,
+  type ItemType,
+  type NotificationDoc,
+  type NotificationPrefs,
+  type LabelColor,
+  type Priority,
+  type ProductDoc,
+  type Role,
+  type TaskDoc,
+  type UserDoc,
+} from "./types";
+import { STEP } from "./position";
+
+type OnError = (err: FirestoreError) => void;
+
+/** Typed converter for docs that store their own id field (users). */
+export function converter<T extends object>(): FirestoreDataConverter<T, DocumentData> {
+  return {
+    toFirestore: (data: WithFieldValue<T>) => data as DocumentData,
+    fromFirestore: (snap: QueryDocumentSnapshot) => snap.data({ serverTimestamps: "estimate" }) as T,
+  };
+}
+
+/** Typed converter that adds the Firestore doc id as `id` on read and strips it on write. */
+export function idConverter<T extends { id: string }>(): FirestoreDataConverter<T, DocumentData> {
+  return {
+    toFirestore: (data: WithFieldValue<T>) => {
+      const { id: _id, ...rest } = data as Record<string, unknown>;
+      return rest as DocumentData;
+    },
+    fromFirestore: (snap: QueryDocumentSnapshot) => ({ ...snap.data({ serverTimestamps: "estimate" }), id: snap.id }) as T,
+  };
+}
+
+// ======================= users =======================
+export const usersCol = collection(db, "users").withConverter(converter<UserDoc>());
+export const userRef = (uid: string) => doc(usersCol, uid);
+
+export function watchUser(uid: string, onNext: (user: UserDoc | null) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(userRef(uid), (s) => onNext(s.exists() ? s.data() : null), onError);
+}
+
+export function watchUsers(onNext: (users: UserDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(query(usersCol, orderBy("displayName")), (s) => onNext(s.docs.map((d) => d.data())), onError);
+}
+
+export interface ProfilePatch {
+  displayName: string;
+  avatarUrl: string | null;
+  notificationPrefs: NotificationPrefs;
+}
+
+/**
+ * First sign-in: creates the signed-in (verified) user's own profile. New people are members,
+ * unless an admin invited them with another role (rules check the invite).
+ */
+export async function createMyProfile(uid: string, email: string, displayName: string) {
+  const lower = email.toLowerCase();
+  type Invite = { role?: string; invitedBy?: string; displayName?: string };
+  let invite: Invite | null = null;
+  try {
+    const s = await getDoc(doc(db, "invites", lower));
+    invite = s.exists() ? (s.data() as Invite) : null;
+  } catch {
+    invite = null;
+  }
+  return setDoc(doc(db, "users", uid), {
+    uid,
+    email: lower,
+    displayName: displayName.trim().slice(0, 80) || invite?.displayName?.trim() || email.split("@")[0],
+    role: invite?.role === "admin" ? "admin" : "member",
+    active: true,
+    avatarUrl: null,
+    notificationPrefs: { emailOnAssignment: true, emailOnMention: true, dailyDigest: true },
+    invitedBy: invite?.invitedBy ?? null,
+    lastInviteSentAt: null,
+    claimsUpdatedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/** Only these fields are writable by the user (enforced in firestore.rules). */
+export function updateMyProfile(uid: string, patch: ProfilePatch) {
+  return updateDoc(doc(db, "users", uid), { ...patch, updatedAt: serverTimestamp() });
+}
+
+// ======================= boards =======================
+const boardsCol = collection(db, "boards").withConverter(idConverter<BoardDoc>());
+const boardRef = (id: string) => doc(boardsCol, id);
+const columnsCol = (boardId: string) => collection(db, "boards", boardId, "columns").withConverter(idConverter<ColumnDoc>());
+
+/** Admins see every board (firestore.rules allows it), sorted by name. */
+export function watchAllBoards(onNext: (boards: BoardDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(
+    boardsCol,
+    (s) => onNext(s.docs.map((d) => d.data()).sort((a, b) => a.name.localeCompare(b.name))),
+    onError
+  );
+}
+
+/** Admin-only: change someone's role or active status (rules block self-changes). */
+export function setUserAccess(uid: string, patch: Partial<{ role: Role; active: boolean }>) {
+  return updateDoc(doc(db, "users", uid), { ...patch, claimsUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+}
+
+export function watchMyBoards(uid: string, onNext: (boards: BoardDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(
+    query(boardsCol, where("memberIds", "array-contains", uid)),
+    (s) => onNext(s.docs.map((d) => d.data()).sort((a, b) => a.name.localeCompare(b.name))),
+    onError
+  );
+}
+
+export function watchBoard(boardId: string, onNext: (b: BoardDoc | null) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(boardRef(boardId), (s) => onNext(s.exists() ? s.data() : null), onError);
+}
+
+export function watchColumns(boardId: string, onNext: (c: ColumnDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(query(columnsCol(boardId), orderBy("position")), (s) => onNext(s.docs.map((d) => d.data())), onError);
+}
+
+/** Creates a board with the default columns in one batch. Returns the new board id. */
+export async function createBoard(uid: string, input: { name: string; description: string; memberIds: string[] }) {
+  const batch = writeBatch(db);
+  const ref = doc(collection(db, "boards"));
+  batch.set(ref, {
+    name: input.name,
+    description: input.description,
+    memberIds: Array.from(new Set([uid, ...input.memberIds])),
+    labels: [],
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  DEFAULT_COLUMNS.forEach((c, i) => {
+    batch.set(doc(collection(db, "boards", ref.id, "columns")), {
+      name: c.name,
+      isDone: c.isDone,
+      position: (i + 1) * STEP,
+      createdAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
+  return ref.id;
+}
+
+export function updateBoard(
+  boardId: string,
+  patch: Partial<{ name: string; description: string; memberIds: string[]; labels: BoardLabel[]; color: LabelColor }>
+) {
+  return updateDoc(doc(db, "boards", boardId), { ...patch, updatedAt: serverTimestamp() });
+}
+
+/**
+ * Changes a board's members and, in the same batch, copies them onto every task on the board
+ * (clearing assignees/mentions of anyone removed). Replaces the onBoardWritten Cloud Function.
+ */
+export async function setBoardMembers(uid: string, boardId: string, memberIds: string[], asAdmin = false) {
+  // Admins joining a board they aren't on yet can read all its tasks (rules allow it).
+  const tasks = await getDocs(
+    asAdmin
+      ? query(collection(db, "tasks"), where("boardId", "==", boardId))
+      : query(collection(db, "tasks"), where("boardId", "==", boardId), where("memberIds", "array-contains", uid))
+  );
+  const keep = new Set(memberIds);
+  const batch = writeBatch(db);
+  batch.update(doc(db, "boards", boardId), { memberIds, updatedAt: serverTimestamp() });
+  tasks.docs.slice(0, 450).forEach((t) => {
+    const d = t.data();
+    batch.update(t.ref, {
+      memberIds,
+      assigneeIds: (d.assigneeIds ?? []).filter((id: string) => keep.has(id)),
+      mentionedUserIds: (d.mentionedUserIds ?? []).filter((id: string) => keep.has(id)),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
+}
+
+/**
+ * Deletes a board (admins only), then its tasks. Tasks can only be removed once their board
+ * is gone (firestore.rules), so single tasks can never be hard-deleted.
+ */
+export async function deleteBoard(uid: string, boardId: string) {
+  const tasks = await getDocs(query(collection(db, "tasks"), where("boardId", "==", boardId), where("memberIds", "array-contains", uid)));
+  await deleteDoc(doc(db, "boards", boardId));
+  for (let i = 0; i < tasks.docs.length; i += 400) {
+    const batch = writeBatch(db);
+    tasks.docs.slice(i, i + 400).forEach((t) => batch.delete(t.ref));
+    await batch.commit();
+  }
+}
+
+export function addColumn(boardId: string, name: string, position: number) {
+  return addDoc(collection(db, "boards", boardId, "columns"), { name, position, isDone: false, createdAt: serverTimestamp() });
+}
+
+export function updateColumn(boardId: string, columnId: string, patch: Partial<{ name: string; position: number; isDone: boolean; color: LabelColor }>) {
+  return updateDoc(doc(db, "boards", boardId, "columns", columnId), patch);
+}
+
+export const deleteColumn = (boardId: string, columnId: string) => deleteDoc(doc(db, "boards", boardId, "columns", columnId));
+
+// ======================= tasks =======================
+const tasksCol = collection(db, "tasks").withConverter(idConverter<TaskDoc>());
+
+export function watchBoardTasks(boardId: string, uid: string, onNext: (t: TaskDoc[]) => void, onError: OnError): Unsubscribe {
+  // memberIds filter is required so the query is provable against the security rules.
+  return onSnapshot(
+    query(tasksCol, where("boardId", "==", boardId), where("memberIds", "array-contains", uid)),
+    (s) => onNext(s.docs.map((d) => d.data())),
+    onError
+  );
+}
+
+/** Every item on every board this person is on (the memberIds filter makes it provable by the rules). */
+export function watchMemberTasks(uid: string, onNext: (t: TaskDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(query(tasksCol, where("memberIds", "array-contains", uid)), (s) => onNext(s.docs.map((d) => d.data())), onError);
+}
+
+/** Tasks where `field` (assigneeIds or mentionedUserIds) contains uid — provable by the rules. */
+export function watchTasksFor(
+  field: "assigneeIds" | "mentionedUserIds",
+  uid: string,
+  onNext: (t: TaskDoc[]) => void,
+  onError: OnError
+): Unsubscribe {
+  return onSnapshot(query(tasksCol, where(field, "array-contains", uid)), (s) => onNext(s.docs.map((d) => d.data())), onError);
+}
+
+export function watchTask(taskId: string, onNext: (t: TaskDoc | null) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(doc(tasksCol, taskId), (s) => onNext(s.exists() ? s.data() : null), onError);
+}
+
+export interface NewTask {
+  board: BoardDoc;
+  columnId: string;
+  columnIsDone: boolean;
+  position: number;
+  title: string;
+  priority?: Priority;
+  /** Epic, feature, task, story or bug (default task). */
+  itemType?: ItemType;
+  parentId?: string | null;
+  parentTitle?: string;
+  /** Epics, and bugs with no parent, can sit in a product. */
+  productId?: string | null;
+  productName?: string;
+  assigneeIds?: string[];
+  dueDate?: string | null;
+  description?: string;
+  attachments?: Attachment[];
+}
+
+export type ActivityEntry = { type: ActivityDoc["type"]; changes: ActivityChange[]; commentId?: string };
+
+/** Adds an activity-log entry to a batch (rules: actor must be the signed-in user, on a task they're a member of). */
+export function logActivity(batch: WriteBatch, uid: string, taskId: string, entry: ActivityEntry) {
+  batch.set(doc(collection(db, "tasks", taskId, "activity")), {
+    type: entry.type,
+    actorId: uid,
+    changes: entry.changes,
+    ...(entry.commentId ? { commentId: entry.commentId } : {}),
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function createTask(uid: string, t: NewTask) {
+  const ref = doc(collection(db, "tasks"));
+  const assigneeIds = (t.assigneeIds ?? []).filter((id) => t.board.memberIds.includes(id)).slice(0, 20);
+  const batch = writeBatch(db);
+  batch.set(ref, {
+    boardId: t.board.id,
+    columnId: t.columnId,
+    position: t.position,
+    title: t.title,
+    description: t.description ?? "",
+    priority: t.priority ?? "medium",
+    labelIds: [],
+    dueDate: t.dueDate ?? null,
+    assigneeIds,
+    mentionedUserIds: [],
+    memberIds: t.board.memberIds,
+    checklist: [],
+    attachments: t.attachments ?? [],
+    done: t.columnIsDone,
+    itemType: t.itemType ?? "task",
+    parentId: t.parentId ?? null,
+    ...(t.productId ? { productId: t.productId } : {}),
+    commentCount: 0,
+    createdBy: uid,
+    updatedBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  // The first entry records what kind of item it is (and what it sits under), so creation counts as an update.
+  logActivity(batch, uid, ref.id, {
+    type: "created",
+    changes: [
+      { field: "itemType", to: t.itemType ?? "task" },
+      ...(t.parentId ? [{ field: "parent" as const, to: t.parentId, ...(t.parentTitle ? { text: t.parentTitle.slice(0, 200) } : {}) }] : []),
+      ...(t.productId ? [{ field: "product" as const, to: t.productId, ...(t.productName ? { text: t.productName } : {}) }] : []),
+    ],
+  });
+  if (assigneeIds.length) {
+    addNotifications(batch, uid, { taskId: ref.id, boardId: t.board.id, taskTitle: t.title, boardName: t.board.name }, { assigned: assigneeIds, source: "task" });
+  }
+  await batch.commit();
+  return ref.id;
+}
+
+/** Fields for creating many tasks at once (copy board, Excel import). */
+export interface TaskSeed {
+  columnId: string;
+  columnIsDone: boolean;
+  position: number;
+  title: string;
+  description?: string;
+  priority?: Priority;
+  labelIds?: string[];
+  dueDate?: string | null;
+  assigneeIds?: string[];
+  checklist?: TaskDoc["checklist"];
+  attachments?: TaskDoc["attachments"];
+}
+
+/**
+ * Creates tasks on a board in batches (each with a "created" activity entry).
+ * The board and its columns must already exist (the rules read them).
+ */
+export async function createTasks(uid: string, board: { id: string; memberIds: string[] }, seeds: TaskSeed[]) {
+  const members = new Set(board.memberIds);
+  for (let i = 0; i < seeds.length; i += 200) {
+    const batch = writeBatch(db);
+    for (const t of seeds.slice(i, i + 200)) {
+      const ref = doc(collection(db, "tasks"));
+      batch.set(ref, {
+        boardId: board.id,
+        columnId: t.columnId,
+        position: t.position,
+        title: t.title.slice(0, 200),
+        description: (t.description ?? "").slice(0, 20000),
+        priority: t.priority ?? "medium",
+        labelIds: (t.labelIds ?? []).slice(0, 20),
+        dueDate: t.dueDate ?? null,
+        assigneeIds: (t.assigneeIds ?? []).filter((id) => members.has(id)).slice(0, 20),
+        mentionedUserIds: [],
+        memberIds: board.memberIds,
+        checklist: (t.checklist ?? []).slice(0, 100),
+        attachments: (t.attachments ?? []).slice(0, 50),
+        done: t.columnIsDone,
+        commentCount: 0,
+        createdBy: uid,
+        updatedBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      logActivity(batch, uid, ref.id, { type: "created", changes: [] });
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Duplicates a board: same description, members, labels, lists (with colours) and every task
+ * (checklists, owners, due dates, links). Comments and activity history aren't copied.
+ * Returns the new board id.
+ */
+export async function copyBoard(uid: string, source: BoardDoc, name: string) {
+  const [colSnap, taskSnap] = await Promise.all([
+    getDocs(query(collection(db, "boards", source.id, "columns"), orderBy("position"))),
+    getDocs(query(collection(db, "tasks"), where("boardId", "==", source.id), where("memberIds", "array-contains", uid))),
+  ]);
+  const memberIds = Array.from(new Set([uid, ...source.memberIds]));
+  const boardRef = doc(collection(db, "boards"));
+  const batch = writeBatch(db);
+  batch.set(boardRef, {
+    name: name.trim().slice(0, 80),
+    description: source.description,
+    memberIds,
+    labels: source.labels,
+    ...(source.color ? { color: source.color } : {}),
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  const colMap = new Map<string, { id: string; isDone: boolean }>();
+  colSnap.docs.forEach((c) => {
+    const d = c.data() as ColumnDoc;
+    const ref = doc(collection(db, "boards", boardRef.id, "columns"));
+    colMap.set(c.id, { id: ref.id, isDone: d.isDone });
+    batch.set(ref, { name: d.name, position: d.position, isDone: d.isDone, ...(d.color ? { color: d.color } : {}), createdAt: serverTimestamp() });
+  });
+  await batch.commit();
+
+  const seeds: TaskSeed[] = taskSnap.docs.flatMap((t) => {
+    const d = t.data() as TaskDoc;
+    const col = colMap.get(d.columnId);
+    if (!col) return [];
+    return [{
+      columnId: col.id,
+      columnIsDone: col.isDone,
+      position: d.position,
+      title: d.title,
+      description: d.description,
+      priority: d.priority,
+      labelIds: d.labelIds,
+      dueDate: d.dueDate,
+      assigneeIds: d.assigneeIds,
+      checklist: d.checklist,
+      attachments: d.attachments,
+    }];
+  });
+  await createTasks(uid, { id: boardRef.id, memberIds }, seeds);
+  return boardRef.id;
+}
+
+/** Client-editable task fields. */
+export type TaskPatch = Partial<
+  Pick<
+    TaskDoc,
+    | "columnId" | "position" | "title" | "description" | "priority" | "labelIds" | "dueDate"
+    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId" | "productId"
+  >
+>;
+
+/**
+ * Saves a task change. Pass the task as it was before (`before`) and the change is also written
+ * to the task's Activity log in the same atomic batch. Position-only moves aren't logged.
+ */
+export async function updateTask(uid: string, taskId: string, patch: TaskPatch, before?: TaskDoc, boardName?: string, parentTitle?: string) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tasks", taskId), { ...patch, updatedBy: uid, updatedAt: serverTimestamp() });
+  if (before) {
+    const changes = diffTask(before, { ...before, ...patch } as TaskDoc).map((c) =>
+      c.field === "parent" && c.to && parentTitle ? { ...c, text: parentTitle.slice(0, 200) } : c
+    );
+    if (changes.length) logActivity(batch, uid, taskId, { type: "updated", changes });
+    // Notify people newly assigned, or newly @mentioned in the description.
+    const assigned = patch.assigneeIds ? patch.assigneeIds.filter((id) => !before.assigneeIds.includes(id)) : [];
+    const mentioned =
+      patch.mentionedUserIds && patch.description !== undefined
+        ? patch.mentionedUserIds.filter((id) => !before.mentionedUserIds.includes(id))
+        : [];
+    if (assigned.length || mentioned.length) {
+      addNotifications(
+        batch,
+        uid,
+        { taskId, boardId: before.boardId, taskTitle: patch.title ?? before.title, boardName: boardName ?? "" },
+        { assigned, mentioned, source: "description", snippet: mentioned.length ? commentSnippet(patch.description ?? "") : "" }
+      );
+    }
+    // Notify whoever a checklist item was just assigned to.
+    if (patch.checklist) {
+      const prevById = new Map(before.checklist.map((i) => [i.id, i]));
+      for (const item of patch.checklist) {
+        if (item.assigneeId && item.assigneeId !== (prevById.get(item.id)?.assigneeId ?? null)) {
+          addNotifications(
+            batch,
+            uid,
+            { taskId, boardId: before.boardId, taskTitle: patch.title ?? before.title, boardName: boardName ?? "" },
+            { assigned: [item.assigneeId], source: "checklist", snippet: item.text }
+          );
+        }
+      }
+    }
+  }
+  await batch.commit();
+}
+
+/** Renumbers a column's tasks evenly when fractional positions get too close. */
+export async function rebalanceColumn(uid: string, orderedTaskIds: string[]) {
+  const batch = writeBatch(db);
+  orderedTaskIds.forEach((id, i) =>
+    batch.update(doc(db, "tasks", id), { position: (i + 1) * STEP, updatedBy: uid, updatedAt: serverTimestamp() })
+  );
+  await batch.commit();
+}
+
+/**
+ * Admin-only soft delete (rules enforce it): the task stays on the board, struck through,
+ * and can be reopened. Both are recorded in the task's Activity log.
+ */
+export async function setTaskDeleted(uid: string, taskId: string, deleted: boolean) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tasks", taskId), {
+    deleted,
+    deletedBy: deleted ? uid : null,
+    deletedAt: deleted ? serverTimestamp() : null,
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  });
+  logActivity(batch, uid, taskId, { type: deleted ? "deleted" : "restored", changes: [] });
+  await batch.commit();
+}
+
+// ======================= products =======================
+const productsCol = collection(db, "products").withConverter(idConverter<ProductDoc>());
+
+export function watchProducts(onNext: (p: ProductDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(productsCol, (s) => onNext(s.docs.map((d) => d.data()).sort((a, b) => a.name.localeCompare(b.name))), onError);
+}
+
+export type ProductInput = Pick<ProductDoc, "name" | "description" | "color">;
+
+/** Admin-only (rules enforce it). Returns the new product's id. */
+export async function createProduct(uid: string, p: ProductInput) {
+  const ref = doc(collection(db, "products"));
+  await setDoc(ref, { ...p, archived: false, createdBy: uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  return ref.id;
+}
+
+/** Admin-only. Products are archived, never deleted, so nothing inside them is lost. */
+export function updateProduct(id: string, patch: Partial<ProductInput & { archived: boolean }>) {
+  return updateDoc(doc(db, "products", id), { ...patch, updatedAt: serverTimestamp() });
+}
+
+// ======================= comments & activity =======================
+const commentsCol = (taskId: string) => collection(db, "tasks", taskId, "comments").withConverter(idConverter<CommentDoc>());
+const activityCol = (taskId: string) => collection(db, "tasks", taskId, "activity").withConverter(idConverter<ActivityDoc>());
+
+export function watchComments(taskId: string, onNext: (c: CommentDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(query(commentsCol(taskId), orderBy("createdAt")), (s) => onNext(s.docs.map((d) => d.data())), onError);
+}
+
+export function watchActivity(taskId: string, onNext: (a: ActivityDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(query(activityCol(taskId), orderBy("createdAt", "desc")), (s) => onNext(s.docs.map((d) => d.data())), onError);
+}
+
+// ---------- notifications (written by the app in the same batch as the change) ----------
+/** What a notification needs to say and link to. */
+export interface NotifyContext {
+  taskId: string;
+  boardId: string;
+  taskTitle: string;
+  boardName: string;
+}
+
+const MAX_NOTIFY = 10;
+
+/**
+ * Queues "assigned" / "mentioned" notifications in a batch. Never notifies the actor themself;
+ * someone both assigned and mentioned gets one notification.
+ */
+function addNotifications(
+  batch: WriteBatch,
+  uid: string,
+  ctx: NotifyContext,
+  opts: { assigned?: string[]; mentioned?: string[]; source: "task" | "description" | "comment" | "checklist"; snippet?: string; commentId?: string | null }
+) {
+  const assigned = new Set((opts.assigned ?? []).filter((id) => id !== uid));
+  const mentioned = new Set((opts.mentioned ?? []).filter((id) => id !== uid));
+  const recipients = [...new Set([...assigned, ...mentioned])].slice(0, MAX_NOTIFY);
+  for (const r of recipients) {
+    const isAssigned = assigned.has(r);
+    batch.set(doc(collection(db, "notifications")), {
+      recipientId: r,
+      type: isAssigned ? "assigned" : "mentioned",
+      alsoMentioned: isAssigned && mentioned.has(r),
+      actorId: uid,
+      taskId: ctx.taskId,
+      boardId: ctx.boardId,
+      taskTitle: ctx.taskTitle.slice(0, 200),
+      boardName: ctx.boardName.slice(0, 80),
+      source: opts.source === "checklist" ? "checklist" : isAssigned ? "task" : opts.source,
+      commentId: opts.commentId ?? null,
+      snippet: (opts.snippet ?? "").slice(0, 300),
+      read: false,
+      readAt: null,
+      emailStatus: "skipped",
+      createdAt: serverTimestamp(),
+    });
+  }
+}
+
+/** People @mentioned in a comment also count as "mentioned" on the task, so it shows in their My Tasks. */
+function rememberMentions(batch: WriteBatch, uid: string, taskId: string, ids: string[]) {
+  const others = [...new Set(ids)].filter((id) => id !== uid);
+  if (!others.length) return;
+  batch.update(doc(db, "tasks", taskId), { mentionedUserIds: arrayUnion(...others), updatedBy: uid, updatedAt: serverTimestamp() });
+}
+
+export async function addComment(uid: string, taskId: string, body: string, mentionedUserIds: string[] = [], ctx?: NotifyContext) {
+  const ref = doc(collection(db, "tasks", taskId, "comments"));
+  const batch = writeBatch(db);
+  batch.set(ref, {
+    authorId: uid,
+    body,
+    mentionedUserIds,
+    edited: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  logActivity(batch, uid, taskId, { type: "commented", commentId: ref.id, changes: [{ field: "comment", text: commentSnippet(body) }] });
+  if (ctx) addNotifications(batch, uid, ctx, { mentioned: mentionedUserIds, source: "comment", snippet: commentSnippet(body), commentId: ref.id });
+  rememberMentions(batch, uid, taskId, mentionedUserIds);
+  await batch.commit();
+}
+
+export async function editComment(
+  uid: string,
+  taskId: string,
+  commentId: string,
+  body: string,
+  mentionedUserIds: string[] = [],
+  ctx?: NotifyContext,
+  previouslyMentioned: string[] = []
+) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tasks", taskId, "comments", commentId), {
+    body,
+    mentionedUserIds,
+    edited: true,
+    updatedAt: serverTimestamp(),
+  });
+  logActivity(batch, uid, taskId, { type: "comment_edited", commentId, changes: [{ field: "comment", text: commentSnippet(body) }] });
+  // Only people newly @mentioned by the edit are notified.
+  const added = mentionedUserIds.filter((id) => !previouslyMentioned.includes(id));
+  if (ctx && added.length) addNotifications(batch, uid, ctx, { mentioned: added, source: "comment", snippet: commentSnippet(body), commentId });
+  rememberMentions(batch, uid, taskId, added);
+  await batch.commit();
+}
+
+export async function deleteComment(uid: string, taskId: string, commentId: string, body: string) {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, "tasks", taskId, "comments", commentId));
+  logActivity(batch, uid, taskId, { type: "comment_deleted", commentId, changes: [{ field: "comment", text: commentSnippet(body) }] });
+  await batch.commit();
+}
+
+// ======================= notifications =======================
+const notificationsCol = collection(db, "notifications").withConverter(idConverter<NotificationDoc>());
+
+/** Latest notifications for the bell (the recipientId filter is required by the rules). */
+export function watchNotifications(uid: string, max: number, onNext: (n: NotificationDoc[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(
+    query(notificationsCol, where("recipientId", "==", uid), orderBy("createdAt", "desc"), limit(max)),
+    (s) => onNext(s.docs.map((d) => d.data())),
+    onError
+  );
+}
+
+/** Live unread notifications (capped) — used for the badge count and "Mark all read". */
+export function watchUnread(uid: string, onNext: (ids: string[]) => void, onError: OnError): Unsubscribe {
+  return onSnapshot(
+    query(notificationsCol, where("recipientId", "==", uid), where("read", "==", false), limit(100)),
+    (s) => onNext(s.docs.map((d) => d.id)),
+    onError
+  );
+}
+
+export function setNotificationRead(id: string, read: boolean) {
+  return updateDoc(doc(db, "notifications", id), { read, readAt: read ? serverTimestamp() : null });
+}
+
+export async function markAllRead(ids: string[]) {
+  for (let i = 0; i < ids.length; i += 400) {
+    const batch = writeBatch(db);
+    ids.slice(i, i + 400).forEach((id) => batch.update(doc(db, "notifications", id), { read: true, readAt: serverTimestamp() }));
+    await batch.commit();
+  }
+}
+
+export const newId = () => doc(collection(db, "_ids")).id;
