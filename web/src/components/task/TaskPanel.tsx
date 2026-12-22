@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { Link2, Maximize2, MoreHorizontal, RotateCcw, SearchX, Ticket, Trash2, X } from "lucide-react";
+import { Link2, Maximize2, MoreHorizontal, Package, RotateCcw, SearchX, Ticket, Trash2, X } from "lucide-react";
 import { appUrl, useSignedIn } from "@/auth/AuthProvider";
 import { setTaskDeleted, type TaskPatch } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
@@ -9,7 +9,8 @@ import { dueTone } from "@/lib/dates";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
-import { ancestorsOf, canHaveParent, childrenOf, isValidParent, itemTypeOf, itemUrl } from "@/lib/items";
+import { ancestorsOf, canHaveParent, canHaveProduct, childrenOf, isValidParent, itemTypeOf, itemUrl, productUrl } from "@/lib/items";
+import { useProducts } from "@/lib/products";
 import { ITEM_TYPES, ITEM_TYPE_LABELS, PRIORITIES, PRIORITY_LABELS, ticketKey, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
 import { TypeBadge } from "@/components/ItemType";
 import { Modal } from "@/components/Modal";
@@ -25,7 +26,7 @@ import { Comments } from "./Comments";
 import { Description } from "./Description";
 import { ItemChildren } from "./ItemChildren";
 import { parseWhere, whereOf, WhereOptions } from "./ParentSelect";
-import { AssigneePicker, LabelPicker } from "./Pickers";
+import { AssigneePicker } from "./Pickers";
 import { useTaskUpdate } from "./useTaskUpdate";
 
 // Every field in the details list has the same height, width and edge, so the arrows line up in one column.
@@ -74,21 +75,24 @@ function TitleEditor({ task }: { task: TaskDoc }) {
 /** Everything about one item. In the side panel it's one column; as a page, the details sit beside the content. */
 export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   const { columns, columnsById, tasks, tasksById, itemHref } = useBoard();
+  const { products, byId: productsById } = useProducts();
   const save = useTaskUpdate(task.id);
   const type = itemTypeOf(task);
   const trail = ancestorsOf(task, tasksById);
   const hasKids = childrenOf(task.id, tasks).length > 0;
+  const product = productsById.get((trail[0] ?? task).productId ?? "");
   const changeType = (next: ItemType) => {
     if (next === type) return;
     const parent = task.parentId ? tasksById.get(task.parentId) : undefined;
     // Keep the parent only if the new type may sit under it.
     const keep = !!parent && canHaveParent(next) && isValidParent(next, parent);
-    void save({ itemType: next, ...(task.parentId && !keep ? { parentId: null } : {}), });
+    void save({ itemType: next, ...(task.parentId && !keep ? { parentId: null } : {}), ...(task.productId && !canHaveProduct(next) ? { productId: null } : {}) });
   };
   const moveUnder = (v: string) => {
     const w = parseWhere(v);
     const patch: TaskPatch = {};
     if (w.parentId !== (task.parentId ?? null)) patch.parentId = w.parentId;
+    if (w.productId !== (task.productId ?? null)) patch.productId = w.productId;
     if (Object.keys(patch).length) void save(patch, { parentTitle: w.parentId ? tasksById.get(w.parentId)?.title : undefined });
   };
   const name = useUserName();
@@ -113,11 +117,16 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
       );
   const heading = (
       <div>
-        {!page && trail.length > 0 && (
+        {!page && (trail.length > 0 || product) && (
           <nav aria-label="Where this sits" className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2 text-xs text-slate-500">
+            {product && (
+              <Link to={productUrl(product.id)} className="inline-flex items-center gap-1 font-medium hover:text-brand-700">
+                <Package className="h-3.5 w-3.5" aria-hidden /> <span className="max-w-[12rem] truncate">{product.name}</span>
+              </Link>
+            )}
             {trail.map((a, i) => (
               <span key={a.id} className="inline-flex items-center gap-1.5">
-                {i > 0 && <span aria-hidden>›</span>}
+                {(i > 0 || product) && <span aria-hidden>›</span>}
                 <Link to={itemHref(a.id)} className="inline-flex items-center gap-1 hover:text-brand-700">
                   <TypeBadge type={itemTypeOf(a)} small />
                   <span className="max-w-[12rem] truncate font-medium">{a.title}</span>
@@ -139,10 +148,10 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
             {ITEM_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_LABELS[t]}</option>)}
           </InlineSelect>
         </Row>
-        {canHaveParent(type) && (
+        {(canHaveParent(type) || (canHaveProduct(type) && !!products?.length)) && (
           <Row label="Goes under" htmlFor="t-parent">
             <InlineSelect id="t-parent" value={whereOf(task)} onChange={(e) => moveUnder(e.target.value)}>
-              <WhereOptions type={type} tasks={tasks} selfId={task.id} />
+              <WhereOptions type={type} tasks={tasks} selfId={task.id} current={task.productId} />
             </InlineSelect>
           </Row>
         )}
@@ -182,7 +191,6 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
           </div>
         </Row>
         <Row label="Assignees"><AssigneePicker task={task} /></Row>
-        <Row label="Labels"><LabelPicker task={task} /></Row>
         <Row label="Last updated">
           <p className="text-sm text-slate-700 dark:text-slate-300">
             {formatDateTime(task.updatedAt)}
