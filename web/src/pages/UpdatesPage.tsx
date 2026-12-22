@@ -10,6 +10,7 @@ import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { AnnouncementsAdmin } from "@/components/leave/AnnouncementsAdmin";
 import { AttendanceModal } from "@/components/leave/AttendanceModal";
+import { AttendanceImportModal } from "@/components/leave/AttendanceImportModal";
 import { ApplyLeaveModal } from "@/components/leave/ApplyLeaveModal";
 import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
 import { LeaveFeed, LeaveRow } from "@/components/leave/LeaveFeed";
@@ -59,6 +60,7 @@ export function UpdatesPage() {
   const [applying, setApplying] = useState(false);
   const [managing, setManaging] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [punches, setPunches] = useState<PunchDoc[]>([]);
   const [punching, setPunching] = useState(false);
   const [place, setPlace] = useState<PunchPlace>("office");
@@ -117,6 +119,7 @@ export function UpdatesPage() {
           <>
             <Button icon={CalendarPlus} onClick={() => setApplying(true)}>Request</Button>
             {isAdmin && <Button variant="secondary" icon={Download} onClick={() => setAttendanceOpen(true)}>Attendance</Button>}
+            {isAdmin && <Button variant="secondary" icon={Upload} onClick={() => setImportOpen(true)}>Import</Button>}
             {signedIn ? (
               <Button variant="danger" icon={LogOut} onClick={doPunch} disabled={punching}>Sign out</Button>
             ) : (
@@ -237,6 +240,7 @@ export function UpdatesPage() {
 
       <ApplyLeaveModal open={applying} onClose={() => setApplying(false)} holidays={holidays} />
       {isAdmin && <AttendanceModal open={attendanceOpen} onClose={() => setAttendanceOpen(false)} />}
+      {isAdmin && <AttendanceImportModal open={importOpen} onClose={() => setImportOpen(false)} />}
       {role === "admin" && <AnnouncementsAdmin open={managing} onClose={() => setManaging(false)} announcements={announcements ?? []} />}
     </>
   );
