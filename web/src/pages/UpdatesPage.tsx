@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarPlus, CalendarCog, LogIn, Check } from "lucide-react";
+import { AlertTriangle, CalendarPlus, CalendarCog, LogIn, LogOut, Clock } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
-import { formatDate, todayISO } from "@/lib/dates";
-import { checkIn, watchCheckIns, type CheckInDoc } from "@/lib/checkins";
+import { formatDate, todayISO, workdayISO } from "@/lib/dates";
+import { PLACE_LABELS, formatWorked, punch, sessionsOf, watchPunches, workedMs, type PunchDoc, type PunchPlace } from "@/lib/punches";
 import { leaveBalance, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
@@ -32,27 +32,47 @@ function Card({ title, subtitle, children, tone }: { title: string; subtitle?: s
 /** Leave requests and decisions, who is away, and upcoming birthdays and holidays, for the whole team. */
 export function UpdatesPage() {
   const { user, role } = useSignedIn();
-  const { byId } = useUsers();
+  const { byId, users } = useUsers();
   const [leaves, setLeaves] = useState<LeaveDoc[] | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementDoc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [managing, setManaging] = useState(false);
-  const [checkins, setCheckins] = useState<CheckInDoc[]>([]);
-  const [checking, setChecking] = useState(false);
+  const [punches, setPunches] = useState<PunchDoc[]>([]);
+  const [punching, setPunching] = useState(false);
+  const [place, setPlace] = useState<PunchPlace>("office");
+  const [workday, setWorkday] = useState(workdayISO());
+  const [tick, setTick] = useState(Date.now());
   const toast = useToast();
+  const isAdmin = role === "admin";
+
+  // The working day resets at 9:15 AM; keep the page in step if it stays open across that moment.
+  useEffect(() => {
+    const t = setInterval(() => { setTick(Date.now()); setWorkday(workdayISO()); }, 30000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => watchPunches(workday, isAdmin ? null : user.uid, setPunches, () => setPunches([])), [workday, isAdmin, user.uid]);
+
+  const today = todayISO();
+  const mine = useMemo(() => punches.filter((p) => p.userId === user.uid), [punches, user.uid]);
+  const signedIn = mine.length > 0 && mine[mine.length - 1].kind === "in";
+  const adminIds = useMemo(() => (users ?? []).filter((u) => u.role === "admin" && u.active).map((u) => u.uid), [users]);
+  const timeOf = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const byPerson = useMemo(() => {
+    const m = new Map<string, PunchDoc[]>();
+    for (const p of punches) m.set(p.userId, [...(m.get(p.userId) ?? []), p]);
+    return [...m.entries()].map(([uid, list]) => ({ uid, sessions: sessionsOf(list), open: list[list.length - 1].kind === "in" }));
+  }, [punches]);
+  async function doPunch() {
+    setPunching(true);
+    try {
+      const lastPlace = mine.length ? mine[mine.length - 1].place : place;
+      await punch(user.uid, workday, signedIn ? "out" : "in", signedIn ? lastPlace : place, adminIds);
+    } catch (e) { toast(errorMessage(e), "error"); } finally { setPunching(false); }
+  }
 
   useEffect(() => watchLeaves(setLeaves, (e) => setError(errorMessage(e))), []);
   useEffect(() => watchAnnouncements(setAnnouncements, (e) => setError(errorMessage(e))), []);
-
-  const today = todayISO();
-  useEffect(() => watchCheckIns(today, setCheckins, () => setCheckins([])), [today]);
-  const myCheckIn = checkins.find((c) => c.userId === user.uid);
-  const timeOf = (c: CheckInDoc) => (c.checkedInAt ? c.checkedInAt.toDate().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "now");
-  async function doCheckIn() {
-    setChecking(true);
-    try { await checkIn(user.uid, today); } catch (e) { toast(errorMessage(e), "error"); } finally { setChecking(false); }
-  }
 
   const holidays = useMemo(() => holidaySet(announcements ?? []), [announcements]);
   const items = useMemo(() => upcoming(announcements ?? [], today), [announcements, today]);
@@ -76,12 +96,16 @@ export function UpdatesPage() {
             {role === "admin" && (
               <Button variant="secondary" icon={CalendarCog} onClick={() => setManaging(true)}>Birthdays and holidays</Button>
             )}
-            {myCheckIn ? (
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700 ring-1 ring-emerald-200">
-                <Check className="h-4 w-4" /> Checked in {timeOf(myCheckIn)}
-              </span>
+            {signedIn ? (
+              <Button variant="secondary" icon={LogOut} onClick={doPunch} disabled={punching}>Sign out</Button>
             ) : (
-              <Button variant="secondary" icon={LogIn} onClick={doCheckIn} disabled={checking}>Check in</Button>
+              <>
+                <select aria-label="Where are you working from?" value={place} onChange={(e) => setPlace(e.target.value as PunchPlace)} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700">
+                  <option value="office">Office</option>
+                  <option value="home">Work from home</option>
+                </select>
+                <Button variant="secondary" icon={LogIn} onClick={doPunch} disabled={punching}>Sign in</Button>
+              </>
             )}
             <Button icon={CalendarPlus} onClick={() => setApplying(true)}>Apply for leave</Button>
           </>
@@ -124,15 +148,28 @@ export function UpdatesPage() {
                 </p>
               </div>
             </Card>
-            <Card title="Checked in today" subtitle={`${checkins.length} so far`}>
-              {checkins.length ? (
-                <ul className="px-4 py-3 text-sm text-slate-800">
-                  {[...checkins].sort((a, b) => (a.checkedInAt?.toMillis() ?? 0) - (b.checkedInAt?.toMillis() ?? 0)).map((c) => (
-                    <li key={c.id} className="flex justify-between py-1"><span>{byId.get(c.userId)?.displayName ?? "Someone"}</span><span className="text-slate-500">{timeOf(c)}</span></li>
+            <Card title={isAdmin ? "Attendance today" : "Your attendance today"} subtitle={isAdmin ? `${byPerson.filter((x) => x.open).length} signed in now \u00b7 day resets at 9:15 AM` : "Day resets at 9:15 AM"}>
+              {byPerson.length ? (
+                <ul className="divide-y divide-slate-200/70 px-4 text-sm text-slate-800">
+                  {byPerson.map(({ uid, sessions, open }) => (
+                    <li key={uid} className="py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 font-medium">
+                          <span className={`h-2 w-2 rounded-full ${open ? "bg-emerald-500" : "bg-slate-300"}`} aria-hidden />
+                          {uid === user.uid ? "You" : byId.get(uid)?.displayName ?? "Someone"}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{formatWorked(workedMs(sessions, tick))}</span>
+                      </div>
+                      <ul className="mt-1 space-y-0.5 pl-4 text-xs text-slate-500">
+                        {sessions.map((s, k) => (
+                          <li key={k}>{timeOf(s.start)} \u2013 {s.end ? timeOf(s.end) : "now"} \u00b7 {PLACE_LABELS[s.place]}</li>
+                        ))}
+                      </ul>
+                    </li>
                   ))}
                 </ul>
               ) : (
-                <p className="px-4 py-4 text-sm text-slate-500">Nobody has checked in yet.</p>
+                <p className="px-4 py-4 text-sm text-slate-500">{isAdmin ? "Nobody has signed in yet." : "You haven't signed in yet."}</p>
               )}
             </Card>
             <Card title="Away today">
