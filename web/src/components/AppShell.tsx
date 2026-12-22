@@ -6,7 +6,6 @@ import { useSignedIn } from "@/auth/AuthProvider";
 import { ROLE_LABELS } from "@/lib/types";
 import { Logo } from "./Logo";
 import { Avatar } from "./Avatar";
-import { ProductsProvider } from "@/lib/products";
 import { UsersProvider } from "@/lib/users";
 import { NotificationBell } from "./NotificationBell";
 
@@ -42,7 +41,7 @@ function UserMenu() {
         <Avatar name={profile.displayName} url={profile.avatarUrl} seed={profile.uid} />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-40 mt-2 w-60 rounded-xl bg-white/75 p-1.5 shadow-xl ring-1 ring-white/70 backdrop-blur-2xl backdrop-saturate-150 dark:bg-slate-900 dark:ring-slate-700">
+        <div role="menu" className="absolute right-0 z-40 mt-2 w-60 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
           <div className="px-3 py-2.5">
             <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{profile.displayName}</p>
             <p className="truncate text-xs text-slate-500">{profile.email} · {ROLE_LABELS[role]}</p>
@@ -69,7 +68,7 @@ export function AppShell() {
   }, [wide, pathname]);
   const nav = [
     { to: "/", label: "Boards", icon: LayoutGrid, show: true, match: (p: string) => p === "/" || p.startsWith("/boards") },
-    { to: "/my-tasks", label: "Tasks", icon: CircleCheckBig, show: true, match: (p: string) => ["/my-tasks", "/products", "/items", "/tickets"].some((x) => p.startsWith(x)) },
+    { to: "/my-tasks", label: "Tasks", icon: CircleCheckBig, show: true, match: (p: string) => p.startsWith("/my-tasks") },
     { to: "/updates", label: "Updates", icon: CalendarDays, show: true, match: (p: string) => p.startsWith("/updates") },
     { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, show: role === "admin", match: (p: string) => p.startsWith("/dashboard") },
     { to: "/admin/users", label: "People", icon: Users, show: role === "admin", match: (p: string) => p.startsWith("/admin") },
@@ -85,7 +84,6 @@ export function AppShell() {
 
   return (
     <UsersProvider>
-    <ProductsProvider>
     <div className="min-h-screen">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">
         Skip to content
@@ -118,7 +116,6 @@ export function AppShell() {
         <Outlet />
       </main>
     </div>
-    </ProductsProvider>
     </UsersProvider>
   );
 }
