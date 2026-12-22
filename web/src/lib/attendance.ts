@@ -41,20 +41,28 @@ export interface AttendanceData {
   punches: PunchDoc[];
   leaves: LeaveDoc[];
   holidays: Map<string, string>;
+  /** Hand-entered or imported days, keyed `${uid}_${date}`. They win over everything worked out from sign-ins and leave. */
+  records: Map<string, DayCell>;
 }
 
 /** Admin only: everything the sheet is filled from, for one cycle. */
 export async function fetchAttendanceData(cycle: Cycle): Promise<AttendanceData> {
-  const [p, l, a] = await Promise.all([
+  const [p, l, a, r] = await Promise.all([
     getDocs(query(collection(db, "punches"), where("day", ">=", cycle.start), where("day", "<=", cycle.end))),
     getDocs(collection(db, "leaves").withConverter(idConverter<LeaveDoc>())),
     getDocs(collection(db, "announcements").withConverter(idConverter<AnnouncementDoc>())),
+    getDocs(query(collection(db, "attendanceRecords"), where("date", ">=", cycle.start), where("date", "<=", cycle.end))),
   ]);
   const punches = p.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PunchDoc, "id">) }));
   const leaves = l.docs.map((d) => d.data()).filter((x) => x.status === "approved" && x.startDate <= cycle.end && x.endDate >= cycle.start);
   const holidays = new Map<string, string>();
   for (const x of a.docs.map((d) => d.data())) if (x.kind === "holiday" && x.date >= cycle.start && x.date <= cycle.end) holidays.set(x.date, x.name);
-  return { punches, leaves, holidays };
+  const records = new Map<string, DayCell>();
+  for (const d of r.docs) {
+    const x = d.data() as { userId: string; date: string } & DayCell;
+    records.set(`${x.userId}_${x.date}`, { status: x.status, leaveType: x.leaveType, wfh: x.wfh, checkIn: x.checkIn, checkOut: x.checkOut, remarks: x.remarks });
+  }
+  return { punches, leaves, holidays, records };
 }
 
 const LEAVE_COLUMN: Record<LeaveType, string> = { casual: "Casual Leave", sick: "Sick Leave", unpaid: "LOP", other: "Other", wfh: "" };
@@ -73,6 +81,8 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
   const myLeaves = data.leaves.filter((l) => l.applicantId === uid);
 
   return cycle.dates.map((date) => {
+    const saved = data.records.get(`${uid}_${date}`);
+    if (saved) return { ...saved };
     const cell = emptyDay();
     const punches = mine.filter((p) => p.day === date);
     const firstIn = punches.find((p) => p.kind === "in");
