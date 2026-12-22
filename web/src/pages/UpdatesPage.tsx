@@ -13,6 +13,7 @@ import { ApplyLeaveModal } from "@/components/leave/ApplyLeaveModal";
 import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
 import { LeaveFeed, LeaveRow } from "@/components/leave/LeaveFeed";
 import { UpcomingPanel } from "@/components/leave/UpcomingPanel";
+import { Avatar } from "@/components/Avatar";
 import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/Toast";
 import { Button, Spinner, StateMessage } from "@/components/ui";
@@ -96,18 +97,18 @@ export function UpdatesPage() {
             {role === "admin" && (
               <Button variant="secondary" icon={CalendarCog} onClick={() => setManaging(true)}>Birthdays and holidays</Button>
             )}
+            <Button icon={CalendarPlus} onClick={() => setApplying(true)}>Apply for leave</Button>
             {signedIn ? (
-              <Button variant="secondary" icon={LogOut} onClick={doPunch} disabled={punching}>Sign out</Button>
+              <Button variant="danger" icon={LogOut} onClick={doPunch} disabled={punching}>Sign out</Button>
             ) : (
               <>
                 <select aria-label="Where are you working from?" value={place} onChange={(e) => setPlace(e.target.value as PunchPlace)} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700">
                   <option value="office">Office</option>
                   <option value="home">Work from home</option>
                 </select>
-                <Button variant="secondary" icon={LogIn} onClick={doPunch} disabled={punching}>Sign in</Button>
+                <Button variant="success" icon={LogIn} onClick={doPunch} disabled={punching}>Sign in</Button>
               </>
             )}
-            <Button icon={CalendarPlus} onClick={() => setApplying(true)}>Apply for leave</Button>
           </>
         }
       />
@@ -126,7 +127,7 @@ export function UpdatesPage() {
                 </ul>
               </Card>
             )}
-            <Card title="Team calendar" subtitle="Solid names are approved leave. Dashed names are waiting for approval.">
+            <Card title="Team calendar" subtitle="Round photos show who is on leave. A solid ring is approved; a dashed ring is waiting for approval.">
               <LeaveCalendar leaves={leaves} announcements={announcements} />
             </Card>
             <Card title="Leave updates" subtitle="Every request and decision, newest first.">
@@ -176,9 +177,12 @@ export function UpdatesPage() {
               {awayToday.length ? (
                 <ul className="px-4 py-3 text-sm text-slate-800">
                   {awayToday.map((l) => (
-                    <li key={l.id} className="py-0.5">
-                      <span className="font-semibold">{byId.get(l.applicantId)?.displayName ?? "Former teammate"}</span>
-                      <span className="text-slate-500"> · {l.endDate === today ? "today only" : `until ${formatDate(l.endDate)}`}</span>
+                    <li key={l.id} className="flex items-center gap-2 py-1">
+                      <Avatar name={byId.get(l.applicantId)?.displayName ?? "?"} url={byId.get(l.applicantId)?.avatarUrl} seed={l.applicantId} size="sm" />
+                      <span>
+                        <span className="font-semibold">{byId.get(l.applicantId)?.displayName ?? "Former teammate"}</span>
+                        <span className="text-slate-500"> · {l.endDate === today ? "today only" : `until ${formatDate(l.endDate)}`}</span>
+                      </span>
                     </li>
                   ))}
                 </ul>

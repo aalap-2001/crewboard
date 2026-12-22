@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, AtSign, CircleCheckBig, UserCheck } from "lucide-react";
+import { AlertTriangle, AtSign, CircleCheckBig, Plus, UserCheck } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { watchColumns, watchMyBoards, watchTasksFor } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { DUE_GROUP_LABELS, dueGroup, type DueGroup } from "@/lib/dates";
 import { useUsers } from "@/lib/users";
-import type { BoardDoc, ColumnDoc, TaskDoc, UserDoc } from "@/lib/types";
+import { itemTypeOf } from "@/lib/items";
+import { ITEM_TYPES, ITEM_TYPE_LABELS, type BoardDoc, type ColumnDoc, type ItemType, type TaskDoc, type UserDoc } from "@/lib/types";
 import { OwnerChip } from "@/components/Avatar";
 import { DueChip, PriorityIcon } from "@/components/chips";
 import { taskUrl } from "@/components/board/TaskCard";
-import { Badge, Spinner, StateMessage } from "@/components/ui";
+import { Badge, Button, Spinner, StateMessage } from "@/components/ui";
+import { TypeBadge } from "@/components/ItemType";
+import { NewItemModal } from "@/components/tasks/NewItemModal";
 import { MyUpdates } from "@/components/MyUpdates";
 import { TicketsTab } from "@/components/tickets/TicketsTab";
 import { PageHeader } from "@/components/PageHeader";
@@ -20,7 +23,7 @@ type Scope = "all" | "assigned" | "mentioned";
 const ORDER: DueGroup[] = ["overdue", "today", "tomorrow", "week", "later", "none"];
 const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, low: 3 } as const;
 
-/** Live columns (lists) for the boards that appear in My Tasks. */
+/** Live columns (lists) for the boards that appear on the Tasks page. */
 function useColumns(boardIds: string[]) {
   const [cols, setCols] = useState<Map<string, ColumnDoc>>(new Map());
   const key = [...boardIds].sort().join(",");
@@ -44,6 +47,8 @@ export function MyTasksPage() {
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<Scope>("all");
   const [showDone, setShowDone] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<ItemType | "all">("all");
+  const [creating, setCreating] = useState(false);
   // ?view=tickets (e.g. the "Back to tickets" link) opens that tab directly.
   const [params, setParams] = useSearchParams();
   const initial = params.get("view");
@@ -84,7 +89,7 @@ export function MyTasksPage() {
   const inScope = (x: (typeof all)[number]) => scope === "all" || (scope === "assigned" ? x.isAssigned : x.isMentioned);
 
   // The switch shows only done tasks; off shows only open ones.
-  const visible = all.filter((x) => inScope(x) && isDone(x.task) === showDone);
+  const visible = all.filter((x) => inScope(x) && isDone(x.task) === showDone && (typeFilter === "all" || itemTypeOf(x.task) === typeFilter));
   const doneCount = all.filter((x) => isDone(x.task)).length;
 
   const groups = useMemo(() => {
@@ -116,9 +121,15 @@ export function MyTasksPage() {
 
   return (
     <>
-      <PageHeader title="My Tasks" subtitle="Everything assigned to you or mentioning you, across your boards." className="mb-5" />
+      <PageHeader
+        title="Tasks"
+        subtitle="Epics, features, tasks, stories and bugs assigned to you or mentioning you, across your boards."
+        className="mb-5"
+        actions={<Button icon={Plus} onClick={() => setCreating(true)}>New task</Button>}
+      />
+      <NewItemModal open={creating} onClose={() => setCreating(false)} />
 
-      <div role="tablist" aria-label="My Tasks view" className="flex gap-5 border-b border-slate-200">
+      <div role="tablist" aria-label="Tasks view" className="flex gap-5 border-b border-slate-200">
         {([["tasks", "Tasks"], ["updates", "Updates"], ["tickets", "Tickets"]] as const).map(([v, label]) => (
           <button
             key={v}
@@ -137,7 +148,7 @@ export function MyTasksPage() {
       ) : view === "updates" ? (
         <div className="mt-5">
           {error ? (
-            <StateMessage icon={AlertTriangle} tone="error" title="My Tasks couldn't load" body={error} />
+            <StateMessage icon={AlertTriangle} tone="error" title="Tasks couldn't load" body={error} />
           ) : !assigned || !mentioned ? (
             <div className="grid place-items-center py-16"><Spinner /></div>
           ) : (
@@ -170,11 +181,15 @@ export function MyTasksPage() {
             </button>
           ))}
         </div>
+        <select aria-label="Show type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as ItemType | "all")} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700">
+          <option value="all">All types</option>
+          {ITEM_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_LABELS[t]}s</option>)}
+        </select>
       </div>
 
       <div className="mt-4">
         {error ? (
-          <StateMessage icon={AlertTriangle} tone="error" title="My Tasks couldn't load" body={error} />
+          <StateMessage icon={AlertTriangle} tone="error" title="Tasks couldn't load" body={error} />
         ) : loading ? (
           <div className="grid place-items-center py-16"><Spinner /></div>
         ) : groups.length === 0 ? (
@@ -200,6 +215,7 @@ export function MyTasksPage() {
                       <li key={t.id} className={key === "overdue" && !isDone(t) ? "border-l-4 border-l-red-500" : "border-l-4 border-l-transparent"}>
                         <Link to={`${taskUrl(t.boardId, t.id)}?from=my-tasks`} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50">
                           <PriorityIcon priority={t.priority} />
+                          {itemTypeOf(t) !== "task" && <TypeBadge type={itemTypeOf(t)} small />}
                           <span className="min-w-0 flex-1 basis-56">
                             <span className={clsx("block truncate text-sm font-semibold", isDone(t) ? "text-slate-500 line-through" : "text-slate-900 dark:text-slate-100")}>{t.title}</span>
                             <span className="block truncate text-xs text-slate-600">

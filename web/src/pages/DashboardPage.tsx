@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, ListTodo, Ticket, UserX } from "lucide-react";
+import { AlertTriangle, Bug, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, ListTodo, Ticket, UserX } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { asTicketUpdate, asUpdate, describeActivity, latestTicketEvent, latestUpdate, recentActivity, startOfDay, watchActivityBetween, watchAllTasks, type Names, type TaskActivity } from "@/lib/dashboard";
@@ -9,7 +9,8 @@ import { describeTicketActivity, watchTickets } from "@/lib/tickets";
 import { watchAllBoards, watchColumns } from "@/lib/firestore";
 import { relativeTime, formatDateTime } from "@/lib/format";
 import { useUserName, useUsers } from "@/lib/users";
-import { OPEN_TICKET_STATUSES, ticketKey, type ActivityDoc, type BoardDoc, type ColumnDoc, type TaskDoc, type TicketDoc, type UserDoc } from "@/lib/types";
+import { itemTypeOf } from "@/lib/items";
+import { OPEN_TICKET_STATUSES, PRIORITY_LABELS, ticketKey, type ActivityDoc, type BoardDoc, type ColumnDoc, type Priority, type TaskDoc, type TicketDoc, type UserDoc } from "@/lib/types";
 import { StatusBadge, TypeIcon } from "@/components/tickets/TicketBits";
 import { Avatar } from "@/components/Avatar";
 import { DueChip, LabelChip, PriorityIcon } from "@/components/chips";
@@ -93,6 +94,7 @@ export function DashboardPage() {
   const [boardFilter, setBoardFilter] = useState("all");
   const [list, setList] = useState<ListKey | null>(null);
   const [preview, setPreview] = useState<TaskDoc | null>(null);
+  const [view, setView] = useState<"overview" | "bugs">("overview");
   const [tickets, setTickets] = useState<TicketDoc[]>([]);
   useEffect(() => watchTickets(setTickets, () => setTickets([])), []);
   const ticketsById = useMemo(() => new Map(tickets.map((t) => [t.id, t])), [tickets]);
@@ -162,13 +164,33 @@ export function DashboardPage() {
         subtitle="How work is moving across your boards. Only admins can see this page."
         className="mb-0"
         actions={
-          <SelectField label="Board" hideLabel icon={LayoutGrid} className="w-56" value={boardFilter} onChange={(e) => setBoardFilter(e.target.value)}>
-            <option value="all">All boards</option>
-            {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </SelectField>
+          <>
+            <div role="tablist" aria-label="Dashboard view" className="inline-flex rounded-lg bg-slate-100 p-1">
+              {([["overview", "Overview"], ["bugs", "Bugs"]] as const).map(([v, label]) => (
+                <button
+                  key={v}
+                  role="tab"
+                  aria-selected={view === v}
+                  onClick={() => setView(v)}
+                  className={clsx("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold", view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800")}
+                >
+                  {v === "bugs" && <Bug className="h-3.5 w-3.5" aria-hidden />}
+                  {label}
+                </button>
+              ))}
+            </div>
+            <SelectField label="Board" hideLabel icon={LayoutGrid} className="w-56" value={boardFilter} onChange={(e) => setBoardFilter(e.target.value)}>
+              <option value="all">All boards</option>
+              {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </SelectField>
+          </>
         }
       />
 
+      {view === "bugs" ? (
+        <BugDashboard tasks={tasks} tickets={tickets} boardFilter={boardFilter} ctx={ctx} />
+      ) : (
+      <>
       {/* 1. The numbers. Click one to see the tasks. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map((t) => (
@@ -202,6 +224,8 @@ export function DashboardPage() {
         </h2>
         <TaskList tasks={lists.overdue} ctx={ctx} empty="Nothing is overdue." />
       </section>
+      </>
+      )}
 
       <Modal open={!!list} onClose={() => setList(null)} title={list ? `${LIST_TITLES[list]} (${lists[list].length})` : ""} size="lg">
         {list && (
@@ -782,5 +806,212 @@ function TicketsCard({ tickets, ctx }: { tickets: TicketDoc[]; ctx: Ctx }) {
           ))}
       </Modal>
     </section>
+  );
+}
+
+
+// ---------- bugs ----------
+type Bucket = "todo" | "progress" | "testing" | "done" | "other";
+const BUCKETS: { key: Bucket; label: string; tone: string }[] = [
+  { key: "todo", label: "To Do", tone: "bg-slate-400" },
+  { key: "progress", label: "In Progress", tone: "bg-sky-500" },
+  { key: "testing", label: "Testing", tone: "bg-amber-500" },
+  { key: "done", label: "Done", tone: "bg-emerald-500" },
+  { key: "other", label: "Other lists", tone: "bg-violet-400" },
+];
+const PRIORITY_ORDER: Priority[] = ["urgent", "high", "medium", "low"];
+const PRIORITY_TONE: Record<Priority, string> = { urgent: "bg-red-500", high: "bg-orange-500", medium: "bg-amber-400", low: "bg-slate-400" };
+
+/** Jira-style status from a board list's name (To Do, In Progress, Testing, Done). */
+function bucketOf(listName: string, isDone: boolean): Bucket {
+  if (isDone) return "done";
+  const n = listName.toLowerCase();
+  if (/progress|doing|develop/.test(n)) return "progress";
+  if (/test|review|qa|verif/.test(n)) return "testing";
+  if (/to ?do|backlog|open|new/.test(n)) return "todo";
+  return "other";
+}
+
+const TICKET_BUCKET: Record<TicketDoc["status"], Bucket> = { open: "todo", in_progress: "progress", in_review: "testing", fixed: "done", closed: "done", wont_fix: "done" };
+
+interface BugRow {
+  key: string;
+  task?: TaskDoc;
+  ticketId?: string;
+  code: string;
+  title: string;
+  bucket: Bucket;
+  status: string;
+  priority: Priority;
+  assigneeIds: string[];
+  due: string | null;
+  created: ActivityDoc["createdAt"];
+  updated: ActivityDoc["createdAt"];
+}
+
+type Focus = { kind: "bucket"; value: Bucket } | { kind: "priority"; value: Priority } | { kind: "person"; value: string } | null;
+
+/** Admin view of every bug: bugs on boards and bug tickets together, by status, priority and person. */
+function BugDashboard({ tasks, tickets, boardFilter, ctx }: { tasks: TaskDoc[]; tickets: TicketDoc[]; boardFilter: string; ctx: Ctx }) {
+  const navigate = useNavigate();
+  const [focus, setFocus] = useState<Focus>(null);
+  const today = todayISO();
+
+  const rows = useMemo<BugRow[]>(() => {
+    const fromTasks = tasks
+      .filter((t) => !t.deleted && itemTypeOf(t) === "bug" && ctx.boardsById.has(t.boardId) && (boardFilter === "all" || t.boardId === boardFilter))
+      .map<BugRow>((t) => {
+        const col = ctx.columns.get(t.columnId);
+        return {
+          key: `t_${t.id}`,
+          task: t,
+          code: "Board",
+          title: t.title,
+          bucket: bucketOf(col?.name ?? "", t.done || !!col?.isDone),
+          status: col?.name ?? "—",
+          priority: t.priority,
+          assigneeIds: t.assigneeIds,
+          due: t.dueDate,
+          created: t.createdAt,
+          updated: t.updatedAt,
+        };
+      });
+    const fromTickets = tickets
+      .filter((t) => t.type === "bug" && (boardFilter === "all" || t.boardId === boardFilter))
+      .map<BugRow>((t) => ({
+        key: `k_${t.id}`,
+        ticketId: t.id,
+        code: ticketKey(t.number),
+        title: t.title,
+        bucket: TICKET_BUCKET[t.status],
+        status: t.status === "wont_fix" ? "Won't fix" : t.status === "in_review" ? "Testing" : t.status === "fixed" ? "Fixed" : t.status === "closed" ? "Closed" : t.status === "in_progress" ? "In Progress" : "To Do",
+        priority: t.priority,
+        assigneeIds: t.assigneeId ? [t.assigneeId] : [],
+        due: null,
+        created: t.createdAt,
+        updated: t.fixedAt ?? t.updatedAt,
+      }));
+    return [...fromTasks, ...fromTickets];
+  }, [tasks, tickets, boardFilter, ctx.boardsById, ctx.columns]);
+
+  const open = useMemo(() => rows.filter((r) => r.bucket !== "done"), [rows]);
+  const weekAgo = Date.now() - 7 * 864e5;
+  const fixedWeek = rows.filter((r) => r.bucket === "done" && (r.updated?.toMillis() ?? 0) >= weekAgo);
+  const byBucket = (b: Bucket) => rows.filter((r) => r.bucket === b);
+  const byPriority = (p: Priority) => open.filter((r) => r.priority === p);
+  const person = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of open) {
+      const ids = r.assigneeIds.length ? r.assigneeIds : [""];
+      ids.forEach((id) => m.set(id, (m.get(id) ?? 0) + 1));
+    }
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [open]);
+
+  const shown = useMemo(() => {
+    let list = open;
+    if (focus?.kind === "bucket") list = rows.filter((r) => r.bucket === focus.value);
+    if (focus?.kind === "priority") list = open.filter((r) => r.priority === focus.value);
+    if (focus?.kind === "person") list = open.filter((r) => (focus.value ? r.assigneeIds.includes(focus.value) : r.assigneeIds.length === 0));
+    return [...list].sort((a, b) => PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority) || (a.created?.toMillis() ?? 0) - (b.created?.toMillis() ?? 0));
+  }, [rows, open, focus]);
+
+  const tiles = [
+    { label: "Open bugs", n: open.length, tone: "text-slate-900" },
+    { label: "Urgent or high", n: open.filter((r) => r.priority === "urgent" || r.priority === "high").length, tone: "text-red-600" },
+    { label: "Overdue", n: open.filter((r) => r.due && r.due < today).length, tone: "text-red-600" },
+    { label: "No owner", n: open.filter((r) => r.assigneeIds.length === 0).length, tone: "text-slate-900" },
+    { label: "Fixed this week", n: fixedWeek.length, tone: "text-emerald-600" },
+  ];
+  const isFocus = (k: Focus) => JSON.stringify(k) === JSON.stringify(focus);
+  const toggle = (k: Focus) => setFocus(isFocus(k) ? null : k);
+  const maxBucket = Math.max(1, ...BUCKETS.map((b) => byBucket(b.key).length));
+  const maxPerson = Math.max(1, ...person.map(([, n]) => n));
+  const maxPriority = Math.max(1, ...PRIORITY_ORDER.map((p) => byPriority(p).length));
+  const title = !focus
+    ? "Open bugs"
+    : focus.kind === "bucket"
+      ? `Bugs: ${BUCKETS.find((b) => b.key === focus.value)?.label}`
+      : focus.kind === "priority"
+        ? `Open ${PRIORITY_LABELS[focus.value].toLowerCase()} priority bugs`
+        : `Open bugs: ${focus.value ? ctx.names.user(focus.value) : "no owner"}`;
+
+  const barRow = (label: string, n: number, max: number, tone: string, k: Focus) => (
+    <li key={label}>
+      <button onClick={() => toggle(k)} aria-pressed={isFocus(k)} className={clsx("grid w-full grid-cols-[8rem_1fr_2rem] items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-slate-50", isFocus(k) && "bg-brand-50 ring-1 ring-brand-200")}>
+        <span className="truncate font-medium text-slate-800">{label}</span>
+        <Bar value={n} max={max} tone={tone} />
+        <span className="text-right tabular-nums text-slate-600">{n}</span>
+      </button>
+    </li>
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        {tiles.map((t) => (
+          <div key={t.label} className={clsx(card, "p-4")}>
+            <span className="text-sm text-slate-500">{t.label}</span>
+            <span className={clsx("mt-1 block text-3xl font-bold tabular-nums", t.n ? t.tone : "text-slate-300")}>{t.n}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <section className={card} aria-labelledby="bug-status-h">
+          <h2 id="bug-status-h" className="border-b border-slate-100 px-4 py-3 font-semibold">By status</h2>
+          <ul className="space-y-0.5 p-2">
+            {BUCKETS.filter((b) => b.key !== "other" || byBucket("other").length > 0).map((b) => barRow(b.label, byBucket(b.key).length, maxBucket, b.tone, { kind: "bucket", value: b.key }))}
+          </ul>
+        </section>
+        <section className={card} aria-labelledby="bug-prio-h">
+          <h2 id="bug-prio-h" className="border-b border-slate-100 px-4 py-3 font-semibold">Open by priority</h2>
+          <ul className="space-y-0.5 p-2">
+            {PRIORITY_ORDER.map((p) => barRow(PRIORITY_LABELS[p], byPriority(p).length, maxPriority, PRIORITY_TONE[p], { kind: "priority", value: p }))}
+          </ul>
+        </section>
+        <section className={card} aria-labelledby="bug-person-h">
+          <h2 id="bug-person-h" className="border-b border-slate-100 px-4 py-3 font-semibold">Open by person</h2>
+          {person.length ? (
+            <ul className="max-h-64 space-y-0.5 overflow-y-auto p-2">
+              {person.map(([id, n]) => barRow(id ? ctx.names.user(id) : "No owner", n, maxPerson, id ? "bg-brand-500" : "bg-slate-400", { kind: "person", value: id }))}
+            </ul>
+          ) : (
+            <p className="px-4 py-4 text-sm text-slate-500">No open bugs.</p>
+          )}
+        </section>
+      </div>
+
+      <section className={card} aria-labelledby="bug-list-h">
+        <h2 id="bug-list-h" className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 font-semibold">
+          {title}
+          <span className="rounded-full bg-slate-100 px-2 text-xs font-semibold text-slate-600">{shown.length}</span>
+          {focus && <button onClick={() => setFocus(null)} className="ml-auto text-sm font-semibold text-brand-700 hover:underline">Show all open bugs</button>}
+        </h2>
+        {shown.length === 0 ? (
+          <p className="px-4 py-4 text-sm text-slate-500">{rows.length === 0 ? "No bugs yet. Bugs show up here when someone creates a Bug item on a board or raises a bug ticket." : "No bugs here."}</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {shown.map((r) => (
+              <li key={r.key}>
+                <button onClick={() => (r.task ? ctx.open(r.task) : navigate(`/tickets/${r.ticketId}`))} className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-slate-50">
+                  <PriorityIcon priority={r.priority} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">{r.code}</span>
+                      <span className="truncate text-sm font-semibold text-slate-900">{r.title}</span>
+                    </span>
+                    <span className="block truncate text-xs text-slate-600">
+                      {r.status} · {r.assigneeIds.length ? r.assigneeIds.map(ctx.names.user).join(", ") : "No owner"} · raised {relativeTime(r.created)}
+                    </span>
+                  </span>
+                  {r.due && <DueChip dueDate={r.due} done={r.bucket === "done"} />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }
