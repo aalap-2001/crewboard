@@ -103,6 +103,16 @@ service cloud.firestore {
         && changedKeys().hasOnly(['displayName', 'avatarUrl', 'notificationPrefs', 'updatedAt'])
         && validProfile(request.resource.data);
 
+      // Admins correct a person's name and the details used on the attendance sheet.
+      allow update: if isAdmin()
+        && changedKeys().hasOnly(['displayName', 'employeeId', 'department', 'managerName', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 80
+        && request.resource.data.get('employeeId', '') is string && request.resource.data.get('employeeId', '').size() <= 60
+        && request.resource.data.get('department', '') is string && request.resource.data.get('department', '').size() <= 80
+        && request.resource.data.get('managerName', '') is string && request.resource.data.get('managerName', '').size() <= 80
+        && request.resource.data.updatedAt == request.time;
+
       // Admins change other people's role and active status from the People page.
       // Admins can't change their own role or deactivate themselves.
       allow update: if isAdmin()
@@ -660,7 +670,12 @@ service cloud.firestore {
     }
 
     match /leaves/{leaveId} {
-      allow read: if isActive();
+      // Private: the person who asked, the people asked to approve, and admins. Nobody else can read a request or its status.
+      allow read: if isActive()
+        && (resource.data.applicantId == request.auth.uid
+            || resource.data.approverId == request.auth.uid
+            || request.auth.uid in resource.data.approverIds
+            || hasRole(['admin']));
       allow create: if isActive()
         && validLeave(request.resource.data)
         && request.resource.data.applicantId == request.auth.uid
