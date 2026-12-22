@@ -46,10 +46,10 @@ export function DateButton({
         type="button"
         onClick={open}
         aria-label={`${label}: ${value ? formatDate(value) : "not set"}. Change`}
-        className={clsx("inline-flex items-center gap-1.5 whitespace-nowrap", className)}
+        className={clsx("inline-flex min-w-0 max-w-full items-center gap-1.5 whitespace-nowrap", className)}
       >
-        <CalendarDays className="h-4 w-4 opacity-70" aria-hidden />
-        {children ?? (value ? formatDate(value) : <span className="font-normal text-slate-400">{placeholder}</span>)}
+        <CalendarDays className="h-4 w-4 shrink-0 opacity-70" aria-hidden />
+        {children ?? <span className="min-w-0 truncate">{value ? formatDate(value) : <span className="font-normal text-slate-400">{placeholder}</span>}</span>}
       </button>
       <input
         ref={input}
