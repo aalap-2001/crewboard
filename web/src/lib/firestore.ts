@@ -284,6 +284,8 @@ export interface NewTask {
   productId?: string | null;
   productName?: string;
   assigneeIds?: string[];
+  /** Labels from the board (for example the product or team it belongs to). */
+  labelIds?: string[];
   dueDate?: string | null;
   description?: string;
   attachments?: Attachment[];
@@ -313,7 +315,7 @@ export async function createTask(uid: string, t: NewTask) {
     title: t.title,
     description: t.description ?? "",
     priority: t.priority ?? "medium",
-    labelIds: [],
+    labelIds: (t.labelIds ?? []).filter((id) => t.board.labels.some((l) => l.id === id)).slice(0, 20),
     dueDate: t.dueDate ?? null,
     assigneeIds,
     mentionedUserIds: [],
