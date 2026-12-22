@@ -91,7 +91,6 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
   const tabs: [Tab, string][] = [
     ...(canManage ? [["general", "General"] as [Tab, string]] : []),
     ["members", "Members"],
-    ["labels", "Labels"],
     ["excel", "Import / Export"],
   ];
   const [tab, setTab] = useState<Tab>(canManage ? "general" : "members");

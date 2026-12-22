@@ -4,6 +4,8 @@ import { ListFilter, Search, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { MENTION_RE } from "@/lib/mentions";
+import { productIdOf } from "@/lib/items";
+import { useProducts } from "@/lib/products";
 import { PRIORITIES, PRIORITY_LABELS, type Priority, type TaskDoc, type UserDoc } from "@/lib/types";
 import { OwnerChip } from "@/components/Avatar";
 import { DueChip, LabelChip, PriorityIcon } from "@/components/chips";
@@ -31,7 +33,8 @@ function searchable(t: TaskDoc) {
 }
 
 export function ListView() {
-  const { board, columns, columnsById, tasks, members, usersById } = useBoard();
+  const { board, columns, columnsById, tasks, tasksById, members, usersById } = useBoard();
+  const { products, byId: productsById } = useProducts();
   const { user } = useSignedIn();
   const [f, setF] = useState<Filters>(EMPTY);
   const [sort, setSort] = useState<SortKey>("status");
@@ -49,7 +52,7 @@ export function ListView() {
       if (f.assignee === "me" && !t.assigneeIds.includes(user.uid)) return false;
       if (f.assignee === "none" && t.assigneeIds.length) return false;
       if (!["any", "me", "none"].includes(f.assignee) && !t.assigneeIds.includes(f.assignee)) return false;
-      if (f.label !== "any" && !t.labelIds.includes(f.label)) return false;
+      if (f.label !== "any" && productIdOf(t, tasksById) !== f.label) return false;
       if (f.priority !== "any" && t.priority !== f.priority) return false;
       if (f.status !== "any" && t.columnId !== f.status) return false;
       if (f.due === "overdue" && !(t.dueDate && t.dueDate < today && !t.done)) return false;
@@ -100,9 +103,9 @@ export function ListView() {
           <option value="none">Unassigned</option>
           {members.map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
         </SelectField>
-        <SelectField label="Label" hideLabel className="min-w-0 flex-[1_1_10.5rem] sm:max-w-[15rem]" value={f.label} onChange={(e) => set("label", e.target.value)}>
-          <option value="any">Any label</option>
-          {board.labels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        <SelectField label="Product" hideLabel className="min-w-0 flex-[1_1_10.5rem] sm:max-w-[15rem]" value={f.label} onChange={(e) => set("label", e.target.value)}>
+          <option value="any">Any product</option>
+          {(products ?? []).filter((p) => !p.archived).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </SelectField>
         <SelectField label="Priority" hideLabel className="min-w-0 flex-[1_1_10.5rem] sm:max-w-[15rem]" value={f.priority} onChange={(e) => set("priority", e.target.value as Priority | "any")}>
           <option value="any">Any priority</option>
@@ -149,7 +152,8 @@ export function ListView() {
           </div>
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
             {rows.map((t) => {
-              const labels = t.labelIds.map((id) => board.labels.find((l) => l.id === id)).filter((l) => !!l);
+              const prod = productsById.get(productIdOf(t, tasksById) ?? "");
+              const labels = prod ? [{ id: prod.id, name: prod.name, color: prod.color }] : [];
               const people = t.assigneeIds.map((id) => usersById.get(id)).filter((u): u is UserDoc => !!u);
               const overdue = !!t.dueDate && t.dueDate < todayISO() && !t.done;
               return (

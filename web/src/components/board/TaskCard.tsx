@@ -5,12 +5,13 @@ import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
 import { AlertCircle, CalendarDays, CheckSquare, ExternalLink, Link2, MessageSquare, MoreHorizontal, Paperclip, Ticket } from "lucide-react";
 import { ticketKey } from "@/lib/types";
-import { childrenOf, itemTypeOf } from "@/lib/items";
+import { childrenOf, itemTypeOf, productIdOf } from "@/lib/items";
 import { TypeBadge } from "@/components/ItemType";
 import { cleanTag } from "@/lib/tickets";
 import { dueTone, formatDue } from "@/lib/dates";
 import type { TaskDoc, UserDoc } from "@/lib/types";
 import { DUE_TONE_CLASSES, LabelChip, PriorityIcon } from "@/components/chips";
+import { useProducts } from "@/lib/products";
 import { OwnerChip } from "@/components/Avatar";
 import { Popover, menuItemCls } from "@/components/Popover";
 import { useToast } from "@/components/Toast";
@@ -30,7 +31,10 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
   const kidsDone = kids.filter((k) => k.done || columnsById.get(k.columnId)?.isDone).length;
   // Finished tasks (marked done, or sitting in a "done" list) are struck through and dimmed.
   const isDone = task.done || !!columnsById.get(task.columnId)?.isDone;
-  const labels = task.labelIds.map((id) => board.labels.find((l) => l.id === id)).filter((l) => !!l);
+  // Labels and products are one thing: the card shows the product (its own, or its epic's).
+  const { byId: productsById } = useProducts();
+  const product = productsById.get(productIdOf(task, tasksById) ?? "");
+  const labels = product ? [{ id: product.id, name: product.name, color: product.color }] : [];
   const assignees = task.assigneeIds.map((id) => usersById.get(id)).filter((u): u is UserDoc => !!u);
   const tone = dueTone(task.dueDate, isDone);
   const overdue = tone === "red";
