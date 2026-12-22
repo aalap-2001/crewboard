@@ -190,7 +190,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'boardId', 'columnId', 'position', 'title', 'description', 'priority', 'labelIds', 'dueDate',
           'assigneeIds', 'mentionedUserIds', 'memberIds', 'checklist', 'attachments', 'done',
-          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId',
+          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId',
           'commentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && d.get('deleted', false) is bool
         && d.get('itemType', 'task') in ['epic', 'feature', 'task', 'story', 'bug']
@@ -232,6 +232,17 @@ service cloud.firestore {
             || (t == 'story' && pt == 'task'));
     }
 
+    // Epics sit in a product; a bug can too, when it isn't already under an item.
+    // Features, tasks and stories belong to a product through the item they're under.
+    function productOk(d) {
+      return d.get('productId', null) == null
+        || (d.productId is string
+            && d.productId.matches('^[A-Za-z0-9]+$')
+            && (d.get('itemType', 'task') == 'epic'
+                || (d.get('itemType', 'task') == 'bug' && d.get('parentId', null) == null))
+            && exists(/databases/$(database)/documents/products/$(d.productId)));
+    }
+
     function columnExists(boardId, columnId) {
       return exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(columnId));
     }
@@ -254,6 +265,7 @@ service cloud.firestore {
         && request.resource.data.commentCount == 0
         && request.resource.data.get('deleted', false) == false
         && parentOk(request.resource.data)
+        && productOk(request.resource.data)
         && validTask(request.resource.data, request.resource.data.memberIds);
 
       // memberIds may only change to match the board's members after the same batch
@@ -265,6 +277,7 @@ service cloud.firestore {
             || request.resource.data.memberIds == boardDataAfter(resource.data.boardId).memberIds)
         && (!changedKeys().hasAny(['columnId']) || columnExists(resource.data.boardId, request.resource.data.columnId))
         && (!changedKeys().hasAny(['itemType', 'parentId']) || parentOk(request.resource.data))
+        && (!changedKeys().hasAny(['itemType', 'parentId', 'productId']) || productOk(request.resource.data))
         // Converting to a ticket: set once, and only to a ticket created from this task in the same write.
         && (!changedKeys().hasAny(['ticketId', 'ticketNumber'])
             || (resource.data.get('ticketId', null) == null
@@ -374,6 +387,30 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
+    }
+
+    // ---------- products ----------
+    // Everyone signed in can see the products; only admins add, edit or archive them. Never deleted.
+    // What's inside a product stays private to each item's board members (see /tasks).
+    function validProduct(d) {
+      return d.keys().hasOnly(['name', 'description', 'color', 'archived', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.description is string && d.description.size() <= 2000
+        && d.color in ['slate', 'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'pink']
+        && d.archived is bool
+        && d.updatedAt == request.time;
+    }
+
+    match /products/{productId} {
+      allow read: if isActive();
+      allow create: if isAdmin()
+        && validProduct(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && validProduct(request.resource.data)
+        && !changedKeys().hasAny(['createdBy', 'createdAt']);
+      allow delete: if false;
     }
 
     // ---------- dashboard ----------
@@ -599,6 +636,14 @@ service cloud.firestore {
         && d.cancelRequested is bool;
     }
 
+    // Today's date in India (UTC+5:30), as YYYY-MM-DD.
+    function todayInIndia() {
+      let t = request.time + duration.value(330, 'm');
+      return string(t.year())
+        + (t.month() < 10 ? '-0' : '-') + string(t.month())
+        + (t.day() < 10 ? '-0' : '-') + string(t.day());
+    }
+
     match /leaves/{leaveId} {
       allow read: if isActive();
       allow create: if isActive()
@@ -623,8 +668,8 @@ service cloud.firestore {
             && request.resource.data.status == 'cancelled'
             && request.resource.data.cancelRequested == resource.data.cancelRequested
             && request.resource.data.decidedAt == resource.data.decidedAt)
-          // the applicant asks for approved leave to be cancelled
-          || (request.auth.uid == resource.data.applicantId && resource.data.status == 'approved'
+          // the applicant asks for approved leave to be cancelled, only while none of its days have passed
+          || (resource.data.startDate >= todayInIndia() && request.auth.uid == resource.data.applicantId && resource.data.status == 'approved'
             && request.resource.data.status == 'approved'
             && resource.data.cancelRequested == false && request.resource.data.cancelRequested == true
             && request.resource.data.decidedAt == resource.data.decidedAt)
@@ -633,8 +678,8 @@ service cloud.firestore {
             && request.resource.data.status in ['approved', 'declined']
             && request.resource.data.cancelRequested == false
             && request.resource.data.decidedAt == request.time)
-          // the approver or an admin cancels approved leave
-          || ((request.auth.uid == resource.data.approverId || hasRole(['admin'])) && resource.data.status == 'approved'
+          // the approver or an admin cancels approved leave (an admin's own leave: not once a day has passed)
+          || ((request.auth.uid != resource.data.applicantId || resource.data.startDate >= todayInIndia()) && (request.auth.uid == resource.data.approverId || hasRole(['admin'])) && resource.data.status == 'approved'
             && request.resource.data.status == 'cancelled'
             && request.resource.data.cancelRequested == resource.data.cancelRequested
             && request.resource.data.decidedAt == resource.data.decidedAt)
