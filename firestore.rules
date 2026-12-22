@@ -496,14 +496,14 @@ service cloud.firestore {
       // The app writes a notification in the same batch as an assignment or @mention.
       // The actor and the recipient must both be on the task (checked against the task after the batch).
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['recipientId', 'type', 'alsoMentioned', 'actorId', 'taskId', 'boardId', 'ticketId', 'leaveId',
+        && request.resource.data.keys().hasOnly(['recipientId', 'type', 'alsoMentioned', 'actorId', 'taskId', 'boardId', 'ticketId', 'leaveId', 'punchId',
              'taskTitle', 'boardName', 'source', 'commentId', 'snippet', 'read', 'readAt', 'emailStatus', 'createdAt'])
         && request.resource.data.actorId == request.auth.uid
         && request.resource.data.recipientId is string
         && request.resource.data.recipientId != request.auth.uid
-        && request.resource.data.type in ['assigned', 'mentioned', 'fixed', 'leave_request', 'leave_decision', 'leave_cancel']
+        && request.resource.data.type in ['assigned', 'mentioned', 'fixed', 'leave_request', 'leave_decision', 'leave_cancel', 'punch_in', 'punch_out']
         && request.resource.data.alsoMentioned is bool
-        && request.resource.data.source in ['task', 'description', 'comment', 'checklist', 'ticket', 'leave']
+        && request.resource.data.source in ['task', 'description', 'comment', 'checklist', 'ticket', 'leave', 'punch']
         && request.resource.data.taskTitle is string && request.resource.data.taskTitle.size() <= 200
         && request.resource.data.boardName is string && request.resource.data.boardName.size() <= 80
         && request.resource.data.snippet is string && request.resource.data.snippet.size() <= 300
@@ -512,10 +512,11 @@ service cloud.firestore {
         && request.resource.data.emailStatus == 'skipped'
         && request.resource.data.createdAt == request.time
         // About a task (people on it), a ticket (open to the whole team) or a leave request (its two people).
-        && ((!('ticketId' in request.resource.data) && !('leaveId' in request.resource.data)
+        && ((!('ticketId' in request.resource.data) && !('leaveId' in request.resource.data) && !('punchId' in request.resource.data)
               && request.resource.data.type in ['assigned', 'mentioned'] && notifyTaskOk(request.resource.data))
             || (('ticketId' in request.resource.data) && notifyTicketOk(request.resource.data))
-            || (('leaveId' in request.resource.data) && notifyLeaveOk(request.resource.data)));
+            || (('leaveId' in request.resource.data) && notifyLeaveOk(request.resource.data))
+            || (('punchId' in request.resource.data) && notifyPunchOk(request.resource.data)));
       allow delete: if false;
     }
 
@@ -536,6 +537,18 @@ service cloud.firestore {
             || (d.type == 'leave_cancel' && request.auth.uid == l.applicantId && d.recipientId == l.approverId)
             || (d.type == 'leave_decision' && d.recipientId == l.applicantId
                 && (request.auth.uid == l.approverId || hasRole(['admin']))));
+    }
+
+    // A sign-in or sign-out notification goes from the person who punched to an active admin, for a punch saved in the same batch.
+    function notifyPunchOk(d) {
+      let p = getAfter(/databases/$(database)/documents/punches/$(d.punchId)).data;
+      let r = get(userPath(d.recipientId)).data;
+      return d.punchId is string
+        && d.taskId == '' && d.boardId == ''
+        && existsAfter(/databases/$(database)/documents/punches/$(d.punchId))
+        && p.userId == request.auth.uid
+        && d.type == 'punch_' + p.kind
+        && r.role == 'admin' && r.active == true;
     }
 
     // One lookup: the task (as it will be after the batch) has the right board and both people.
@@ -646,19 +659,26 @@ service cloud.firestore {
       allow delete: if hasRole(['admin']);
     }
 
-    // ---------- daily check-ins ----------
-    // One per person per day (the id is uid_date, and a check-in can never be changed or removed).
-    // Everyone signed in can see who has checked in.
-    match /checkins/{checkinId} {
-      allow read: if isActive();
+    // ---------- sign in / sign out ----------
+    // Each sign-in or sign-out is its own record that can never be changed or removed. The working day
+    // resets at 9:15 AM (the app works out the day). Admins read everyone's; everyone else only their own.
+    match /punches/{punchId} {
+      allow read: if isActive() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isActive()
-        && request.resource.data.keys().hasOnly(['userId', 'date', 'checkedInAt'])
+        && request.resource.data.keys().hasOnly(['userId', 'kind', 'place', 'day', 'at'])
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.date is string
-        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && checkinId == request.auth.uid + '_' + request.resource.data.date
-        && request.resource.data.checkedInAt == request.time;
+        && request.resource.data.kind in ['in', 'out']
+        && request.resource.data.place in ['office', 'home']
+        && request.resource.data.day is string
+        && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.at == request.time;
       allow update, delete: if false;
+    }
+
+    // The earlier once-a-day check-ins are kept for admins and their owners; no new ones are made.
+    match /checkins/{checkinId} {
+      allow read: if isActive() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if false;
     }
 
     // ---------- server-only collections ----------
