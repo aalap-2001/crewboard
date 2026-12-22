@@ -764,6 +764,27 @@ service cloud.firestore {
     // ---------- sign in / sign out ----------
     // Each sign-in or sign-out is its own record that can never be changed or removed. The working day
     // resets at 9:15 AM (the app works out the day). Admins read everyone's; everyone else only their own.
+    // Hand-entered or imported attendance (one document per person per day). Admins only; kept forever, never deleted.
+    match /attendanceRecords/{recordId} {
+      allow read: if hasRole(['admin']);
+      allow create, update: if hasRole(['admin'])
+        && request.resource.data.keys().hasOnly(['userId', 'date', 'status', 'leaveType', 'wfh', 'checkIn', 'checkOut', 'remarks', 'updatedBy', 'updatedAt'])
+        && request.resource.data.userId is string
+        && exists(userPath(request.resource.data.userId))
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && recordId == request.resource.data.userId + '_' + request.resource.data.date
+        && request.resource.data.status in ['', 'Present', 'Leave', 'WFH', 'Holiday', 'Weekly Off', 'Absent']
+        && request.resource.data.leaveType is string && request.resource.data.leaveType.size() <= 40
+        && request.resource.data.wfh in ['', 'Yes', 'No']
+        && request.resource.data.checkIn is string && request.resource.data.checkIn.size() <= 20
+        && request.resource.data.checkOut is string && request.resource.data.checkOut.size() <= 20
+        && request.resource.data.remarks is string && request.resource.data.remarks.size() <= 500
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     match /punches/{punchId} {
       allow read: if isActive() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isActive()
