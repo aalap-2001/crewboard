@@ -15,6 +15,7 @@ export function DateButton({
   placeholder = "Set date",
   label,
   className,
+  wrapperClassName,
   children,
 }: {
   value: string | null;
@@ -24,6 +25,8 @@ export function DateButton({
   placeholder?: string;
   label: string;
   className?: string;
+  /** Classes for the outer box, for example "flex-1 min-w-0" to fill a row. */
+  wrapperClassName?: string;
   children?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -38,7 +41,7 @@ export function DateButton({
     }
   };
   return (
-    <span className="relative inline-flex">
+    <span className={clsx("relative inline-flex", wrapperClassName)}>
       <button
         type="button"
         onClick={open}

@@ -122,6 +122,25 @@ export function SelectField({
   );
 }
 
+/**
+ * A compact dropdown for toolbars, filters and detail panels. Same look everywhere: custom arrow
+ * in a fixed spot at the right, a clear edge, and long text is cut with "…" instead of running under the arrow.
+ * Size it with `className` (for example "w-40"); with no width it fills its container.
+ */
+export function InlineSelect({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <div className={clsx("group relative min-w-0", className)}>
+      <select
+        {...rest}
+        className="block h-9 w-full cursor-pointer appearance-none truncate rounded-lg border-0 bg-white pl-3 pr-9 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 disabled:shadow-none"
+      >
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500 group-focus-within:text-brand-600" aria-hidden />
+    </div>
+  );
+}
+
 // ---------- Switch ----------
 export function Switch({
   checked,
