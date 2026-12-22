@@ -270,13 +270,14 @@ export const ticketKey = (n: number) => `CB-${n}`;
 
 
 // ---------- Leave, birthdays and holidays ----------
-export const LEAVE_TYPES = ["casual", "sick", "unpaid", "other"] as const;
+export const LEAVE_TYPES = ["casual", "sick", "unpaid", "other", "wfh"] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
   casual: "Casual",
   sick: "Sick",
   unpaid: "Unpaid (loss of pay)",
   other: "Other",
+  wfh: "Work from home",
 };
 export const LEAVE_STATUSES = ["pending", "approved", "declined", "cancelled"] as const;
 export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
@@ -292,7 +293,12 @@ export const LEAVE_YEARLY_DAYS = 12;
 /** Public part of a leave request. The reason and the approver's comment live in the private details doc. */
 export interface LeaveDoc extends WithId {
   applicantId: string;
+  /** The first person chosen to approve (kept so older requests still work). */
   approverId: string;
+  /** Everyone chosen to approve; any one of them can decide. Older requests only have approverId. */
+  approverIds?: string[];
+  /** Who approved or declined it (older requests only have approverId). */
+  decidedBy?: string;
   type: LeaveType;
   startDate: string;
   endDate: string;

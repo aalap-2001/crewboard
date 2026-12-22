@@ -127,7 +127,8 @@ export interface AnnouncementPlan {
 }
 
 /** Writes a sheet with today's entries (or two examples if there are none) that can be edited and uploaded again. */
-export async function downloadAnnouncementsXlsx(all: AnnouncementDoc[]) {
+export async function downloadAnnouncementsXlsx(source: AnnouncementDoc[], opts: { holidaysOnly?: boolean } = {}) {
+  const all = opts.holidaysOnly ? source.filter((a) => a.kind === "holiday") : source;
   const { default: writeXlsxFile } = await import("write-excel-file/browser");
   const excelDate = (iso: string) => {
     const [y, m, d] = iso.split("-").map(Number);
@@ -139,7 +140,7 @@ export async function downloadAnnouncementsXlsx(all: AnnouncementDoc[]) {
       ? [...all].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
       : ([
           { kind: "holiday", name: "Example holiday", date: `${year}-12-25`, month: 0, day: 0, note: "Office closed" },
-          { kind: "birthday", name: "Example Person", date: "", month: 3, day: 14, note: "" },
+          ...(opts.holidaysOnly ? [] : [{ kind: "birthday", name: "Example Person", date: "", month: 3, day: 14, note: "" }]),
         ] as AnnouncementDoc[])
   ).map((a) => {
     const iso = a.kind === "holiday" ? a.date : `${year}-${pad(a.month)}-${pad(a.day)}`;
@@ -151,10 +152,10 @@ export async function downloadAnnouncementsXlsx(all: AnnouncementDoc[]) {
     ];
   });
   await writeXlsxFile([HEADERS.map((h) => ({ value: h, fontWeight: "bold" as const })), ...rows], {
-    sheet: "Birthdays and holidays",
+    sheet: opts.holidaysOnly ? "Holiday calendar" : "Birthdays and holidays",
     stickyRowsCount: 1,
     columns: [{ width: 12 }, { width: 32 }, { width: 14 }, { width: 40 }],
-  }).toFile("OneDesk - Birthdays and holidays.xlsx");
+  }).toFile(opts.holidaysOnly ? `OneDesk - Holiday calendar ${year}.xlsx` : "OneDesk - Birthdays and holidays.xlsx");
 }
 
 /** Reads an uploaded sheet in the download's format. Nothing is saved until importAnnouncements(). */

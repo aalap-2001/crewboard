@@ -74,7 +74,7 @@ export function leaveBalance(leaves: LeaveDoc[], uid: string, holidays: Set<stri
   let used = 0;
   let pending = 0;
   for (const l of leaves) {
-    if (l.applicantId !== uid || l.type === "unpaid" || !l.startDate.startsWith(String(year))) continue;
+    if (l.applicantId !== uid || l.type === "unpaid" || l.type === "wfh" || !l.startDate.startsWith(String(year))) continue;
     if (l.status === "approved") used += leaveDays(l.startDate, l.endDate, l.halfDay, holidays);
     else if (l.status === "pending") pending += leaveDays(l.startDate, l.endDate, l.halfDay, holidays);
   }
@@ -82,8 +82,18 @@ export function leaveBalance(leaves: LeaveDoc[], uid: string, holidays: Set<stri
 }
 
 // ---------- writes ----------
+/** Everyone who can approve this request (older requests have just the one). */
+export function approversOf(l: Pick<LeaveDoc, "approverId" | "approverIds">): string[] {
+  return l.approverIds?.length ? l.approverIds : [l.approverId];
+}
+
+/** "Casual leave" or "Work from home". */
+export function requestName(type: LeaveType) {
+  return type === "wfh" ? "Work from home" : `${LEAVE_TYPE_LABELS[type]} leave`;
+}
+
 function title(l: Pick<LeaveDoc, "type" | "startDate" | "endDate" | "halfDay">) {
-  return `${LEAVE_TYPE_LABELS[l.type]} leave${l.halfDay ? " (half day)" : ""}, ${formatRange(l.startDate, l.endDate)}`.slice(0, 200);
+  return `${requestName(l.type)}${l.halfDay ? " (half day)" : ""}, ${formatRange(l.startDate, l.endDate)}`.slice(0, 200);
 }
 
 function notify(
@@ -117,7 +127,8 @@ function notify(
 }
 
 export interface LeaveInput {
-  approverId: string;
+  /** One or more people; any one of them can approve or decline. */
+  approverIds: string[];
   type: LeaveType;
   startDate: string;
   endDate: string;
@@ -131,7 +142,8 @@ export async function applyForLeave(uid: string, input: LeaveInput) {
   const batch = writeBatch(db);
   batch.set(ref, {
     applicantId: uid,
-    approverId: input.approverId,
+    approverId: input.approverIds[0],
+    approverIds: input.approverIds,
     type: input.type,
     startDate: input.startDate,
     endDate: input.endDate,
@@ -143,14 +155,14 @@ export async function applyForLeave(uid: string, input: LeaveInput) {
     updatedAt: serverTimestamp(),
   });
   batch.set(detailsRef(ref.id), { reason: input.reason.trim(), decisionComment: "" });
-  notify(batch, uid, ref.id, input, input.approverId, "leave_request", input.reason.trim());
+  for (const a of input.approverIds) notify(batch, uid, ref.id, input, a, "leave_request", input.reason.trim());
   await batch.commit();
 }
 
 /** The chosen approver approves or declines, optionally with a comment. */
 export async function decideLeave(uid: string, leave: LeaveDoc, decision: "approved" | "declined", comment: string) {
   const batch = writeBatch(db);
-  batch.update(leaveRef(leave.id), { status: decision, decidedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  batch.update(leaveRef(leave.id), { status: decision, decidedAt: serverTimestamp(), decidedBy: uid, updatedAt: serverTimestamp() });
   batch.update(detailsRef(leave.id), { decisionComment: comment.trim() });
   const c = comment.trim();
   notify(batch, uid, leave.id, leave, leave.applicantId, "leave_decision", `${LEAVE_STATUS_LABELS[decision]}${c ? `: ${c}` : ""}`);
@@ -161,7 +173,7 @@ export async function decideLeave(uid: string, leave: LeaveDoc, decision: "appro
 export async function withdrawLeave(uid: string, leave: LeaveDoc) {
   const batch = writeBatch(db);
   batch.update(leaveRef(leave.id), { status: "cancelled", updatedAt: serverTimestamp() });
-  notify(batch, uid, leave.id, leave, leave.approverId, "leave_cancel", "Withdrew the request.");
+  for (const a of approversOf(leave)) notify(batch, uid, leave.id, leave, a, "leave_cancel", "Withdrew the request.");
   await batch.commit();
 }
 
@@ -169,7 +181,7 @@ export async function withdrawLeave(uid: string, leave: LeaveDoc) {
 export async function askToCancelLeave(uid: string, leave: LeaveDoc) {
   const batch = writeBatch(db);
   batch.update(leaveRef(leave.id), { cancelRequested: true, updatedAt: serverTimestamp() });
-  notify(batch, uid, leave.id, leave, leave.approverId, "leave_cancel", "Asked to cancel this approved leave.");
+  for (const a of approversOf(leave)) notify(batch, uid, leave.id, leave, a, "leave_cancel", "Asked to cancel this approved request.");
   await batch.commit();
 }
 
