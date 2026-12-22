@@ -6,7 +6,6 @@ import { watchActivity } from "@/lib/firestore";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { ITEM_TYPE_LABELS, PRIORITY_LABELS, type ActivityChange, type ActivityDoc, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
-import { productUrl } from "@/lib/items";
 import { useProducts } from "@/lib/products";
 import { Avatar } from "@/components/Avatar";
 import { Spinner } from "@/components/ui";
@@ -83,7 +82,8 @@ function useDescribe() {
         return <>put it under <Link to={itemHref(c.to)} className="font-semibold text-brand-700 hover:underline">{title}</Link></>;
       }
       case "product":
-        return c.to ? <>put it in the product <Link to={productUrl(c.to)} className="font-semibold text-brand-700 hover:underline">{productsById.get(c.to)?.name ?? c.text ?? "a product"}</Link></> : <>took it out of its product</>;
+        // Products were folded into labels; this keeps older history readable.
+        return c.to ? <>put it in the product <strong>{productsById.get(c.to)?.name ?? c.text ?? "a product"}</strong></> : <>took it out of its product</>;
       default:
         return <>updated the task</>;
     }
