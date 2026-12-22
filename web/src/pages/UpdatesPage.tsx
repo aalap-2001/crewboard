@@ -16,7 +16,7 @@ import { UpcomingPanel } from "@/components/leave/UpcomingPanel";
 import { Avatar } from "@/components/Avatar";
 import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/Toast";
-import { Button, Spinner, StateMessage } from "@/components/ui";
+import { Button, InlineSelect, Spinner, StateMessage } from "@/components/ui";
 
 function Card({ title, subtitle, children, tone }: { title: string; subtitle?: string; children: React.ReactNode; tone?: "attention" }) {
   return (
@@ -102,10 +102,10 @@ export function UpdatesPage() {
               <Button variant="danger" icon={LogOut} onClick={doPunch} disabled={punching}>Sign out</Button>
             ) : (
               <>
-                <select aria-label="Where are you working from?" value={place} onChange={(e) => setPlace(e.target.value as PunchPlace)} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700">
+                <InlineSelect aria-label="Where are you working from?" className="w-44 shrink-0" value={place} onChange={(e) => setPlace(e.target.value as PunchPlace)}>
                   <option value="office">Office</option>
                   <option value="home">Work from home</option>
-                </select>
+                </InlineSelect>
                 <Button variant="success" icon={LogIn} onClick={doPunch} disabled={punching}>Sign in</Button>
               </>
             )}
