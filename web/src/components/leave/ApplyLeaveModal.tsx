@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { useSignedIn } from "@/auth/AuthProvider";
+import { Home, Plane } from "lucide-react";
 import { applyForLeave, formatDays, leaveDays } from "@/lib/leave";
 import { errorMessage } from "@/lib/api";
 import { useUsers } from "@/lib/users";
@@ -8,32 +9,38 @@ import { LEAVE_TYPES, LEAVE_TYPE_LABELS, type LeaveType } from "@/lib/types";
 import { DateButton } from "../DateButton";
 import { Modal } from "../Modal";
 import { useToast } from "../Toast";
+import { Avatar } from "../Avatar";
 import { Alert, Button, SelectField, Switch } from "../ui";
 
 const dateCls =
   "h-10 rounded-lg bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400";
 
-/** The leave popup: type, dates, half day, reason, and the person who has to approve it. */
+const MAX_APPROVERS = 8;
+const LEAVE_KINDS = LEAVE_TYPES.filter((t) => t !== "wfh");
+
+/** The request popup: leave or work from home, dates, half day, reason, and the people who can approve it (any one of them). */
 export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; onClose: () => void; holidays: Set<string> }) {
   const { user } = useSignedIn();
   const { users } = useUsers();
   const toast = useToast();
+  const [kind, setKind] = useState<"leave" | "wfh">("leave");
   const [type, setType] = useState<LeaveType>("casual");
   const [start, setStart] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
   const [half, setHalf] = useState(false);
-  const [approverId, setApproverId] = useState("");
+  const [approverIds, setApproverIds] = useState<string[]>([]);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setKind("leave");
     setType("casual");
     setStart(null);
     setEnd(null);
     setHalf(false);
-    setApproverId("");
+    setApproverIds([]);
     setReason("");
     setError(null);
   }, [open]);
@@ -43,6 +50,9 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
     () => (users ?? []).filter((u) => u.active && u.uid !== user.uid).sort((a, b) => a.displayName.localeCompare(b.displayName)),
     [users, user.uid]
   );
+  const wfh = kind === "wfh";
+  const toggleApprover = (uid: string) =>
+    setApproverIds((cur) => (cur.includes(uid) ? cur.filter((x) => x !== uid) : cur.length >= MAX_APPROVERS ? cur : [...cur, uid]));
   const sameDay = !!start && start === end;
   const days = start && end && end >= start ? leaveDays(start, end, sameDay && half, holidays) : null;
 
@@ -50,12 +60,13 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
     setError(null);
     if (!start || !end) return setError("Choose the first and last day.");
     if (end < start) return setError("The last day can't be before the first day.");
-    if (!approverId) return setError("Choose who should approve this leave.");
-    if (!reason.trim()) return setError("Add a short reason.");
+    if (!approverIds.length) return setError("Choose at least one person to approve this.");
+    if (!wfh && !reason.trim()) return setError("Add a short reason.");
     setBusy(true);
     try {
-      await applyForLeave(user.uid, { approverId, type, startDate: start, endDate: end, halfDay: sameDay && half, reason });
-      toast(`Leave request sent to ${approvers.find((a) => a.uid === approverId)?.displayName ?? "your approver"}.`, "success");
+      await applyForLeave(user.uid, { approverIds, type: wfh ? "wfh" : type, startDate: start, endDate: end, halfDay: sameDay && half, reason });
+      const names = approverIds.map((id) => approvers.find((a) => a.uid === id)?.displayName.split(" ")[0] ?? "").filter(Boolean);
+      toast(`${wfh ? "Work from home" : "Leave"} request sent to ${names.join(", ") || "your approvers"}.`, "success");
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -68,8 +79,8 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
     <Modal
       open={open}
       onClose={onClose}
-      title="Apply for leave"
-      description="The person you choose is asked to approve it. Everyone can see who is on leave and when; only you, your approver and admins see the reason."
+      title="New request"
+      description="The people you choose are asked to approve it, and any one of them can say yes. Everyone can see who is away or working from home; only you, your approvers and admins see the reason."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -79,17 +90,60 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
     >
       <div className="space-y-4">
         {error && <Alert>{error}</Alert>}
-        <SelectField label="Approver" value={approverId} onChange={(e) => setApproverId(e.target.value)} hint="Who needs to say yes to this request.">
-          <option value="">Choose a person…</option>
-          {approvers.map((u) => (
-            <option key={u.uid} value={u.uid}>{u.displayName}</option>
+        <div role="radiogroup" aria-label="What are you requesting?" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+          {([["leave", "Leave", Plane], ["wfh", "Work from home", Home]] as const).map(([k, label, Icon]) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={kind === k}
+              onClick={() => setKind(k)}
+              className={clsx(
+                "inline-flex h-9 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors",
+                kind === k ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:text-slate-900"
+              )}
+            >
+              <Icon className="h-4 w-4" aria-hidden />
+              {label}
+            </button>
           ))}
-        </SelectField>
-        <SelectField label="Type of leave" value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
-          {LEAVE_TYPES.map((t) => (
-            <option key={t} value={t}>{LEAVE_TYPE_LABELS[t]}</option>
-          ))}
-        </SelectField>
+        </div>
+        <fieldset>
+          <legend className="mb-1.5 flex w-full items-baseline justify-between text-sm font-medium text-slate-700">
+            <span>Approvers</span>
+            <span className="text-xs font-normal text-slate-500">
+              {approverIds.length ? `${approverIds.length} chosen` : "Choose one or more"} · any one can approve
+            </span>
+          </legend>
+          <ul className="max-h-44 divide-y divide-slate-200/70 overflow-y-auto rounded-lg bg-white ring-1 ring-inset ring-slate-300">
+            {approvers.map((u) => {
+              const on = approverIds.includes(u.uid);
+              const full = !on && approverIds.length >= MAX_APPROVERS;
+              return (
+                <li key={u.uid}>
+                  <label className={clsx("flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-slate-50", on && "bg-brand-50/70", full && "cursor-not-allowed opacity-50")}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      disabled={full}
+                      onChange={() => toggleApprover(u.uid)}
+                      className="h-4 w-4 shrink-0 rounded border-slate-300 accent-brand-600 focus:ring-brand-500"
+                    />
+                    <Avatar name={u.displayName} url={u.avatarUrl} seed={u.uid} size="sm" />
+                    <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{u.displayName}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </fieldset>
+        {!wfh && (
+          <SelectField label="Type of leave" value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
+            {LEAVE_KINDS.map((t) => (
+              <option key={t} value={t}>{LEAVE_TYPE_LABELS[t]}</option>
+            ))}
+          </SelectField>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <span className="mb-1.5 block text-sm font-medium text-slate-700">First day</span>
@@ -120,19 +174,21 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
         </div>
         {days !== null && (
           <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800">
-            {days > 0 ? <><strong>{formatDays(days)}</strong> of leave</> : "No working days in this range"}
+            {days > 0 ? <><strong>{formatDays(days)}</strong> {wfh ? "working from home" : "of leave"}</> : "No working days in this range"}
             <span className="text-brand-700/80"> (Sundays and holidays aren't counted)</span>
           </p>
         )}
         <div>
-          <label htmlFor="leave-reason" className="mb-1.5 block text-sm font-medium text-slate-700">Reason</label>
+          <label htmlFor="leave-reason" className="mb-1.5 block text-sm font-medium text-slate-700">
+            Reason{wfh && <span className="font-normal text-slate-500"> (optional)</span>}
+          </label>
           <textarea
             id="leave-reason"
             rows={3}
             maxLength={1000}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="A line or two for your approver"
+            placeholder={wfh ? "Anything your approvers should know" : "A line or two for your approvers"}
             className="block w-full resize-y rounded-lg border-0 bg-white px-3 py-2.5 text-sm text-slate-900 ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500"
           />
         </div>

@@ -5,9 +5,9 @@ import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { todayISO } from "@/lib/dates";
 import { relativeTime } from "@/lib/format";
-import { askToCancelLeave, cancelApprovedLeave, decideLeave, formatDays, formatRange, leaveDays, watchLeaveDetails, withdrawLeave } from "@/lib/leave";
+import { approversOf, askToCancelLeave, cancelApprovedLeave, decideLeave, formatDays, formatRange, leaveDays, requestName, watchLeaveDetails, withdrawLeave } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
-import { LEAVE_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveDetails, type LeaveDoc, type LeaveStatus } from "@/lib/types";
+import { LEAVE_STATUS_LABELS, type LeaveDetails, type LeaveDoc, type LeaveStatus } from "@/lib/types";
 import { Avatar } from "../Avatar";
 import { useToast } from "../Toast";
 import { Button } from "../ui";
@@ -29,9 +29,12 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
   const { byId } = useUsers();
   const toast = useToast();
   const applicant = byId.get(leave.applicantId);
-  const approver = byId.get(leave.approverId);
+  const approverIds = approversOf(leave);
+  const decider = byId.get(leave.decidedBy ?? leave.approverId);
   const isApplicant = leave.applicantId === user.uid;
-  const isApprover = leave.approverId === user.uid;
+  const isApprover = approverIds.includes(user.uid);
+  const wasDecidedByMe = (leave.decidedBy ?? leave.approverId) === user.uid;
+  const approverNames = approverIds.map((id) => (id === user.uid ? "You" : byId.get(id)?.displayName ?? "Former teammate"));
   const canSeeDetails = isApplicant || isApprover || role === "admin";
 
   const [details, setDetails] = useState<LeaveDetails | null>(null);
@@ -69,14 +72,15 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
       <Avatar name={name} url={applicant?.avatarUrl} seed={leave.applicantId} size="md" />
       <div className="min-w-0 flex-1">
         <p className="text-sm text-slate-800">
-          <strong className="font-semibold text-slate-900">{isApplicant ? "You" : name}</strong> applied for{" "}
-          <strong className="font-semibold text-slate-900">{formatDays(days)}</strong> of {LEAVE_TYPE_LABELS[leave.type].toLowerCase()} leave
+          <strong className="font-semibold text-slate-900">{isApplicant ? "You" : name}</strong> requested{" "}
+          <strong className="font-semibold text-slate-900">{formatDays(days)}</strong> of {requestName(leave.type).toLowerCase()}
           {leave.halfDay ? " (half day)" : ""}
         </p>
         <p className="mt-0.5 text-sm text-slate-600">
           {formatRange(leave.startDate, leave.endDate)}
           <span className="text-slate-300" aria-hidden> · </span>
-          Approver: <span className="font-medium text-slate-800">{isApprover ? "You" : approver?.displayName ?? "Former teammate"}</span>
+          {approverNames.length > 1 ? "Approvers" : "Approver"}: <span className="font-medium text-slate-800">{approverNames.join(", ")}</span>
+          {approverNames.length > 1 && leave.status === "pending" && <span className="text-slate-500"> (any one)</span>}
         </p>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
           <StatusChip status={leave.status} />
@@ -85,7 +89,7 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
           )}
           {(leave.status === "approved" || leave.status === "declined") && leave.decidedAt && (
             <span>
-              {leave.status === "approved" ? "Approved" : "Declined"} by {isApprover ? "you" : approver?.displayName ?? "the approver"} · {relativeTime(leave.decidedAt)}
+              {leave.status === "approved" ? "Approved" : "Declined"} by {wasDecidedByMe ? "you" : decider?.displayName ?? "an approver"} · {relativeTime(leave.decidedAt)}
             </span>
           )}
           {leave.status === "pending" && <span>Sent {relativeTime(leave.createdAt)}</span>}
@@ -93,7 +97,7 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
         {details?.reason && <p className="mt-2 text-sm italic text-slate-600">“{details.reason}”</p>}
         {details?.decisionComment && (
           <p className="mt-1 text-sm text-slate-700">
-            <span className="font-semibold">{approver?.displayName ?? "Approver"}:</span> {details.decisionComment}
+            <span className="font-semibold">{decider?.displayName ?? "Approver"}:</span> {details.decisionComment}
           </p>
         )}
 
@@ -136,7 +140,7 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
               </Button>
             )}
             {isApplicant && leave.status === "approved" && !leave.cancelRequested && !started && (
-              <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => askToCancelLeave(user.uid, leave), "Your approver has been asked to cancel it.")}>
+              <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => askToCancelLeave(user.uid, leave), "Your approvers have been asked to cancel it.")}>
                 Ask to cancel
               </Button>
             )}
@@ -146,7 +150,7 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
               </Button>
             )}
             {isApplicant && leave.status === "approved" && started && !over && (
-              <p className="text-xs text-slate-500">This leave has started, so you can't cancel it. Your approver still can.</p>
+              <p className="text-xs text-slate-500">This leave has started, so you can't cancel it. Your approvers still can.</p>
             )}
           </div>
         )}
