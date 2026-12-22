@@ -62,3 +62,8 @@ export function dueGroup(iso: string | null): DueGroup {
   if (iso <= addDaysISO(today, 7)) return "week";
   return "later";
 }
+
+/** The working day resets at 9:15 AM: before that, it is still yesterday's day. YYYY-MM-DD in the viewer's time zone. */
+export function workdayISO(now: number = Date.now()): string {
+  return new Date(now - (9 * 60 + 15) * 60000).toLocaleDateString("en-CA");
+}
