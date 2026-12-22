@@ -189,7 +189,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", defaultBoard
             </SelectField>
             <div>
               <p className="mb-1.5 text-sm font-medium text-slate-700">Due date</p>
-              <DateButton label="Due date" value={dueDate} placeholder="No due date" onChange={setDueDate} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+              <DateButton label="Due date" value={dueDate} placeholder="No due date" onChange={setDueDate} wrapperClassName="w-full" className="h-10 w-full justify-start rounded-lg border border-slate-300 bg-white px-3 text-sm" />
             </div>
           </div>
 

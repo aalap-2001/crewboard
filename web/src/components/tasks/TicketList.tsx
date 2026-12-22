@@ -138,7 +138,7 @@ export function TicketList({ boards: myBoards }: { boards: BoardDoc[] }) {
             </button>
           ))}
         </div>
-        <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-sm">
+        <div className="flex min-w-[17rem] flex-1 items-center gap-2 sm:max-w-sm">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
             <input type="search" aria-label="Search tickets" placeholder="Search tickets" value={q} onChange={(e) => setQ(e.target.value)} className="block h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200" />
