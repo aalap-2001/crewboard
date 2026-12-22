@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, Bug, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, ListTodo, Ticket, UserX } from "lucide-react";
+import { AlertTriangle, Bug, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, ListTodo, Package, Ticket, UserX } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { asTicketUpdate, asUpdate, describeActivity, latestTicketEvent, latestUpdate, recentActivity, startOfDay, watchActivityBetween, watchAllTasks, type Names, type TaskActivity } from "@/lib/dashboard";
@@ -20,6 +20,7 @@ import { taskUrl } from "@/components/board/TaskCard";
 import { Alert, SelectField, Spinner } from "@/components/ui";
 import { DateButton } from "@/components/DateButton";
 import { PageHeader } from "@/components/PageHeader";
+import { ProductsDashboard } from "@/components/dashboard/ProductsDashboard";
 
 type ListKey = "open" | "overdue" | "soon" | "unassigned";
 
@@ -94,7 +95,7 @@ export function DashboardPage() {
   const [boardFilter, setBoardFilter] = useState("all");
   const [list, setList] = useState<ListKey | null>(null);
   const [preview, setPreview] = useState<TaskDoc | null>(null);
-  const [view, setView] = useState<"overview" | "bugs">("overview");
+  const [view, setView] = useState<"overview" | "products" | "bugs">("overview");
   const [tickets, setTickets] = useState<TicketDoc[]>([]);
   useEffect(() => watchTickets(setTickets, () => setTickets([])), []);
   const ticketsById = useMemo(() => new Map(tickets.map((t) => [t.id, t])), [tickets]);
@@ -166,7 +167,7 @@ export function DashboardPage() {
         actions={
           <>
             <div role="tablist" aria-label="Dashboard view" className="inline-flex rounded-lg bg-slate-100 p-1">
-              {([["overview", "Overview"], ["bugs", "Bugs"]] as const).map(([v, label]) => (
+              {([["overview", "Overview"], ["products", "Products"], ["bugs", "Bugs"]] as const).map(([v, label]) => (
                 <button
                   key={v}
                   role="tab"
@@ -175,6 +176,7 @@ export function DashboardPage() {
                   className={clsx("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold", view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800")}
                 >
                   {v === "bugs" && <Bug className="h-3.5 w-3.5" aria-hidden />}
+                  {v === "products" && <Package className="h-3.5 w-3.5" aria-hidden />}
                   {label}
                 </button>
               ))}
@@ -187,7 +189,9 @@ export function DashboardPage() {
         }
       />
 
-      {view === "bugs" ? (
+      {view === "products" ? (
+        <ProductsDashboard tasks={tasks} boardFilter={boardFilter} people={people} columns={columns} boardsById={boardsById} onOpen={setPreview} />
+      ) : view === "bugs" ? (
         <BugDashboard tasks={tasks} tickets={tickets} boardFilter={boardFilter} ctx={ctx} />
       ) : (
       <>
