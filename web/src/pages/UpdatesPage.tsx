@@ -163,7 +163,7 @@ export function UpdatesPage() {
                       </div>
                       <ul className="mt-1 space-y-0.5 pl-4 text-xs text-slate-500">
                         {sessions.map((s, k) => (
-                          <li key={k}>{timeOf(s.start)} \u2013 {s.end ? timeOf(s.end) : "now"} \u00b7 {PLACE_LABELS[s.place]}</li>
+                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : "now"} · {PLACE_LABELS[s.place]}</li>
                         ))}
                       </ul>
                     </li>
