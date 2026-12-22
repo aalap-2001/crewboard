@@ -579,7 +579,8 @@ service cloud.firestore {
         && request.resource.data.snippet is string && request.resource.data.snippet.size() <= 300
         && request.resource.data.read == false
         && request.resource.data.readAt == null
-        && request.resource.data.emailStatus == 'skipped'
+        // 'pending' asks the "Send notification emails" workflow to email it; that job decides what is really sent.
+        && request.resource.data.emailStatus in ['skipped', 'pending']
         && request.resource.data.createdAt == request.time
         // About a task (people on it), a ticket (open to the whole team) or a leave request (its two people).
         && ((!('ticketId' in request.resource.data) && !('leaveId' in request.resource.data) && !('punchId' in request.resource.data)

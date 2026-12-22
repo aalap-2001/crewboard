@@ -151,7 +151,8 @@ function notify(
     snippet: snippet.slice(0, 300),
     read: false,
     readAt: null,
-    emailStatus: "skipped",
+    // "pending" asks the "Send notification emails" workflow to email it: requests to approvers, replies to the applicant.
+    emailStatus: type === "leave_cancel" ? "skipped" : "pending",
     createdAt: serverTimestamp(),
   });
 }

@@ -654,7 +654,8 @@ function addNotifications(
       snippet: (opts.snippet ?? "").slice(0, 300),
       read: false,
       readAt: null,
-      emailStatus: "skipped",
+      // "pending" asks the "Send notification emails" workflow to email it; only mentions are emailed.
+      emailStatus: mentioned.has(r) ? "pending" : "skipped",
       createdAt: serverTimestamp(),
     });
   }

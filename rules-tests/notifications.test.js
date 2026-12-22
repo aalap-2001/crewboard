@@ -59,6 +59,21 @@ describe("notifications", () => {
     await assertFails(updateDoc(doc(as("mem1"), "notifications/n1"), { snippet: "edited" }));
     await assertFails(updateDoc(doc(as("mem2"), "notifications/n1"), { read: true, readAt: serverTimestamp() }));
   });
+  test("the app can ask for an email but can't claim one was sent", async () => {
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), "leaves/l1"), { applicantId: "mem1", approverId: "mem2", approverIds: ["mem2"], status: "pending" })
+    );
+    const request = (emailStatus) => ({
+      recipientId: "mem2", type: "leave_request", alsoMentioned: false, actorId: "mem1", taskId: "", boardId: "", leaveId: "l1",
+      taskTitle: "Casual leave", boardName: "Leave", source: "leave", commentId: null, snippet: "",
+      read: false, readAt: null, emailStatus, createdAt: serverTimestamp(),
+    });
+    await assertSucceeds(setDoc(doc(as("mem1"), "notifications/l1a"), request("pending")));
+    await assertSucceeds(setDoc(doc(as("mem1"), "notifications/l1b"), request("skipped")));
+    await assertFails(setDoc(doc(as("mem1"), "notifications/l1c"), request("sent")));
+    // Only the applicant can send the approver a request.
+    await assertFails(setDoc(doc(as("admin1", "admin"), "notifications/l1d"), { ...request("pending"), actorId: "admin1" }));
+  });
   test("clients can't create or delete notifications", async () => {
     await assertFails(setDoc(doc(as("mem1"), "notifications/fake"), notif("mem2")));
     await assertFails(deleteDoc(doc(as("mem1"), "notifications/n1")));

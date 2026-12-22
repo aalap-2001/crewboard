@@ -124,9 +124,12 @@ export interface ActivityDoc {
 }
 
 // ---------- Phase 3: notifications ----------
-export type NotificationType = "assigned" | "mentioned";
+export type NotificationType =
+  | "assigned" | "mentioned" | "fixed"
+  | "leave_request" | "leave_decision" | "leave_cancel"
+  | "punch_in" | "punch_out";
 
-/** /notifications/{id} — created only by Cloud Functions; recipient may toggle `read`. */
+/** /notifications/{id} — created by the web app with the change it's about; recipient may toggle `read`. */
 export interface NotificationDoc {
   recipientId: string;
   type: NotificationType;
@@ -137,7 +140,13 @@ export interface NotificationDoc {
   boardId: string;
   taskTitle: string;
   boardName: string;
-  source: "task" | "description" | "comment";
+  source: "task" | "description" | "comment" | "checklist" | "ticket" | "leave" | "punch";
+  /** Set when it's about a ticket (then boardId/taskId are empty). */
+  ticketId?: string;
+  /** Set when it's about a leave request (then boardId/taskId are empty). */
+  leaveId?: string;
+  /** Set when it's about a sign-in or sign-out (then boardId/taskId are empty). */
+  punchId?: string;
   commentId: string | null;
   /** Plain-text excerpt (comment or description), ≤ 280 chars. */
   snippet: string;
@@ -145,4 +154,25 @@ export interface NotificationDoc {
   readAt: Ts;
   emailStatus: "pending" | "sent" | "skipped" | "failed";
   createdAt: Ts;
+}
+
+// ---------- Leave ----------
+export type LeaveType = "casual" | "sick" | "unpaid" | "other" | "wfh";
+export type LeaveStatus = "pending" | "approved" | "declined" | "cancelled";
+
+/** /leaves/{leaveId} (the fields emails need) */
+export interface LeaveDoc {
+  applicantId: string;
+  type: LeaveType;
+  /** Calendar dates "YYYY-MM-DD". */
+  startDate: string;
+  endDate: string;
+  halfDay: boolean;
+  status: LeaveStatus;
+}
+
+/** /leaves/{leaveId}/details/info */
+export interface LeaveDetails {
+  reason: string;
+  decisionComment: string;
 }

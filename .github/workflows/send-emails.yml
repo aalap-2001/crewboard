@@ -1,0 +1,76 @@
+name: Send notification emails
+
+# The free Firebase plan can't run Cloud Functions, so this job emails pending notifications instead.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+# Never two at once, so nobody gets the same email twice.
+concurrency:
+  group: send-emails
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+      GCLOUD_PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+    steps:
+      - name: Check configuration
+        id: config
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+        run: |
+          missing=""
+          for v in GCLOUD_PROJECT APP_URL SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS SMTP_FROM; do
+            [ -z "${!v}" ] && missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Emails are off. Missing Actions settings:$missing"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.ready
+
+      - uses: actions/setup-node@v4
+        if: steps.config.outputs.ready
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Build
+        if: steps.config.outputs.ready
+        run: |
+          npm ci --prefix functions
+          npm --prefix functions run build
+
+      - name: Authenticate to Google Cloud
+        if: steps.config.outputs.ready
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/1015009577762/locations/global/workloadIdentityPools/github/providers/github-actions
+          service_account: github-deployer@crewboard-42ded.iam.gserviceaccount.com
+
+      - name: Send emails
+        if: steps.config.outputs.ready
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+        run: node functions/lib/notifications/sendPending.js

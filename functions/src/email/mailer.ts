@@ -20,6 +20,11 @@ function getTransporter(): Transporter {
   return transporter;
 }
 
+/** Throws if the SMTP server can't be reached or refuses the sign-in. */
+export async function verifySmtp(): Promise<void> {
+  await getTransporter().verify();
+}
+
 /** Accepts "crew@x.com" or "Anything <crew@x.com>" and returns the bare address. */
 function fromAddress(): string {
   const raw = SMTP_FROM.value().trim();
@@ -36,5 +41,6 @@ export async function sendEmail(to: string, email: RenderedEmail): Promise<void>
     html: email.html,
     text: email.text,
   });
-  logger.info("Email sent", { to, subject: email.subject });
+  // No address or subject here: the GitHub Actions logs of a public repo are public.
+  logger.info("Email sent");
 }

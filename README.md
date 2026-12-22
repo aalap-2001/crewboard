@@ -3,7 +3,7 @@
 **Your crew, your board, your flow.**
 
 A task board for your team, built on React + Vite + TypeScript + Tailwind and Firebase
-(Auth, Firestore, Cloud Functions v2 on Node 20, Hosting). Email goes out over SMTP via Nodemailer.
+(Auth, Firestore, Cloud Functions v2 on Node 22, Hosting). Email goes out over SMTP via Nodemailer.
 
 ## Build status
 
@@ -88,15 +88,34 @@ the board. You can mention several people in one comment. Mentions are stored in
 `@[Name](user:<uid>)` (so the preview tab shows chips) and the mentioned ids are saved in
 `mentionedUserIds` on the comment and on the task.
 
-When someone is **assigned** (from the task panel) or **@mentioned**, a Cloud Function creates an in-app
-notification. The bell in the header shows a live unread count; you can mark items read or unread, or
-mark all read. A second function then sends a Crewboard email with who did it, the task title, the board,
-a snippet of the comment or description, and a **View task** button that opens the task directly.
+The web app creates an in-app notification in the same write as the change. The bell in the header shows a
+live unread count; you can mark items read or unread, or mark all read.
+
+The **Send notification emails** GitHub workflow also emails these, usually within 5 to 15 minutes:
+
+| When | Who gets the email |
+|---|---|
+| Someone is **@mentioned** in a task, ticket or comment | The person mentioned (if `emailOnMention` is on) |
+| Someone **applies for leave** or work from home | Every approver they chose |
+| The approver **approves, declines or cancels** it | The person who applied, with the approver's comment |
+
+Everything else (assignments, fixed tickets, withdrawn leave, sign-ins) is in-app only. The app marks
+notifications to email with `emailStatus: "pending"` and the rest with `"skipped"`.
+
+**Setting up the emails (free Spark plan).** In GitHub, open *Settings › Secrets and variables › Actions* and add
+the repository secrets `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM`. Then run
+*Actions › Send notification emails › Run workflow* once to check it. Until the secrets are set, it does nothing.
+
+- `.github/workflows/send-emails.yml` runs every 5 minutes (GitHub often starts it late) and sends whatever is pending.
+- If the mail server is down, notifications stay pending and are retried for 3 days.
+- GitHub pauses scheduled workflows in public repos after 60 days without repo activity; re-enable it in *Actions*.
+- Logs are public in a public repo, so the job prints only counts, ids and error codes.
+
+Cloud Functions aren't deployed. If you move to Blaze, don't deploy `onTaskWritten` or `onCommentWritten`: the web
+app now writes activity and notifications itself, so they would create duplicates.
 
 The rules: you're never notified about your own actions; if one action both assigns and mentions you,
-you get one notification (and one email); deactivated users and people not on the board get nothing; and
-emails follow each person's **Email me when I'm assigned** / **@mentioned** preferences (in-app
-notifications are always on). Mentions added later by editing a comment or description notify only the
+you get one notification (and one email); deactivated users get no email. Mentions added later by editing a comment or description notify only the
 newly mentioned people. Each notification records `emailStatus` (`sent`, `skipped`, or `failed`) so you
 can see in Firestore why an email did or didn't go out.
 
