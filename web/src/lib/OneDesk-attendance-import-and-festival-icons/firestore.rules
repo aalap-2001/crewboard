@@ -1,0 +1,817 @@
+rules_version = '2';
+
+// Crewboard Firestore security rules.
+// Covers /users (phase 1), boards, columns, tasks, comments, activity (phase 2) and
+// notifications (phase 3). Anything not matched is denied by the catch-all at the bottom.
+//
+// Note: user creation, role changes and activation changes are never done from the client.
+// They go through admin-only Cloud Functions (Admin SDK bypasses these rules), which keeps
+// the role custom claim and the mirrored /users.role field in sync.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    // Signed in AND has a /users doc with active == true.
+    // Checked on every request so a deactivated user loses access immediately,
+    // even while their current ID token is still valid.
+    function isActive() {
+      return signedIn()
+        && exists(userPath(request.auth.uid))
+        && get(userPath(request.auth.uid)).data.active == true;
+    }
+
+    // Role is read from the /users doc so self-registered users (no custom claim) work too.
+    function hasRole(roles) {
+      return isActive() && get(userPath(request.auth.uid)).data.role in roles;
+    }
+
+    // Self sign-up: any address, once verified.
+    function allowedEmail() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isAdmin()   { return hasRole(['admin']); }
+    function isManager() { return hasRole(['admin']); } // board management is admin-only
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function validProfile(d) {
+      return d.displayName is string
+        && d.displayName.size() >= 1 && d.displayName.size() <= 80
+        && (d.get('avatarUrl', null) == null
+            || (d.avatarUrl is string && d.avatarUrl.size() <= 500 && d.avatarUrl.matches('^https://.+'))
+            // A small uploaded photo (about 10 KB), stored with the profile.
+            || (d.avatarUrl is string && d.avatarUrl.size() <= 60000 && d.avatarUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')))
+        && d.notificationPrefs is map
+        && d.notificationPrefs.keys().hasOnly(['emailOnAssignment', 'emailOnMention', 'dailyDigest'])
+        && d.notificationPrefs.keys().hasAll(['emailOnAssignment', 'emailOnMention', 'dailyDigest'])
+        && d.notificationPrefs.emailOnAssignment is bool
+        && d.notificationPrefs.emailOnMention is bool
+        && d.notificationPrefs.dailyDigest is bool
+        && d.updatedAt == request.time;
+    }
+
+    // An admin's invite for an email address (doc id = the email, lower-case).
+    function invitePath(email) {
+      return /databases/$(database)/documents/invites/$(email);
+    }
+
+    // New profiles are members, unless an admin invited this (verified) email with a role.
+    function validJoinRole(d) {
+      return (d.role == 'member' && d.invitedBy == null)
+        || (exists(invitePath(d.email))
+            && d.role == get(invitePath(d.email)).data.role
+            && d.invitedBy == get(invitePath(d.email)).data.invitedBy);
+    }
+
+    // ---------- users ----------
+    match /users/{uid} {
+      // Every active teammate can read the directory (needed for assignees and @mentions).
+      // Users can always read their own profile (needed before it exists, at first sign-in).
+      allow read: if isActive() || (signedIn() && request.auth.uid == uid);
+
+      // Self sign-up: a verified user creates their own profile as a member. Never admin.
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && allowedEmail()
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'avatarUrl',
+             'notificationPrefs', 'invitedBy', 'lastInviteSentAt', 'claimsUpdatedAt', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email.lower()
+        && validJoinRole(request.resource.data)
+        && request.resource.data.active == true
+        && request.resource.data.lastInviteSentAt == null
+        && request.resource.data.claimsUpdatedAt == null
+        && request.resource.data.createdAt == request.time
+        && validProfile(request.resource.data);
+
+      allow delete: if false;
+
+      // Users may edit their own profile fields only — never role, active, email or audit fields.
+      allow update: if isActive()
+        && request.auth.uid == uid
+        && changedKeys().hasOnly(['displayName', 'avatarUrl', 'notificationPrefs', 'updatedAt'])
+        && validProfile(request.resource.data);
+
+      // Admins correct a person's name and the details used on the attendance sheet.
+      allow update: if isAdmin()
+        && changedKeys().hasOnly(['displayName', 'employeeId', 'department', 'managerName', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 80
+        && request.resource.data.get('employeeId', '') is string && request.resource.data.get('employeeId', '').size() <= 60
+        && request.resource.data.get('department', '') is string && request.resource.data.get('department', '').size() <= 80
+        && request.resource.data.get('managerName', '') is string && request.resource.data.get('managerName', '').size() <= 80
+        && request.resource.data.updatedAt == request.time;
+
+      // Admins change other people's role and active status from the People page.
+      // Admins can't change their own role or deactivate themselves.
+      allow update: if isAdmin()
+        && request.auth.uid != uid
+        && changedKeys().hasOnly(['role', 'active', 'claimsUpdatedAt', 'updatedAt'])
+        && request.resource.data.role in ['admin', 'member']
+        && request.resource.data.active is bool
+        && request.resource.data.claimsUpdatedAt == request.time
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // ---------- boards ----------
+    function boardPath(boardId) {
+      return /databases/$(database)/documents/boards/$(boardId);
+    }
+    function boardData(boardId)      { return get(boardPath(boardId)).data; }
+    function boardDataAfter(boardId) { return getAfter(boardPath(boardId)).data; }
+    function isBoardMember(boardId)  { return isActive() && request.auth.uid in boardData(boardId).memberIds; }
+    function isBoardManager(boardId) { return isManager() && request.auth.uid in boardData(boardId).memberIds; }
+
+    function validLabels(labels) {
+      return labels is list && labels.size() <= 30;
+    }
+
+    function validBoard(d) {
+      return d.keys().hasOnly(['name', 'description', 'memberIds', 'labels', 'color', 'createdBy', 'createdAt', 'updatedAt'])
+        && (!('color' in d) || d.color in ['slate', 'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'pink'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.description is string && d.description.size() <= 500
+        && d.memberIds is list && d.memberIds.size() >= 1 && d.memberIds.size() <= 100
+        && validLabels(d.labels)
+        && d.updatedAt == request.time;
+    }
+
+    match /boards/{boardId} {
+      // Only members can see a board (list queries must filter memberIds array-contains uid).
+      // Admins (super admins) can see every board so they can join any of them.
+      allow read: if (isActive() && request.auth.uid in resource.data.memberIds) || isAdmin();
+
+      // Admins create boards and must include themselves.
+      allow create: if isManager()
+        && validBoard(request.resource.data)
+        && request.auth.uid in request.resource.data.memberIds
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+
+      // Admins edit anything; members may only edit labels.
+      allow update: if isActive()
+        && (request.auth.uid in resource.data.memberIds || isAdmin())
+        && validBoard(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (isManager() || changedKeys().hasOnly(['labels', 'updatedAt']));
+
+      allow delete: if isManager() && request.auth.uid in resource.data.memberIds;
+
+      // ----- columns -----
+      function validColumn(d) {
+        return d.keys().hasOnly(['name', 'position', 'isDone', 'color', 'createdAt'])
+          && (!('color' in d) || d.color in ['slate', 'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'pink'])
+          && d.name is string && d.name.size() >= 1 && d.name.size() <= 40
+          && d.position is number
+          && d.isDone is bool
+          && d.createdAt is timestamp;
+      }
+
+      match /columns/{columnId} {
+        allow read: if isBoardMember(boardId) || isAdmin();
+        // getAfter() so default columns can be created in the same batch as the board.
+        allow create: if isManager()
+          && request.auth.uid in boardDataAfter(boardId).memberIds
+          && validColumn(request.resource.data);
+        allow update: if validColumn(request.resource.data)
+          && (isBoardManager(boardId) || (isBoardMember(boardId) && changedKeys().hasOnly(['color'])));
+        allow delete: if isBoardManager(boardId);
+      }
+    }
+
+    // ---------- tasks ----------
+    function subsetOf(ids, members) {
+      return ids is list && ids.toSet().difference(members.toSet()).size() == 0;
+    }
+
+    function validTask(d, members) {
+      return d.keys().hasOnly([
+          'boardId', 'columnId', 'position', 'title', 'description', 'priority', 'labelIds', 'dueDate',
+          'assigneeIds', 'mentionedUserIds', 'memberIds', 'checklist', 'attachments', 'done',
+          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId',
+          'commentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.get('deleted', false) is bool
+        && d.get('itemType', 'task') in ['epic', 'feature', 'task', 'story', 'bug']
+        && (d.get('parentId', null) == null || d.get('parentId', null) is string)
+        && d.get('fileCount', 0) is int && d.get('fileCount', 0) >= 0 && d.get('fileCount', 0) <= 50
+        && (d.get('ticketId', null) == null || d.get('ticketId', null) is string)
+        && (d.get('ticketNumber', null) == null || d.get('ticketNumber', null) is int)
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.description is string && d.description.size() <= 20000
+        && d.priority in ['low', 'medium', 'high', 'urgent']
+        && d.labelIds is list && d.labelIds.size() <= 20
+        && (d.dueDate == null || (d.dueDate is string && d.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && d.assigneeIds.size() <= 20 && subsetOf(d.assigneeIds, members)
+        && d.mentionedUserIds.size() <= 100 && subsetOf(d.mentionedUserIds, members)
+        && d.checklist is list && d.checklist.size() <= 100
+        && d.attachments is list && d.attachments.size() <= 50
+        && d.position is number
+        && d.done is bool
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
+    // An item sits under one item on the same board: features under epics, tasks under features,
+    // stories under tasks. Bugs can sit under anything. Epics have no parent.
+    function parentOk(d) {
+      return d.get('parentId', null) == null || parentOkFor(d, d.parentId);
+    }
+
+    function parentOkFor(d, pid) {
+      let p = get(/databases/$(database)/documents/tasks/$(pid)).data;
+      let t = d.get('itemType', 'task');
+      let pt = p.get('itemType', 'task');
+      return pid.matches('^[A-Za-z0-9]+$')
+        && t != 'epic'
+        && p.boardId == d.boardId
+        && (t == 'bug'
+            || (t == 'feature' && pt == 'epic')
+            || (t == 'task' && pt == 'feature')
+            || (t == 'story' && pt == 'task'));
+    }
+
+    // Epics sit in a product; a bug can too, when it isn't already under an item.
+    // Features, tasks and stories belong to a product through the item they're under.
+    function productOk(d) {
+      return d.get('productId', null) == null
+        || (d.productId is string
+            && d.productId.matches('^[A-Za-z0-9]+$')
+            && (d.get('itemType', 'task') == 'epic'
+                || (d.get('itemType', 'task') == 'bug' && d.get('parentId', null) == null))
+            && exists(/databases/$(database)/documents/products/$(d.productId)));
+    }
+
+    function columnExists(boardId, columnId) {
+      return exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(columnId));
+    }
+
+    match /tasks/{taskId} {
+      // memberIds mirrors the board's members (kept in sync by onBoardWritten).
+      // Assignees and mentioned users are always board members, so these branches only
+      // make "My Tasks" queries (assigneeIds / mentionedUserIds array-contains) provable.
+      allow read: if isAdmin() || isActive() && (
+        request.auth.uid in resource.data.memberIds
+        || request.auth.uid in resource.data.assigneeIds
+        || request.auth.uid in resource.data.mentionedUserIds);
+
+      allow create: if isActive()
+        && request.auth.uid in boardData(request.resource.data.boardId).memberIds
+        && request.resource.data.memberIds == boardData(request.resource.data.boardId).memberIds
+        && columnExists(request.resource.data.boardId, request.resource.data.columnId)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.commentCount == 0
+        && request.resource.data.get('deleted', false) == false
+        && parentOk(request.resource.data)
+        && productOk(request.resource.data)
+        && validTask(request.resource.data, request.resource.data.memberIds);
+
+      // memberIds may only change to match the board's members after the same batch
+      // (the client syncs tasks when board members change, replacing onBoardWritten).
+      allow update: if isActive()
+        && (request.auth.uid in resource.data.memberIds || isAdmin())
+        && !changedKeys().hasAny(['boardId', 'createdBy', 'createdAt', 'commentCount'])
+        && (!changedKeys().hasAny(['memberIds'])
+            || request.resource.data.memberIds == boardDataAfter(resource.data.boardId).memberIds)
+        && (!changedKeys().hasAny(['columnId']) || columnExists(resource.data.boardId, request.resource.data.columnId))
+        && (!changedKeys().hasAny(['itemType', 'parentId']) || parentOk(request.resource.data))
+        && (!changedKeys().hasAny(['itemType', 'parentId', 'productId']) || productOk(request.resource.data))
+        // Converting to a ticket: set once, and only to a ticket created from this task in the same write.
+        && (!changedKeys().hasAny(['ticketId', 'ticketNumber'])
+            || (resource.data.get('ticketId', null) == null
+                && existsAfter(/databases/$(database)/documents/tickets/$(request.resource.data.ticketId))
+                && getAfter(/databases/$(database)/documents/tickets/$(request.resource.data.ticketId)).data.get('taskId', null) == taskId
+                && getAfter(/databases/$(database)/documents/tickets/$(request.resource.data.ticketId)).data.number == request.resource.data.ticketNumber))
+        // Only admins delete or reopen (soft delete), and that change is made on its own.
+        && (!changedKeys().hasAny(['deleted', 'deletedBy', 'deletedAt'])
+            || (isAdmin() && changedKeys().hasOnly(['deleted', 'deletedBy', 'deletedAt', 'updatedBy', 'updatedAt'])
+                && ((request.resource.data.deleted == true
+                     && request.resource.data.deletedBy == request.auth.uid && request.resource.data.deletedAt == request.time)
+                    || (request.resource.data.deleted == false
+                     && request.resource.data.deletedBy == null && request.resource.data.deletedAt == null))))
+        // A deleted task is read-only until it's reopened. Membership sync still applies.
+        && (resource.data.get('deleted', false) == false
+            || changedKeys().hasOnly(['deleted', 'deletedBy', 'deletedAt', 'updatedBy', 'updatedAt'])
+            || changedKeys().hasOnly(['memberIds', 'assigneeIds', 'mentionedUserIds', 'updatedBy', 'updatedAt'])
+            || changedKeys().hasOnly(['position', 'updatedBy', 'updatedAt']))
+        && validTask(request.resource.data, request.resource.data.memberIds);
+
+      // Tasks are never deleted one by one (admins soft-delete instead). They're only removed
+      // when an admin has already deleted their whole board.
+      allow delete: if isAdmin() && !exists(boardPath(resource.data.boardId));
+
+      function taskData() {
+        return get(/databases/$(database)/documents/tasks/$(taskId)).data;
+      }
+      function isTaskMember() {
+        return isActive() && request.auth.uid in taskData().memberIds;
+      }
+
+      // ----- comments -----
+      function validCommentBody(d) {
+        return d.body is string && d.body.size() >= 1 && d.body.size() <= 10000
+          && subsetOf(d.mentionedUserIds, taskData().memberIds);
+      }
+
+      match /comments/{commentId} {
+        allow read: if isTaskMember();
+        allow create: if isTaskMember()
+          && request.resource.data.keys().hasOnly(['authorId', 'body', 'mentionedUserIds', 'edited', 'createdAt', 'updatedAt'])
+          && request.resource.data.authorId == request.auth.uid
+          && validCommentBody(request.resource.data)
+          && request.resource.data.edited == false
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        // Only the author can edit or delete their comment.
+        allow update: if isTaskMember()
+          && resource.data.authorId == request.auth.uid
+          && changedKeys().hasOnly(['body', 'mentionedUserIds', 'edited', 'updatedAt'])
+          && validCommentBody(request.resource.data)
+          && request.resource.data.edited == true
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isActive() && resource.data.authorId == request.auth.uid;
+      }
+
+      // ----- uploaded files -----
+      // Stored in Firestore (no Cloud Storage on the free plan): metadata + byte chunks under 1 MB.
+      // Max 5 MB per file, uploaded by task members while the task isn't deleted.
+      match /files/{fileId} {
+        allow read: if isTaskMember() || isAdmin();
+        allow create: if isActive()
+          && request.auth.uid in getAfter(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds
+          && getAfter(/databases/$(database)/documents/tasks/$(taskId)).data.get('deleted', false) == false
+          && request.resource.data.keys().hasOnly(['name', 'size', 'contentType', 'chunkCount', 'uploadedBy', 'createdAt'])
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 200
+          && request.resource.data.contentType is string && request.resource.data.contentType.size() <= 200
+          && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 5242880
+          && request.resource.data.chunkCount is int && request.resource.data.chunkCount >= 1 && request.resource.data.chunkCount <= 6
+          && request.resource.data.uploadedBy == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        // The uploader or an admin can remove a file (recorded in the task's activity).
+        allow delete: if isActive()
+          && (resource.data.uploadedBy == request.auth.uid || isAdmin())
+          && (isTaskMember() || isAdmin())
+          && taskData().get('deleted', false) == false;
+
+        match /chunks/{chunkId} {
+          allow read: if isTaskMember() || isAdmin();
+          // No document lookups here, so a 6-chunk upload stays within the per-request rules limits.
+          // Chunks are only reachable through their file's metadata, which is checked above.
+          allow create: if signedIn()
+            && request.resource.data.keys().hasOnly(['i', 'data', 'uploadedBy'])
+            && request.resource.data.uploadedBy == request.auth.uid
+            && request.resource.data.i == int(chunkId)
+            && int(chunkId) >= 0 && int(chunkId) < 6
+            && request.resource.data.data is bytes
+            && request.resource.data.data.size() <= 900000;
+          allow update: if false;
+          allow delete: if signedIn() && (resource.data.uploadedBy == request.auth.uid || isAdmin());
+        }
+      }
+
+      // ----- activity log -----
+      // Written by the app in the same batch as each change. An entry must name the signed-in
+      // user as the actor, carry the server time, and can never be edited or deleted.
+      match /activity/{eventId} {
+        allow read: if isTaskMember();
+        allow create: if isActive()
+          && request.auth.uid in getAfter(/databases/$(database)/documents/tasks/$(taskId)).data.memberIds
+          && request.resource.data.keys().hasOnly(['type', 'actorId', 'changes', 'commentId', 'createdAt'])
+          && request.resource.data.type in ['created', 'updated', 'commented', 'comment_edited', 'comment_deleted', 'deleted', 'restored']
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.changes is list
+          && request.resource.data.changes.size() <= 50
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- products ----------
+    // Everyone signed in can see the products; only admins add, edit or archive them. Never deleted.
+    // What's inside a product stays private to each item's board members (see /tasks).
+    function validProduct(d) {
+      return d.keys().hasOnly(['name', 'description', 'color', 'archived', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.description is string && d.description.size() <= 2000
+        && d.color in ['slate', 'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'pink']
+        && d.archived is bool
+        && d.updatedAt == request.time;
+    }
+
+    match /products/{productId} {
+      allow read: if isActive();
+      allow create: if isAdmin()
+        && validProduct(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && validProduct(request.resource.data)
+        && !changedKeys().hasAny(['createdBy', 'createdAt']);
+      allow delete: if false;
+    }
+
+    // ---------- dashboard ----------
+    // Admins read task activity across every task (admin dashboard: last update per task).
+    match /{path=**}/activity/{eventId} {
+      allow read: if isAdmin();
+    }
+
+    // ---------- invites ----------
+    // Admins invite people by email; the invited person can read their own invite at first sign-in.
+    match /invites/{email} {
+      allow read: if isAdmin()
+        || (signedIn() && request.auth.token.email_verified == true && request.auth.token.email.lower() == email);
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['email', 'displayName', 'role', 'invitedBy', 'createdAt', 'lastSentAt'])
+        && request.resource.data.email == email
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80
+        && request.resource.data.role in ['admin', 'member']
+        && request.resource.data.invitedBy is string
+        && request.resource.data.lastSentAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // ---------- tickets (bugs, improvements, small jobs) ----------
+    // Shared by the whole team: any active person can read, raise, update and comment.
+    // Tickets are never deleted (set them to Closed or Won't fix instead).
+    function validTicket(d) {
+      return d.keys().hasOnly(['number', 'title', 'description', 'type', 'priority', 'status', 'tags', 'boardId',
+             'reporterId', 'assigneeId', 'fixedById', 'fixedAt', 'fileCount', 'taskId', 'taskBoardId', 'createdAt', 'updatedAt', 'updatedBy'])
+        && (d.get('taskId', null) == null || d.get('taskId', null) is string)
+        && (d.get('taskBoardId', null) == null || d.get('taskBoardId', null) is string)
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.description is string && d.description.size() <= 20000
+        && d.type in ['bug', 'improvement', 'task']
+        && d.priority in ['low', 'medium', 'high', 'urgent']
+        && d.status in ['open', 'in_progress', 'in_review', 'fixed', 'closed', 'wont_fix']
+        && d.tags is list && d.tags.size() <= 10
+        && (d.boardId == null || d.boardId is string)
+        && (d.assigneeId == null || d.assigneeId is string)
+        && (d.fixedById == null || d.fixedById is string)
+        && d.get('fileCount', 0) is int && d.get('fileCount', 0) >= 0 && d.get('fileCount', 0) <= 50
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
+    // Ticket numbers (CB-1, CB-2 …) come from one counter, bumped in the same transaction.
+    match /counters/tickets {
+      allow read: if isActive();
+      allow create: if isActive() && request.resource.data.keys().hasOnly(['next']) && request.resource.data.next == 2;
+      allow update: if isActive() && request.resource.data.keys().hasOnly(['next']) && request.resource.data.next == resource.data.next + 1;
+      allow delete: if false;
+    }
+
+    match /tickets/{ticketId} {
+      function ticketPath() { return /databases/$(database)/documents/tickets/$(ticketId); }
+      function counterPath() { return /databases/$(database)/documents/counters/tickets; }
+
+      allow read: if isActive();
+      allow create: if isActive()
+        && validTicket(request.resource.data)
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.fixedById == null
+        && request.resource.data.createdAt == request.time
+        && ((exists(counterPath()) && request.resource.data.number == get(counterPath()).data.next)
+            || (!exists(counterPath()) && request.resource.data.number == 1))
+        && getAfter(counterPath()).data.next == request.resource.data.number + 1;
+      allow update: if isActive()
+        && validTicket(request.resource.data)
+        && !changedKeys().hasAny(['number', 'reporterId', 'createdAt', 'taskId', 'taskBoardId']);
+      allow delete: if false;
+
+      match /comments/{commentId} {
+        allow read: if isActive();
+        allow create: if isActive()
+          && request.resource.data.keys().hasOnly(['authorId', 'body', 'mentionedUserIds', 'edited', 'createdAt', 'updatedAt'])
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.body is string && request.resource.data.body.size() >= 1 && request.resource.data.body.size() <= 10000
+          && request.resource.data.mentionedUserIds is list && request.resource.data.mentionedUserIds.size() <= 100
+          && request.resource.data.edited == false
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isActive()
+          && resource.data.authorId == request.auth.uid
+          && changedKeys().hasOnly(['body', 'mentionedUserIds', 'edited', 'updatedAt'])
+          && request.resource.data.body is string && request.resource.data.body.size() >= 1 && request.resource.data.body.size() <= 10000
+          && request.resource.data.edited == true
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isActive() && resource.data.authorId == request.auth.uid;
+      }
+
+      match /activity/{eventId} {
+        allow read: if isActive();
+        allow create: if isActive()
+          && existsAfter(ticketPath())
+          && request.resource.data.keys().hasOnly(['type', 'actorId', 'changes', 'commentId', 'createdAt'])
+          && request.resource.data.type in ['created', 'updated', 'commented', 'comment_edited', 'comment_deleted']
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.changes is list && request.resource.data.changes.size() <= 50
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Uploaded screenshots and files: same limits as task files (5 MB, chunks under 1 MB).
+      match /files/{fileId} {
+        allow read: if isActive();
+        allow create: if isActive()
+          && existsAfter(ticketPath())
+          && request.resource.data.keys().hasOnly(['name', 'size', 'contentType', 'chunkCount', 'uploadedBy', 'createdAt'])
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 200
+          && request.resource.data.contentType is string && request.resource.data.contentType.size() <= 200
+          && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 5242880
+          && request.resource.data.chunkCount is int && request.resource.data.chunkCount >= 1 && request.resource.data.chunkCount <= 6
+          && request.resource.data.uploadedBy == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isActive() && (resource.data.uploadedBy == request.auth.uid || isAdmin());
+
+        match /chunks/{chunkId} {
+          allow read: if isActive();
+          allow create: if signedIn()
+            && request.resource.data.keys().hasOnly(['i', 'data', 'uploadedBy'])
+            && request.resource.data.uploadedBy == request.auth.uid
+            && request.resource.data.i == int(chunkId)
+            && int(chunkId) >= 0 && int(chunkId) < 6
+            && request.resource.data.data is bytes
+            && request.resource.data.data.size() <= 900000;
+          allow update: if false;
+          allow delete: if signedIn() && (resource.data.uploadedBy == request.auth.uid || isAdmin());
+        }
+      }
+    }
+
+    // ---------- notifications ----------
+    // Created by Cloud Functions only. Recipients can read theirs and mark them read.
+    match /notifications/{notificationId} {
+      allow read: if isActive() && resource.data.recipientId == request.auth.uid;
+      allow update: if isActive()
+        && resource.data.recipientId == request.auth.uid
+        && changedKeys().hasOnly(['read', 'readAt'])
+        && request.resource.data.read is bool
+        && (request.resource.data.readAt == null || request.resource.data.readAt == request.time);
+      // The app writes a notification in the same batch as an assignment or @mention.
+      // The actor and the recipient must both be on the task (checked against the task after the batch).
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['recipientId', 'type', 'alsoMentioned', 'actorId', 'taskId', 'boardId', 'ticketId', 'leaveId', 'punchId',
+             'taskTitle', 'boardName', 'source', 'commentId', 'snippet', 'read', 'readAt', 'emailStatus', 'createdAt'])
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.recipientId is string
+        && request.resource.data.recipientId != request.auth.uid
+        && request.resource.data.type in ['assigned', 'mentioned', 'fixed', 'leave_request', 'leave_decision', 'leave_cancel', 'punch_in', 'punch_out']
+        && request.resource.data.alsoMentioned is bool
+        && request.resource.data.source in ['task', 'description', 'comment', 'checklist', 'ticket', 'leave', 'punch']
+        && request.resource.data.taskTitle is string && request.resource.data.taskTitle.size() <= 200
+        && request.resource.data.boardName is string && request.resource.data.boardName.size() <= 80
+        && request.resource.data.snippet is string && request.resource.data.snippet.size() <= 300
+        && request.resource.data.read == false
+        && request.resource.data.readAt == null
+        && request.resource.data.emailStatus == 'skipped'
+        && request.resource.data.createdAt == request.time
+        // About a task (people on it), a ticket (open to the whole team) or a leave request (its two people).
+        && ((!('ticketId' in request.resource.data) && !('leaveId' in request.resource.data) && !('punchId' in request.resource.data)
+              && request.resource.data.type in ['assigned', 'mentioned'] && notifyTaskOk(request.resource.data))
+            || (('ticketId' in request.resource.data) && notifyTicketOk(request.resource.data))
+            || (('leaveId' in request.resource.data) && notifyLeaveOk(request.resource.data))
+            || (('punchId' in request.resource.data) && notifyPunchOk(request.resource.data)));
+      allow delete: if false;
+    }
+
+    function notifyTicketOk(d) {
+      return d.ticketId is string
+        && d.taskId == '' && d.boardId == ''
+        && existsAfter(/databases/$(database)/documents/tickets/$(d.ticketId))
+        && exists(userPath(d.recipientId));
+    }
+
+    function isApproverId(l, uid) {
+      return uid == l.approverId || (('approverIds' in l) && l.approverIds.hasAny([uid]));
+    }
+
+    // A leave notification goes between the applicant and one of the chosen approvers, for a request that exists after the batch.
+    function notifyLeaveOk(d) {
+      let l = getAfter(/databases/$(database)/documents/leaves/$(d.leaveId)).data;
+      return d.leaveId is string
+        && d.taskId == '' && d.boardId == ''
+        && existsAfter(/databases/$(database)/documents/leaves/$(d.leaveId))
+        && ((d.type == 'leave_request' && request.auth.uid == l.applicantId && isApproverId(l, d.recipientId))
+            || (d.type == 'leave_cancel' && request.auth.uid == l.applicantId && isApproverId(l, d.recipientId))
+            || (d.type == 'leave_decision' && d.recipientId == l.applicantId
+                && (isApproverId(l, request.auth.uid) || hasRole(['admin']))));
+    }
+
+    // A sign-in or sign-out notification goes from the person who punched to an active admin, for a punch saved in the same batch.
+    function notifyPunchOk(d) {
+      let p = getAfter(/databases/$(database)/documents/punches/$(d.punchId)).data;
+      let r = get(userPath(d.recipientId)).data;
+      return d.punchId is string
+        && d.taskId == '' && d.boardId == ''
+        && existsAfter(/databases/$(database)/documents/punches/$(d.punchId))
+        && p.userId == request.auth.uid
+        && d.type == 'punch_' + p.kind
+        && r.role == 'admin' && r.active == true;
+    }
+
+    // One lookup: the task (as it will be after the batch) has the right board and both people.
+    function notifyTaskOk(d) {
+      let t = getAfter(/databases/$(database)/documents/tasks/$(d.taskId)).data;
+      return t.boardId == d.boardId
+        && request.auth.uid in t.memberIds
+        && d.recipientId in t.memberIds;
+    }
+
+    // ---------- leave ----------
+    // The request itself (who, which days, status) is visible to everyone in the Updates section.
+    // The reason and the approver's comment sit in details/info, readable only by the applicant,
+    // the chosen approver and admins.
+    function validLeave(d) {
+      return d.keys().hasOnly(['applicantId', 'approverId', 'approverIds', 'decidedBy', 'type', 'startDate', 'endDate', 'halfDay', 'status',
+                               'cancelRequested', 'decidedAt', 'createdAt', 'updatedAt'])
+        && d.applicantId is string && d.approverId is string
+        // Several approvers: the list holds the first one, never the applicant, and at most 8 people.
+        && (!('approverIds' in d)
+            || (d.approverIds is list && d.approverIds.size() >= 1 && d.approverIds.size() <= 8
+                && d.approverIds.hasAll([d.approverId]) && !d.approverIds.hasAny([d.applicantId])))
+        && (!('decidedBy' in d) || d.decidedBy is string)
+        && d.type in ['casual', 'sick', 'unpaid', 'other', 'wfh']
+        && d.startDate is string && d.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.endDate is string && d.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.endDate >= d.startDate
+        && d.halfDay is bool && (!d.halfDay || d.startDate == d.endDate)
+        && d.status in ['pending', 'approved', 'declined', 'cancelled']
+        && d.cancelRequested is bool;
+    }
+
+    // One of the people chosen to approve this request (older requests only have approverId).
+    function isLeaveApprover(l) {
+      return request.auth.uid == l.approverId
+        || (('approverIds' in l) && l.approverIds.hasAny([request.auth.uid]));
+    }
+
+    // Today's date in India (UTC+5:30), as YYYY-MM-DD.
+    function todayInIndia() {
+      let t = request.time + duration.value(330, 'm');
+      return string(t.year())
+        + (t.month() < 10 ? '-0' : '-') + string(t.month())
+        + (t.day() < 10 ? '-0' : '-') + string(t.day());
+    }
+
+    match /leaves/{leaveId} {
+      // Private: the person who asked, the people asked to approve, and admins. Nobody else can read a request or its status.
+      allow read: if isActive()
+        && (resource.data.applicantId == request.auth.uid
+            || resource.data.approverId == request.auth.uid
+            || request.auth.uid in resource.data.approverIds
+            || hasRole(['admin']));
+      allow create: if isActive()
+        && validLeave(request.resource.data)
+        && request.resource.data.applicantId == request.auth.uid
+        && request.resource.data.approverId != request.auth.uid
+        && exists(userPath(request.resource.data.approverId))
+        && get(userPath(request.resource.data.approverId)).data.active == true
+        && request.resource.data.status == 'pending'
+        && request.resource.data.cancelRequested == false
+        && request.resource.data.decidedAt == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/leaves/$(leaveId)/details/info);
+      allow update: if isActive()
+        && validLeave(request.resource.data)
+        && !changedKeys().hasAny(['applicantId', 'approverId', 'approverIds', 'type', 'startDate', 'endDate', 'halfDay', 'createdAt'])
+        && request.resource.data.updatedAt == request.time
+        && (
+          // the applicant withdraws a request nobody has decided yet
+          (request.auth.uid == resource.data.applicantId && resource.data.status == 'pending'
+            && !changedKeys().hasAny(['decidedBy'])
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.cancelRequested == resource.data.cancelRequested
+            && request.resource.data.decidedAt == resource.data.decidedAt)
+          // the applicant asks for approved leave to be cancelled, only while none of its days have passed
+          || (resource.data.startDate >= todayInIndia() && request.auth.uid == resource.data.applicantId && resource.data.status == 'approved'
+            && request.resource.data.status == 'approved'
+            && resource.data.cancelRequested == false && request.resource.data.cancelRequested == true
+            && !changedKeys().hasAny(['decidedBy'])
+            && request.resource.data.decidedAt == resource.data.decidedAt)
+          // any one of the chosen approvers decides, and the decision records who made it
+          || (isLeaveApprover(resource.data) && resource.data.status == 'pending'
+            && request.resource.data.status in ['approved', 'declined']
+            && request.resource.data.cancelRequested == false
+            && request.resource.data.decidedBy == request.auth.uid
+            && request.resource.data.decidedAt == request.time)
+          // the approver or an admin cancels approved leave (an admin's own leave: not once a day has passed)
+          || ((request.auth.uid != resource.data.applicantId || resource.data.startDate >= todayInIndia()) && (isLeaveApprover(resource.data) || hasRole(['admin'])) && resource.data.status == 'approved'
+            && request.resource.data.status == 'cancelled'
+            && !changedKeys().hasAny(['decidedBy'])
+            && request.resource.data.cancelRequested == resource.data.cancelRequested
+            && request.resource.data.decidedAt == resource.data.decidedAt)
+        );
+      allow delete: if false;
+
+      match /details/{detailsId} {
+        function parentLeave() { return get(/databases/$(database)/documents/leaves/$(leaveId)).data; }
+
+        allow read: if isActive()
+          && (request.auth.uid == parentLeave().applicantId
+              || isLeaveApprover(parentLeave())
+              || hasRole(['admin']));
+        allow create: if isActive()
+          && detailsId == 'info'
+          && request.auth.uid == getAfter(/databases/$(database)/documents/leaves/$(leaveId)).data.applicantId
+          && request.resource.data.keys().hasOnly(['reason', 'decisionComment'])
+          && request.resource.data.reason is string && request.resource.data.reason.size() <= 1000
+          && request.resource.data.decisionComment == '';
+        allow update: if isActive()
+          && isLeaveApprover(parentLeave())
+          && changedKeys().hasOnly(['decisionComment'])
+          && request.resource.data.decisionComment is string && request.resource.data.decisionComment.size() <= 500;
+        allow delete: if false;
+      }
+    }
+
+    // ---------- birthdays and holidays ----------
+    // Everyone signed in can read them; only admins add, change or remove them.
+    function validAnnouncement(d) {
+      return d.keys().hasOnly(['kind', 'name', 'date', 'month', 'day', 'note', 'updatedBy', 'updatedAt'])
+        && d.kind in ['birthday', 'holiday']
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.note is string && d.note.size() <= 200
+        && d.date is string && d.month is int && d.day is int
+        && ((d.kind == 'holiday' && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.month == 0 && d.day == 0)
+            || (d.kind == 'birthday' && d.date == '' && d.month >= 1 && d.month <= 12 && d.day >= 1 && d.day <= 31))
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if isActive();
+      allow create, update: if hasRole(['admin']) && validAnnouncement(request.resource.data);
+      allow delete: if hasRole(['admin']);
+    }
+
+    // ---------- sign in / sign out ----------
+    // Each sign-in or sign-out is its own record that can never be changed or removed. The working day
+    // resets at 9:15 AM (the app works out the day). Admins read everyone's; everyone else only their own.
+    // Hand-entered or imported attendance (one document per person per day). Admins only; kept forever, never deleted.
+    match /attendanceRecords/{recordId} {
+      allow read: if hasRole(['admin']);
+      allow create, update: if hasRole(['admin'])
+        && request.resource.data.keys().hasOnly(['userId', 'date', 'status', 'leaveType', 'wfh', 'checkIn', 'checkOut', 'remarks', 'updatedBy', 'updatedAt'])
+        && request.resource.data.userId is string
+        && exists(userPath(request.resource.data.userId))
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && recordId == request.resource.data.userId + '_' + request.resource.data.date
+        && request.resource.data.status in ['', 'Present', 'Leave', 'WFH', 'Holiday', 'Weekly Off', 'Absent']
+        && request.resource.data.leaveType is string && request.resource.data.leaveType.size() <= 40
+        && request.resource.data.wfh in ['', 'Yes', 'No']
+        && request.resource.data.checkIn is string && request.resource.data.checkIn.size() <= 20
+        && request.resource.data.checkOut is string && request.resource.data.checkOut.size() <= 20
+        && request.resource.data.remarks is string && request.resource.data.remarks.size() <= 500
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /punches/{punchId} {
+      allow read: if isActive() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isActive()
+        && request.resource.data.keys().hasOnly(['userId', 'kind', 'place', 'day', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.kind in ['in', 'out']
+        && request.resource.data.place in ['office', 'home']
+        && request.resource.data.day is string
+        && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
+    // The earlier once-a-day check-ins are kept for admins and their owners; no new ones are made.
+    match /checkins/{checkinId} {
+      allow read: if isActive() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    // ---------- server-only collections ----------
+    match /_throttle/{id} {
+      allow read, write: if false;
+    }
+
+    // ---------- everything else (enabled in later phases) ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
