@@ -6,8 +6,10 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  where,
   writeBatch,
   type FirestoreError,
+  type Query,
   type Unsubscribe,
   type WriteBatch,
 } from "firebase/firestore";
@@ -29,9 +31,37 @@ const leavesCol = collection(db, "leaves").withConverter(idConverter<LeaveDoc>()
 const leaveRef = (id: string) => doc(db, "leaves", id);
 const detailsRef = (id: string) => doc(db, "leaves", id, "details", "info");
 
-/** Every leave request, newest first. The team is small, so one live list feeds the feed, calendar and balances. */
-export function watchLeaves(onNext: (l: LeaveDoc[]) => void, onError: OnError): Unsubscribe {
-  return onSnapshot(query(leavesCol, orderBy("createdAt", "desc"), limit(400)), (s) => onNext(s.docs.map((d) => d.data())), onError);
+const newestFirst = (a: LeaveDoc, b: LeaveDoc) => (b.createdAt?.toMillis() ?? Number.MAX_SAFE_INTEGER) - (a.createdAt?.toMillis() ?? Number.MAX_SAFE_INTEGER);
+
+/**
+ * Leave requests are private. Admins see every request; everyone else sees only their own and the ones that name them as an
+ * approver (the database rules enforce the same, so a member's list can never include anyone else's leave).
+ */
+export function watchLeaves(isAdmin: boolean, uid: string, onNext: (l: LeaveDoc[]) => void, onError: OnError): Unsubscribe {
+  if (isAdmin) return onSnapshot(query(leavesCol, orderBy("createdAt", "desc"), limit(400)), (s) => onNext(s.docs.map((d) => d.data())), onError);
+  const parts = new Map<string, LeaveDoc[]>();
+  const keys = ["mine", "asked", "askedMany"];
+  const emit = () => {
+    if (parts.size < keys.length) return;
+    const all = new Map<string, LeaveDoc>();
+    parts.forEach((list) => list.forEach((l) => all.set(l.id, l)));
+    onNext([...all.values()].sort(newestFirst));
+  };
+  const listen = (key: string, q: Query<LeaveDoc>) =>
+    onSnapshot(
+      q,
+      (s) => {
+        parts.set(key, s.docs.map((d) => d.data()));
+        emit();
+      },
+      onError
+    );
+  const stops = [
+    listen("mine", query(leavesCol, where("applicantId", "==", uid), limit(400))),
+    listen("asked", query(leavesCol, where("approverId", "==", uid), limit(400))),
+    listen("askedMany", query(leavesCol, where("approverIds", "array-contains", uid), limit(400))),
+  ];
+  return () => stops.forEach((stop) => stop());
 }
 
 /** Only the applicant, the approver and admins may read this (firestore.rules); others get a permission error. */

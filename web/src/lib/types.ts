@@ -35,6 +35,10 @@ export interface UserDoc {
   invitedBy: string | null;
   lastInviteSentAt: Timestamp | null;
   claimsUpdatedAt: Timestamp | null;
+  /** Set by an admin on the People page; they fill the attendance sheet. */
+  employeeId?: string;
+  department?: string;
+  managerName?: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }

@@ -139,6 +139,17 @@ export function setUserAccess(uid: string, patch: Partial<{ role: Role; active: 
   return updateDoc(doc(db, "users", uid), { ...patch, claimsUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() });
 }
 
+/** Admin only: fix a person's name and the details used on the attendance sheet. */
+export function updateUserDetails(uid: string, d: { displayName: string; employeeId: string; department: string; managerName: string }) {
+  return updateDoc(doc(db, "users", uid), {
+    displayName: d.displayName.trim(),
+    employeeId: d.employeeId.trim(),
+    department: d.department.trim(),
+    managerName: d.managerName.trim(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export function watchMyBoards(uid: string, onNext: (boards: BoardDoc[]) => void, onError: OnError): Unsubscribe {
   return onSnapshot(
     query(boardsCol, where("memberIds", "array-contains", uid)),
