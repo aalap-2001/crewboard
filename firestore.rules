@@ -587,16 +587,20 @@ service cloud.firestore {
         && exists(userPath(d.recipientId));
     }
 
-    // A leave notification goes between the applicant and the chosen approver, for a request that exists after the batch.
+    function isApproverId(l, uid) {
+      return uid == l.approverId || (('approverIds' in l) && l.approverIds.hasAny([uid]));
+    }
+
+    // A leave notification goes between the applicant and one of the chosen approvers, for a request that exists after the batch.
     function notifyLeaveOk(d) {
       let l = getAfter(/databases/$(database)/documents/leaves/$(d.leaveId)).data;
       return d.leaveId is string
         && d.taskId == '' && d.boardId == ''
         && existsAfter(/databases/$(database)/documents/leaves/$(d.leaveId))
-        && ((d.type == 'leave_request' && request.auth.uid == l.applicantId && d.recipientId == l.approverId)
-            || (d.type == 'leave_cancel' && request.auth.uid == l.applicantId && d.recipientId == l.approverId)
+        && ((d.type == 'leave_request' && request.auth.uid == l.applicantId && isApproverId(l, d.recipientId))
+            || (d.type == 'leave_cancel' && request.auth.uid == l.applicantId && isApproverId(l, d.recipientId))
             || (d.type == 'leave_decision' && d.recipientId == l.applicantId
-                && (request.auth.uid == l.approverId || hasRole(['admin']))));
+                && (isApproverId(l, request.auth.uid) || hasRole(['admin']))));
     }
 
     // A sign-in or sign-out notification goes from the person who punched to an active admin, for a punch saved in the same batch.
@@ -624,16 +628,27 @@ service cloud.firestore {
     // The reason and the approver's comment sit in details/info, readable only by the applicant,
     // the chosen approver and admins.
     function validLeave(d) {
-      return d.keys().hasOnly(['applicantId', 'approverId', 'type', 'startDate', 'endDate', 'halfDay', 'status',
+      return d.keys().hasOnly(['applicantId', 'approverId', 'approverIds', 'decidedBy', 'type', 'startDate', 'endDate', 'halfDay', 'status',
                                'cancelRequested', 'decidedAt', 'createdAt', 'updatedAt'])
         && d.applicantId is string && d.approverId is string
-        && d.type in ['casual', 'sick', 'unpaid', 'other']
+        // Several approvers: the list holds the first one, never the applicant, and at most 8 people.
+        && (!('approverIds' in d)
+            || (d.approverIds is list && d.approverIds.size() >= 1 && d.approverIds.size() <= 8
+                && d.approverIds.hasAll([d.approverId]) && !d.approverIds.hasAny([d.applicantId])))
+        && (!('decidedBy' in d) || d.decidedBy is string)
+        && d.type in ['casual', 'sick', 'unpaid', 'other', 'wfh']
         && d.startDate is string && d.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.endDate is string && d.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.endDate >= d.startDate
         && d.halfDay is bool && (!d.halfDay || d.startDate == d.endDate)
         && d.status in ['pending', 'approved', 'declined', 'cancelled']
         && d.cancelRequested is bool;
+    }
+
+    // One of the people chosen to approve this request (older requests only have approverId).
+    function isLeaveApprover(l) {
+      return request.auth.uid == l.approverId
+        || (('approverIds' in l) && l.approverIds.hasAny([request.auth.uid]));
     }
 
     // Today's date in India (UTC+5:30), as YYYY-MM-DD.
@@ -660,11 +675,12 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/leaves/$(leaveId)/details/info);
       allow update: if isActive()
         && validLeave(request.resource.data)
-        && !changedKeys().hasAny(['applicantId', 'approverId', 'type', 'startDate', 'endDate', 'halfDay', 'createdAt'])
+        && !changedKeys().hasAny(['applicantId', 'approverId', 'approverIds', 'type', 'startDate', 'endDate', 'halfDay', 'createdAt'])
         && request.resource.data.updatedAt == request.time
         && (
           // the applicant withdraws a request nobody has decided yet
           (request.auth.uid == resource.data.applicantId && resource.data.status == 'pending'
+            && !changedKeys().hasAny(['decidedBy'])
             && request.resource.data.status == 'cancelled'
             && request.resource.data.cancelRequested == resource.data.cancelRequested
             && request.resource.data.decidedAt == resource.data.decidedAt)
@@ -672,15 +688,18 @@ service cloud.firestore {
           || (resource.data.startDate >= todayInIndia() && request.auth.uid == resource.data.applicantId && resource.data.status == 'approved'
             && request.resource.data.status == 'approved'
             && resource.data.cancelRequested == false && request.resource.data.cancelRequested == true
+            && !changedKeys().hasAny(['decidedBy'])
             && request.resource.data.decidedAt == resource.data.decidedAt)
-          // the chosen approver decides
-          || (request.auth.uid == resource.data.approverId && resource.data.status == 'pending'
+          // any one of the chosen approvers decides, and the decision records who made it
+          || (isLeaveApprover(resource.data) && resource.data.status == 'pending'
             && request.resource.data.status in ['approved', 'declined']
             && request.resource.data.cancelRequested == false
+            && request.resource.data.decidedBy == request.auth.uid
             && request.resource.data.decidedAt == request.time)
           // the approver or an admin cancels approved leave (an admin's own leave: not once a day has passed)
-          || ((request.auth.uid != resource.data.applicantId || resource.data.startDate >= todayInIndia()) && (request.auth.uid == resource.data.approverId || hasRole(['admin'])) && resource.data.status == 'approved'
+          || ((request.auth.uid != resource.data.applicantId || resource.data.startDate >= todayInIndia()) && (isLeaveApprover(resource.data) || hasRole(['admin'])) && resource.data.status == 'approved'
             && request.resource.data.status == 'cancelled'
+            && !changedKeys().hasAny(['decidedBy'])
             && request.resource.data.cancelRequested == resource.data.cancelRequested
             && request.resource.data.decidedAt == resource.data.decidedAt)
         );
@@ -691,7 +710,7 @@ service cloud.firestore {
 
         allow read: if isActive()
           && (request.auth.uid == parentLeave().applicantId
-              || request.auth.uid == parentLeave().approverId
+              || isLeaveApprover(parentLeave())
               || hasRole(['admin']));
         allow create: if isActive()
           && detailsId == 'info'
@@ -700,7 +719,7 @@ service cloud.firestore {
           && request.resource.data.reason is string && request.resource.data.reason.size() <= 1000
           && request.resource.data.decisionComment == '';
         allow update: if isActive()
-          && request.auth.uid == parentLeave().approverId
+          && isLeaveApprover(parentLeave())
           && changedKeys().hasOnly(['decisionComment'])
           && request.resource.data.decisionComment is string && request.resource.data.decisionComment.size() <= 500;
         allow delete: if false;
