@@ -18,8 +18,8 @@ function describe(n: NotificationDoc) {
   if (n.type === "punch_in") return "signed in \u00b7";
   if (n.type === "punch_out") return "signed out \u00b7";
   if (n.type === "leave_request") return "asked you to approve";
-  if (n.type === "leave_decision") return "updated your leave:";
-  if (n.type === "leave_cancel") return "sent you a leave update:";
+  if (n.type === "leave_decision") return "updated your request:";
+  if (n.type === "leave_cancel") return "sent you a request update:";
   if (n.type === "fixed") return "marked as fixed:";
   if (n.type === "assigned" && n.source === "checklist") return "assigned you a checklist item on";
   if (n.type === "assigned") return n.alsoMentioned ? "assigned you and mentioned you in" : "assigned you to";
