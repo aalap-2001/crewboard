@@ -76,6 +76,11 @@ export interface ColumnDoc extends WithId {
 export interface ChecklistItem { id: string; text: string; done: boolean; /** Teammate this item is assigned to. */ assigneeId?: string | null }
 export interface Attachment { id: string; url: string; title: string }
 
+/** Work item types. Epics sit at the top; features go under epics, tasks under features, stories under tasks; bugs can go under anything. */
+export const ITEM_TYPES = ["epic", "feature", "task", "story", "bug"] as const;
+export type ItemType = (typeof ITEM_TYPES)[number];
+export const ITEM_TYPE_LABELS: Record<ItemType, string> = { epic: "Epic", feature: "Feature", task: "Task", story: "Story", bug: "Bug" };
+
 export interface TaskDoc extends WithId {
   boardId: string;
   columnId: string;
@@ -91,6 +96,10 @@ export interface TaskDoc extends WithId {
   checklist: ChecklistItem[];
   attachments: Attachment[];
   done: boolean;
+  /** Epic, feature, task, story or bug. Older tasks have none and count as "task". */
+  itemType?: ItemType;
+  /** The item this one sits under (same board), or null. */
+  parentId?: string | null;
   /** Soft delete: only admins can delete, and a deleted task stays (struck through) so it can be reopened. */
   deleted?: boolean;
   deletedBy?: string | null;
@@ -122,7 +131,9 @@ export type ActivityField =
   // ticket fields
   | "status" | "type" | "assignee" | "fixedBy" | "board" | "tags"
   // task ↔ ticket link: "ticket" on a task (converted to CB-n), "task" on a ticket (created from a task)
-  | "ticket" | "task";
+  | "ticket" | "task"
+  // work item type and parent
+  | "itemType" | "parent";
 
 export interface ActivityChange {
   field: ActivityField;
@@ -143,10 +154,9 @@ export interface ActivityDoc extends WithId {
 }
 
 export const DEFAULT_COLUMNS: { name: string; isDone: boolean }[] = [
-  { name: "Backlog", isDone: false },
   { name: "To Do", isDone: false },
   { name: "In Progress", isDone: false },
-  { name: "In Review", isDone: false },
+  { name: "Testing", isDone: false },
   { name: "Done", isDone: true },
 ];
 

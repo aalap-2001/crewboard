@@ -29,10 +29,12 @@ import {
   DEFAULT_COLUMNS,
   type ActivityChange,
   type ActivityDoc,
+  type Attachment,
   type BoardDoc,
   type BoardLabel,
   type ColumnDoc,
   type CommentDoc,
+  type ItemType,
   type NotificationDoc,
   type NotificationPrefs,
   type LabelColor,
@@ -268,6 +270,14 @@ export interface NewTask {
   position: number;
   title: string;
   priority?: Priority;
+  /** Epic, feature, task, story or bug (default task). */
+  itemType?: ItemType;
+  parentId?: string | null;
+  parentTitle?: string;
+  assigneeIds?: string[];
+  dueDate?: string | null;
+  description?: string;
+  attachments?: Attachment[];
 }
 
 export type ActivityEntry = { type: ActivityDoc["type"]; changes: ActivityChange[]; commentId?: string };
@@ -285,29 +295,42 @@ export function logActivity(batch: WriteBatch, uid: string, taskId: string, entr
 
 export async function createTask(uid: string, t: NewTask) {
   const ref = doc(collection(db, "tasks"));
+  const assigneeIds = (t.assigneeIds ?? []).filter((id) => t.board.memberIds.includes(id)).slice(0, 20);
   const batch = writeBatch(db);
   batch.set(ref, {
     boardId: t.board.id,
     columnId: t.columnId,
     position: t.position,
     title: t.title,
-    description: "",
+    description: t.description ?? "",
     priority: t.priority ?? "medium",
     labelIds: [],
-    dueDate: null,
-    assigneeIds: [],
+    dueDate: t.dueDate ?? null,
+    assigneeIds,
     mentionedUserIds: [],
     memberIds: t.board.memberIds,
     checklist: [],
-    attachments: [],
+    attachments: t.attachments ?? [],
     done: t.columnIsDone,
+    itemType: t.itemType ?? "task",
+    parentId: t.parentId ?? null,
     commentCount: 0,
     createdBy: uid,
     updatedBy: uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  logActivity(batch, uid, ref.id, { type: "created", changes: [] });
+  // The first entry records what kind of item it is (and what it sits under), so creation counts as an update.
+  logActivity(batch, uid, ref.id, {
+    type: "created",
+    changes: [
+      { field: "itemType", to: t.itemType ?? "task" },
+      ...(t.parentId ? [{ field: "parent" as const, to: t.parentId, ...(t.parentTitle ? { text: t.parentTitle.slice(0, 200) } : {}) }] : []),
+    ],
+  });
+  if (assigneeIds.length) {
+    addNotifications(batch, uid, { taskId: ref.id, boardId: t.board.id, taskTitle: t.title, boardName: t.board.name }, { assigned: assigneeIds, source: "task" });
+  }
   await batch.commit();
   return ref.id;
 }
@@ -423,7 +446,7 @@ export type TaskPatch = Partial<
   Pick<
     TaskDoc,
     | "columnId" | "position" | "title" | "description" | "priority" | "labelIds" | "dueDate"
-    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done"
+    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId"
   >
 >;
 
@@ -431,11 +454,13 @@ export type TaskPatch = Partial<
  * Saves a task change. Pass the task as it was before (`before`) and the change is also written
  * to the task's Activity log in the same atomic batch. Position-only moves aren't logged.
  */
-export async function updateTask(uid: string, taskId: string, patch: TaskPatch, before?: TaskDoc, boardName?: string) {
+export async function updateTask(uid: string, taskId: string, patch: TaskPatch, before?: TaskDoc, boardName?: string, parentTitle?: string) {
   const batch = writeBatch(db);
   batch.update(doc(db, "tasks", taskId), { ...patch, updatedBy: uid, updatedAt: serverTimestamp() });
   if (before) {
-    const changes = diffTask(before, { ...before, ...patch } as TaskDoc);
+    const changes = diffTask(before, { ...before, ...patch } as TaskDoc).map((c) =>
+      c.field === "parent" && c.to && parentTitle ? { ...c, text: parentTitle.slice(0, 200) } : c
+    );
     if (changes.length) logActivity(batch, uid, taskId, { type: "updated", changes });
     // Notify people newly assigned, or newly @mentioned in the description.
     const assigned = patch.assigneeIds ? patch.assigneeIds.filter((id) => !before.assigneeIds.includes(id)) : [];

@@ -14,7 +14,7 @@ import {
 import { db } from "./firebase";
 import { formatDue } from "./dates";
 import { idConverter } from "./firestore";
-import { PRIORITY_LABELS, type ActivityChange, type ActivityDoc, type Priority, type TaskDoc } from "./types";
+import { ITEM_TYPE_LABELS, PRIORITY_LABELS, type ActivityChange, type ActivityDoc, type ItemType, type Priority, type TaskDoc } from "./types";
 
 type OnError = (err: FirestoreError) => void;
 
@@ -33,8 +33,13 @@ export function watchAllTasks(onNext: (t: TaskDoc[]) => void, onError: OnError):
  */
 export function asUpdate<T extends ActivityDoc>(a: T): T | null {
   if (a.type === "commented") return a;
+  // Creating an epic, feature, task, story or bug (and what it sits under) is an update too.
+  if (a.type === "created") {
+    const made = a.changes.filter((c) => c.field === "itemType" || c.field === "parent");
+    return made.length ? { ...a, changes: made } : null;
+  }
   if (a.type !== "updated") return null;
-  const status = a.changes.filter((c) => c.field === "column");
+  const status = a.changes.filter((c) => c.field === "column" || c.field === "itemType" || c.field === "parent");
   return status.length ? { ...a, changes: status } : null;
 }
 
@@ -167,6 +172,10 @@ function describeChange(c: ActivityChange, n: Names): string {
       );
     case "ticket":
       return `Converted it to ticket ${c.to}`;
+    case "itemType":
+      return c.from ? `Changed the type from ${ITEM_TYPE_LABELS[c.from as ItemType] ?? c.from} to ${ITEM_TYPE_LABELS[c.to as ItemType] ?? c.to}` : "";
+    case "parent":
+      return c.to ? `Put it under ${c.text || "another item"}` : "Took it out from under its parent";
     default:
       return "Updated the task";
   }
@@ -177,8 +186,12 @@ export function describeActivity(a: ActivityDoc, n: Names): string[] {
   const comment = a.changes.find((c) => c.field === "comment")?.text;
   const quote = comment ? `: “${comment}”` : "";
   switch (a.type) {
-    case "created":
-      return ["Created the task"];
+    case "created": {
+      const t = a.changes.find((c) => c.field === "itemType")?.to as ItemType | undefined;
+      const under = a.changes.find((c) => c.field === "parent");
+      const made = `Created the ${t && ITEM_TYPE_LABELS[t] ? ITEM_TYPE_LABELS[t].toLowerCase() : "task"}`;
+      return [under?.to ? `${made} under ${under.text || "another item"}` : made];
+    }
     case "deleted":
       return ["Deleted the task"];
     case "restored":
