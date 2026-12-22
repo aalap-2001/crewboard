@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, Package, Plus } from "lucide-react";
+import { AlertTriangle, Plus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { watchMyBoards, watchTasksFor } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { useColumns } from "@/lib/products";
 import type { BoardDoc, TaskDoc } from "@/lib/types";
 import { Button, Spinner, StateMessage } from "@/components/ui";
-import { ProductModal } from "@/components/products/ProductModal";
-import { ProductsSection } from "@/components/products/ProductsSection";
 import { NewItemModal } from "@/components/tasks/NewItemModal";
 import { TicketList } from "@/components/tasks/TicketList";
 import { MyUpdates } from "@/components/MyUpdates";
@@ -18,21 +16,19 @@ import { PageHeader } from "@/components/PageHeader";
 const TABS = [["tickets", "Tickets"], ["activity", "Activity"]] as const;
 type View = (typeof TABS)[number][0];
 const SUBTITLES: Record<View, string> = {
-  tickets: "Products, and the epics, features, tasks, stories and bugs inside them.",
+  tickets: "Epics, features, tasks, stories and bugs on your boards.",
   activity: "What happened on your tickets.",
 };
 
 export function MyTasksPage() {
-  const { user, role } = useSignedIn();
+  const { user } = useSignedIn();
   const [boards, setBoards] = useState<BoardDoc[]>([]);
   const [creating, setCreating] = useState(false);
-  const [creatingProduct, setCreatingProduct] = useState(false);
   // The tab is in the address (?view=activity), so links and the browser's back button return to it.
   const [params, setParams] = useSearchParams();
   const v = params.get("view");
   // "updates" is the Activity tab's old name; links saved before the rename still work.
   const view: View = v === "activity" || v === "updates" ? "activity" : "tickets";
-  const isAdmin = role === "admin";
 
   useEffect(() => watchMyBoards(user.uid, setBoards, () => undefined), [user.uid]);
 
@@ -43,14 +39,10 @@ export function MyTasksPage() {
         subtitle={SUBTITLES[view]}
         className="mb-5"
         actions={
-          <>
-            {isAdmin && <Button variant="secondary" icon={Package} onClick={() => setCreatingProduct(true)}>New product</Button>}
-            <Button icon={Plus} onClick={() => setCreating(true)}>New ticket</Button>
-          </>
+          <Button icon={Plus} onClick={() => setCreating(true)}>New ticket</Button>
         }
       />
       <NewItemModal open={creating} onClose={() => setCreating(false)} />
-      {isAdmin && <ProductModal open={creatingProduct} onClose={() => setCreatingProduct(false)} />}
 
       <div role="tablist" aria-label="Tasks view" className="flex gap-5 border-b border-slate-200">
         {TABS.map(([t, label]) => (
@@ -70,10 +62,7 @@ export function MyTasksPage() {
         {view === "activity" ? (
           <ActivityTab boards={boards} />
         ) : (
-          <>
-            <ProductsSection onNew={() => setCreatingProduct(true)} />
-            <TicketList boards={boards} />
-          </>
+          <TicketList boards={boards} />
         )}
       </div>
     </>

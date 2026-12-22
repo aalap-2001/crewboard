@@ -4,8 +4,7 @@ import { AlertTriangle, Columns3, Lock, LogIn, SearchX } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { watchTask } from "@/lib/firestore";
-import { ancestorsOf, itemTypeOf, itemUrl, productUrl } from "@/lib/items";
-import { useProducts } from "@/lib/products";
+import { ancestorsOf, itemTypeOf, itemUrl } from "@/lib/items";
 import { ITEM_TYPE_LABELS, type TaskDoc } from "@/lib/types";
 import { BoardContext, type BoardData } from "@/components/board/BoardContext";
 import { taskUrl } from "@/components/board/TaskCard";
@@ -61,11 +60,9 @@ export function ItemPage() {
 }
 
 function Item({ task, data }: { task: TaskDoc; data: BoardData }) {
-  const { byId: productsById } = useProducts();
   const [params] = useSearchParams();
   const type = itemTypeOf(task);
   const trail = ancestorsOf(task, data.tasksById);
-  const product = productsById.get((trail[0] ?? task).productId ?? "");
   const parent = trail[trail.length - 1];
 
   useEffect(() => {
@@ -74,7 +71,6 @@ function Item({ task, data }: { task: TaskDoc; data: BoardData }) {
 
   const crumbs: Crumb[] = [
     { to: "/my-tasks", label: "Tickets" },
-    ...(product ? [{ to: productUrl(product.id), label: product.name, type: "product" as const }] : []),
     ...trail.map((a) => ({ to: itemUrl(a.id), label: a.title, type: itemTypeOf(a) })),
     { label: task.title, type },
   ];
@@ -84,7 +80,6 @@ function Item({ task, data }: { task: TaskDoc; data: BoardData }) {
     from === "my-tasks" ? { to: "/my-tasks", label: "Tickets" }
     : from === "activity" ? { to: "/my-tasks?view=activity", label: "Activity" }
     : parent ? { to: itemUrl(parent.id), label: `${ITEM_TYPE_LABELS[itemTypeOf(parent)].toLowerCase()}: ${parent.title}` }
-    : product ? { to: productUrl(product.id), label: product.name }
     : { to: "/my-tasks", label: "Tickets" };
 
   return (
