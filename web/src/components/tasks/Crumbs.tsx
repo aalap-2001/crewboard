@@ -1,9 +1,9 @@
 import { Link } from "react-router-dom";
-import { ArrowLeft, ChevronRight, Package } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { ITEM_TYPE_LABELS, type ItemType } from "@/lib/types";
 import { ITEM_TYPE_STYLES } from "@/components/ItemType";
 
-export interface Crumb { to?: string; label: string; type?: ItemType | "product" }
+export interface Crumb { to?: string; label: string; type?: ItemType }
 
 /** A back button to the level above, then the whole path; every level is a link. */
 export function CrumbBar({ back, crumbs }: { back: { to: string; label: string }; crumbs: Crumb[] }) {
@@ -15,8 +15,8 @@ export function CrumbBar({ back, crumbs }: { back: { to: string; label: string }
       <nav aria-label="Where this sits">
         <ol className="flex flex-wrap items-center gap-x-1 gap-y-1 text-sm">
           {crumbs.map((c, i) => {
-            const Icon = c.type === "product" ? Package : c.type ? ITEM_TYPE_STYLES[c.type].icon : null;
-            const kind = c.type === "product" ? "Product" : c.type ? ITEM_TYPE_LABELS[c.type] : "";
+            const Icon = c.type ? ITEM_TYPE_STYLES[c.type].icon : null;
+            const kind = c.type ? ITEM_TYPE_LABELS[c.type] : "";
             const body = (
               <>
                 {Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />}

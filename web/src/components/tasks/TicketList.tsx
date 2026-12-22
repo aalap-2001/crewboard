@@ -5,8 +5,8 @@ import { AlertTriangle, AtSign, CircleCheckBig, Lightbulb, Search } from "lucide
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { DUE_GROUP_LABELS, dueGroup, type DueGroup } from "@/lib/dates";
-import { ancestorsOf, itemTypeOf, itemUrl } from "@/lib/items";
-import { useColumns, useMemberTasks, useProducts } from "@/lib/products";
+import { itemTypeOf, itemUrl } from "@/lib/items";
+import { useColumns, useMemberTasks } from "@/lib/products";
 import { watchTickets } from "@/lib/tickets";
 import { useUsers } from "@/lib/users";
 import { ITEM_TYPES, ITEM_TYPE_PLURALS, OPEN_TICKET_STATUSES, TICKET_STATUS_LABELS, ticketKey, type BoardDoc, type ItemType, type Priority, type TicketDoc, type UserDoc } from "@/lib/types";
@@ -28,8 +28,8 @@ interface Row {
   number?: string;
   type: ItemType | "improvement";
   title: string;
-  /** The product it belongs to, straight or through what it sits under. */
-  product?: string;
+  /** Its labels, for example the product or team it belongs to. */
+  labels?: string;
   boardId: string | null;
   status: string;
   priority: Priority;
@@ -56,7 +56,6 @@ function RowType({ type }: { type: Row["type"] }) {
 export function TicketList({ boards: myBoards }: { boards: BoardDoc[] }) {
   const { user, role } = useSignedIn();
   const { byId } = useUsers();
-  const { byId: productsById } = useProducts();
   const isAdmin = role === "admin";
   const { tasks, error: tasksError } = useMemberTasks();
   const [tickets, setTickets] = useState<TicketDoc[] | null>(null);
@@ -67,17 +66,17 @@ export function TicketList({ boards: myBoards }: { boards: BoardDoc[] }) {
   const [q, setQ] = useState("");
   const allBoards = useBoardsList();
   const boardName = useMemo(() => new Map([...allBoards, ...myBoards].map((b) => [b.id, b.name])), [allBoards, myBoards]);
+  const labelName = useMemo(() => new Map([...allBoards, ...myBoards].map((b) => [b.id, new Map(b.labels.map((l) => [l.id, l.name]))])), [allBoards, myBoards]);
   useEffect(() => watchTickets(setTickets, (e) => setTicketsError(errorMessage(e))), []);
   const columns = useColumns((tasks ?? []).map((t) => t.boardId));
 
   const rows = useMemo<Row[]>(() => {
-    const tasksById = new Map((tasks ?? []).map((t) => [t.id, t]));
     const items: Row[] = (tasks ?? []).map((t) => {
       const assigned = t.assigneeIds.includes(user.uid);
       const mentioned = t.mentionedUserIds.includes(user.uid);
       return {
         id: t.id, href: `${itemUrl(t.id)}?from=my-tasks`, type: itemTypeOf(t), title: t.title, boardId: t.boardId,
-        product: productsById.get((ancestorsOf(t, tasksById)[0] ?? t).productId ?? "")?.name,
+        labels: t.labelIds.map((id) => labelName.get(t.boardId)?.get(id)).filter(Boolean).join(", ") || undefined,
         number: t.ticketNumber != null ? ticketKey(t.ticketNumber) : undefined,
         status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, ownerIds: t.assigneeIds,
         done: t.done || !!columns.get(t.columnId)?.isDone, assigned, mentioned, mine: assigned || mentioned, updated: t.updatedAt?.toMillis() ?? 0,
@@ -98,7 +97,7 @@ export function TicketList({ boards: myBoards }: { boards: BoardDoc[] }) {
       const twin = itemById.get(fromTask.get(r.id) ?? "");
       return !twin || twin.done !== r.done || (r.mine && !twin.mine) || (r.assigned && !twin.assigned);
     })];
-  }, [tasks, tickets, columns, productsById, user.uid]);
+  }, [tasks, tickets, columns, labelName, user.uid]);
 
   const inScope = (r: Row, s: Scope) =>
     s === "everyone" ? true : s === "assigned" ? r.assigned : s === "mentioned" ? r.mentioned : r.mine;
@@ -177,7 +176,7 @@ export function TicketList({ boards: myBoards }: { boards: BoardDoc[] }) {
                         <RowType type={r.type} />
                         <span className="min-w-0 flex-1 basis-56">
                           <span className={clsx("block truncate text-sm font-semibold", r.done ? "text-slate-500 line-through" : "text-slate-900")}>{r.title}</span>
-                          <span className="block truncate text-xs text-slate-600">{[r.number, r.product, r.boardId ? boardName.get(r.boardId) : null, r.status].filter(Boolean).join(" · ")}</span>
+                          <span className="block truncate text-xs text-slate-600">{[r.number, r.labels, r.boardId ? boardName.get(r.boardId) : null, r.status].filter(Boolean).join(" · ")}</span>
                         </span>
                         {r.mentioned && !r.assigned && <Badge><AtSign className="mr-1 h-3 w-3" aria-hidden />Mentioned</Badge>}
                         {r.dueDate && <DueChip dueDate={r.dueDate} done={r.done} />}
