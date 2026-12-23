@@ -8,7 +8,7 @@ import { CHILD_TYPES, ancestorsOf, canHaveParent, canHaveProduct, itemUrl, paren
 import { useProducts } from "@/lib/products";
 import { endPosition } from "@/lib/position";
 import { useUsers } from "@/lib/users";
-import { ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_PLURALS, PRIORITIES, PRIORITY_LABELS, type ColumnDoc, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
+import { ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_PLURALS, PRIORITIES, PRIORITY_LABELS, normalizeRole, type ColumnDoc, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
 import { Modal } from "@/components/Modal";
 import { DateButton } from "@/components/DateButton";
 import { ITEM_TYPE_STYLES } from "@/components/ItemType";
@@ -40,7 +40,9 @@ function parseLink(raw: string): URL | null {
 
 /** New epic, feature, task, story or bug on a board, assigned to anyone on that board. */
 export function NewItemModal({ open, onClose, defaultType = "task", productId, defaultBoardId }: { open: boolean; onClose: () => void; defaultType?: ItemType; productId?: string; defaultBoardId?: string }) {
-  const { user } = useSignedIn();
+  const { user, profile } = useSignedIn();
+  // Members add plain tasks and pick a label (a product); admins also create epics, features, stories and bugs.
+  const isAdmin = normalizeRole(profile.role) === "admin";
   const { users } = useUsers();
   const toast = useToast();
   const navigate = useNavigate();
@@ -49,7 +51,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
   // Only boards the person is on can take new items.
   const boards = useMemo(() => allBoards.filter((b) => b.memberIds.includes(user.uid)), [allBoards, user.uid]);
 
-  const [type, setType] = useState<ItemType>(defaultType);
+  const [type, setType] = useState<ItemType>(isAdmin ? defaultType : "task");
   const [title, setTitle] = useState("");
   const [boardId, setBoardId] = useState("");
   const [columnId, setColumnId] = useState("");
@@ -68,7 +70,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
 
   useEffect(() => {
     if (!open) return;
-    setType(defaultType); setTitle(""); setProduct(productId ?? ""); setParentId(""); setAssigneeId(user.uid); setPriority("medium");
+    setType(isAdmin ? defaultType : "task"); setTitle(""); setProduct(productId ?? ""); setParentId(""); setAssigneeId(user.uid); setPriority("medium");
     setDueDate(null); setDescription(""); setLinkUrl(""); setLinkName("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -97,7 +99,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
     const byId = new Map(tasks.map((t) => [t.id, t]));
     return parentCandidates(type, tasks).filter((t) => !product || (ancestorsOf(t, byId)[0] ?? t).productId === product);
   }, [type, tasks, product]);
-  const needsParent = parentRequired(type);
+  const needsParent = isAdmin && parentRequired(type);
   // Epics need a product as soon as there is one to choose.
   const needsProduct = type === "epic" && hasProducts;
   const parentType: ItemType = type === "feature" ? "epic" : type === "task" ? "feature" : "task";
@@ -105,7 +107,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
   const linkBad = !!linkUrl.trim() && !link;
   const blocked = needsParent && candidates.length === 0;
   // Epics and loose bugs record the product; the rest belong to it through their parent.
-  const ownProduct = canHaveProduct(type) && !parentId && product ? product : null;
+  const ownProduct = (isAdmin ? canHaveProduct(type) && !parentId : true) && product ? product : null;
   const canSubmit = !!board && !!columnId && !!title.trim() && !(needsParent && !parentId) && !(needsProduct && !product) && !linkBad && !busy;
 
   const submit = async (e: FormEvent) => {
@@ -144,11 +146,12 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
   };
 
   return (
-    <Modal open={open} onClose={() => !busy && onClose()} size="lg" title="New ticket" description="Pick the type, the product it belongs to and who does it. You can attach documents once it's created.">
+    <Modal open={open} onClose={() => !busy && onClose()} size="lg" title={isAdmin ? "New ticket" : "New task"} description={isAdmin ? "Pick the type, the product it belongs to and who does it. You can attach documents once it's created." : "Pick a label and who does it. You can attach documents once it's created."}>
       {boards.length === 0 ? (
         <p className="text-sm text-slate-600">You aren't on any board yet. Ask an admin to add you to one, then you can create items here.</p>
       ) : (
         <form onSubmit={submit} className="space-y-4">
+          {isAdmin && (
           <div>
             <p className="mb-1.5 text-sm font-medium text-slate-700">Type</p>
             <div role="radiogroup" aria-label="Type" className="grid grid-cols-5 gap-1.5">
@@ -171,6 +174,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
             </div>
             <p className="mt-1.5 text-xs text-slate-500">{HINTS[type]}</p>
           </div>
+          )}
 
           <TextField label="Title" autoFocus required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`e.g. ${type === "bug" ? "Login button does nothing on Safari" : type === "epic" ? "Customer onboarding" : "Short, clear name"}`} />
 
@@ -182,12 +186,12 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
               {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </SelectField>
             {hasProducts && (
-              <SelectField label={needsProduct ? "Product" : "Product (optional)"} value={product} required={needsProduct} onChange={(e) => { setProduct(e.target.value); setParentId(""); }}>
+              <SelectField label={needsProduct ? "Product" : isAdmin ? "Product (optional)" : "Label (optional)"} value={product} required={needsProduct} onChange={(e) => { setProduct(e.target.value); setParentId(""); }}>
                 <option value="">{needsProduct ? "Choose one" : needsParent ? "Any product" : "None"}</option>
                 {activeProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </SelectField>
             )}
-            {canHaveParent(type) && (
+            {isAdmin && canHaveParent(type) && (
               <SelectField
                 label={needsParent ? ITEM_TYPE_LABELS[parentType] : "Goes under (optional)"}
                 value={parentId}
@@ -229,7 +233,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-slate-500">{CHILD_TYPES[type].length ? `Inside a ${ITEM_TYPE_LABELS[type].toLowerCase()} you can add: ${CHILD_TYPES[type].map((t) => ITEM_TYPE_PLURALS[t].toLowerCase()).join(" and ")}.` : ""}</p>
+            <p className="text-xs text-slate-500">{isAdmin && CHILD_TYPES[type].length ? `Inside a ${ITEM_TYPE_LABELS[type].toLowerCase()} you can add: ${CHILD_TYPES[type].map((t) => ITEM_TYPE_PLURALS[t].toLowerCase()).join(" and ")}.` : ""}</p>
             <div className="flex gap-2">
               <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
               <Button type="submit" loading={busy} disabled={!canSubmit}>Create {ITEM_TYPE_LABELS[type].toLowerCase()}</Button>
