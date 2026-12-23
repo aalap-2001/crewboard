@@ -5,6 +5,8 @@ export interface BoardData {
   board: BoardDoc;
   columns: ColumnDoc[];
   tasks: TaskDoc[];
+  /** What the board and list views show: plain tasks (the shared workspace shows everything). */
+  boardTasks: TaskDoc[];
   tasksById: Map<string, TaskDoc>;
   columnsById: Map<string, ColumnDoc>;
   /** Board members in name order (may include deactivated people). */

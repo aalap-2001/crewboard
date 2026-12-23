@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { watchBoard, watchBoardTasks, watchColumns } from "@/lib/firestore";
+import { watchBoard, watchBoardTasks, watchColumns, watchMemberTasks } from "@/lib/firestore";
+import { WORKSPACE_ID, itemTypeOf } from "@/lib/items";
 import { errorMessage } from "@/lib/api";
 import { useUsers } from "@/lib/users";
 import type { BoardDoc, ColumnDoc, TaskDoc, UserDoc } from "@/lib/types";
@@ -27,7 +28,8 @@ export function useBoardData(boardId: string, itemHref?: (id: string) => string)
     const unsubs = [
       watchBoard(boardId, setBoard, onErr),
       watchColumns(boardId, setColumns, onErr),
-      watchBoardTasks(boardId, user.uid, setTasks, onErr),
+      // The shared workspace sees every item I can open (its children can sit on any board).
+      boardId === WORKSPACE_ID ? watchMemberTasks(user.uid, setTasks, onErr) : watchBoardTasks(boardId, user.uid, setTasks, onErr),
     ];
     return () => unsubs.forEach((u) => u());
   }, [boardId, user.uid]);
@@ -44,6 +46,8 @@ export function useBoardData(boardId: string, itemHref?: (id: string) => string)
       board,
       columns,
       tasks: visible,
+      // Epics, features, stories and bugs are not shown on a board, only its plain tasks.
+      boardTasks: board.id === WORKSPACE_ID ? visible : visible.filter((t) => itemTypeOf(t) === "task"),
       tasksById: new Map(visible.map((t) => [t.id, t])),
       columnsById: new Map(columns.map((c) => [c.id, c])),
       members,

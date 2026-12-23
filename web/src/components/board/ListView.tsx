@@ -33,7 +33,7 @@ function searchable(t: TaskDoc) {
 }
 
 export function ListView() {
-  const { board, columns, columnsById, tasks, tasksById, members, usersById } = useBoard();
+  const { board, columns, columnsById, boardTasks: tasks, tasksById, members, usersById } = useBoard();
   const { products, byId: productsById } = useProducts();
   const { user } = useSignedIn();
   const [f, setF] = useState<Filters>(EMPTY);

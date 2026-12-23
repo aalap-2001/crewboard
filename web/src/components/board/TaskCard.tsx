@@ -73,6 +73,7 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
       </Link>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600">
         <PriorityIcon priority={task.priority} />
+        {task.key && <span className="font-mono text-[11px] font-semibold text-slate-500">{task.key}</span>}
         {task.ticketId && task.ticketNumber != null && (
           <Link
             to={`/tickets/${task.ticketId}`}

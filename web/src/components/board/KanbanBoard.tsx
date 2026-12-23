@@ -112,7 +112,7 @@ function AddColumn() {
 }
 
 export function KanbanBoard() {
-  const { board, columns, tasks, tasksById, columnsById, canManage } = useBoard();
+  const { board, columns, boardTasks: tasks, tasksById, columnsById, canManage } = useBoard();
   const { user } = useSignedIn();
   const toast = useToast();
 

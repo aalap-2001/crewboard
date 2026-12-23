@@ -16,7 +16,7 @@ import { SortableTaskCard, TaskCardBody } from "./TaskCard";
 
 /** Add-task form shown at the top of a column; new tasks go to the top of the list. */
 function QuickAdd({ column, onClose }: { column: ColumnDoc; onClose: () => void }) {
-  const { board, tasks } = useBoard();
+  const { board, boardTasks: tasks } = useBoard();
   const { user } = useSignedIn();
   const toast = useToast();
   const [title, setTitle] = useState("");
