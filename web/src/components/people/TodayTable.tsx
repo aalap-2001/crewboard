@@ -5,7 +5,7 @@ import { errorMessage } from "@/lib/api";
 import { holidaySet, watchAnnouncements } from "@/lib/announcements";
 import { todayISO, workdayISO } from "@/lib/dates";
 import { formatRange, isSunday, watchLeaves } from "@/lib/leave";
-import { PLACE_LABELS, formatWorked, sessionsOf, watchPunches, workedMs, type PunchDoc } from "@/lib/punches";
+import { PLACE_LABELS, formatWorked, isSignedIn, sessionsOf, watchPunches, workedMs, type PunchDoc } from "@/lib/punches";
 import { LEAVE_TYPE_LABELS, type AnnouncementDoc, type LeaveDoc, type UserDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { Spinner, StateMessage } from "@/components/ui";
@@ -87,8 +87,8 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         const leave = mine.find((l) => l.type !== "wfh");
         const wfh = mine.find((l) => l.type === "wfh");
         const list = byPerson.get(user.uid) ?? [];
-        const sessions = sessionsOf(list);
-        const open = list.length > 0 && list[list.length - 1].kind === "in";
+        const sessions = sessionsOf(list, now);
+        const open = isSignedIn(list, now);
         const worked = sessions.length ? ` · ${formatWorked(workedMs(sessions, now))} worked` : "";
 
         if (leave) {
@@ -105,7 +105,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         }
         if (sessions.length) {
           const last = sessions[sessions.length - 1];
-          return { user, status: "out", detail: `Signed out ${last.end ? time(last.end) : ""} · ${PLACE_LABELS[last.place]}${worked}` };
+          return { user, status: "out", detail: `${last.auto ? "Auto signed out" : "Signed out"} ${last.end ? time(last.end) : ""} · ${PLACE_LABELS[last.place]}${worked}` };
         }
         if (wfh) return { user, status: "home", detail: "Work from home approved · not signed in yet" };
         if (dayOff) return { user, status: "off", detail: dayOff };
