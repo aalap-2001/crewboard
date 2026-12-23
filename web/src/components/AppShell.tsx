@@ -9,6 +9,9 @@ import { Avatar } from "./Avatar";
 import { ProductsProvider } from "@/lib/products";
 import { UsersProvider } from "@/lib/users";
 import { NotificationBell } from "./NotificationBell";
+import { GlobalSearch } from "./GlobalSearch";
+import { useUsers } from "@/lib/users";
+import { ensureWorkspace, syncWorkspaceMembers } from "@/lib/workspace";
 
 function UserMenu() {
   const { profile, role, signOut } = useSignedIn();
@@ -60,6 +63,26 @@ function UserMenu() {
   );
 }
 
+/** Admins only: keeps the shared workspace (epics, features, stories, bugs) open to every active person. */
+function WorkspaceKeeper() {
+  const { user } = useSignedIn();
+  const { users } = useUsers();
+  const ids = (users ?? []).filter((u) => u.active).map((u) => u.uid).sort().join(",");
+  useEffect(() => {
+    if (!ids) return;
+    const list = ids.split(",");
+    void (async () => {
+      try {
+        await ensureWorkspace(user.uid, list);
+        await syncWorkspaceMembers(user.uid, list);
+      } catch {
+        // Best effort: it tries again next time an admin opens the app.
+      }
+    })();
+  }, [ids, user.uid]);
+  return null;
+}
+
 export function AppShell() {
   const { role } = useSignedIn();
   const { pathname } = useLocation();
@@ -86,6 +109,7 @@ export function AppShell() {
   return (
     <UsersProvider>
     <ProductsProvider>
+    {role === "admin" && <WorkspaceKeeper />}
     <div className="min-h-screen">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">
         Skip to content
@@ -100,11 +124,13 @@ export function AppShell() {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-1.5">
+          <GlobalSearch hotkey className="ml-auto hidden w-72 sm:block" />
+          <div className="flex items-center gap-1.5 max-sm:ml-auto">
             <NotificationBell />
             <UserMenu />
           </div>
         </div>
+        <div className="border-t border-slate-200 px-3 py-1.5 sm:hidden"><GlobalSearch /></div>
         {/* Mobile nav */}
         <nav aria-label="Main" className="flex gap-1 overflow-x-auto border-t border-slate-200 px-3 py-1.5 sm:hidden dark:border-slate-800">
           {nav.map((n) => (
