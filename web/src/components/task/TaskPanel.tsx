@@ -141,7 +141,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
         )}
         <TitleEditor task={task} />
         <p className="mt-1 px-2 text-xs text-slate-500">
-          Created by {name(task.createdBy)} {relativeTime(task.createdAt)} · updated {relativeTime(task.updatedAt)}
+          {task.key && <span className="font-mono font-semibold text-slate-700">{task.key} · </span>}Created by {name(task.createdBy)} {relativeTime(task.createdAt)} · updated {relativeTime(task.updatedAt)}
         </p>
       </div>
   );
@@ -387,7 +387,7 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
         className="absolute inset-y-0 right-0 flex w-full max-w-2xl flex-col bg-white shadow-2xl outline-none dark:bg-slate-900"
       >
         <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
-          <p className="min-w-0 flex-1 truncate text-sm text-slate-500">{board.name}</p>
+          <p className="min-w-0 flex-1 truncate text-sm text-slate-500">{task?.key && <span className="mr-2 font-mono font-semibold text-slate-700">{task.key}</span>}{board.name}</p>
           {task && (
             <Link to={itemUrl(task.id)} className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100">
               <Maximize2 className="h-4 w-4" aria-hidden /> Full page
