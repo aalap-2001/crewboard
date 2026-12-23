@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 import { AlertTriangle, ChevronLeft, Columns3, List, Lock, LogIn, Settings } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { setBoardMembers } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
+import { WORKSPACE_ID, itemUrl } from "@/lib/items";
 import { AvatarStack } from "@/components/Avatar";
 import { BoardContext } from "@/components/board/BoardContext";
 import { useBoardData } from "@/components/board/useBoardData";
@@ -31,6 +32,8 @@ export function BoardPage() {
     return () => { document.title = "OneDesk"; };
   }, [board]);
 
+  // The shared workspace for epics, features, stories and bugs has no board page.
+  if (boardId === WORKSPACE_ID) return <Navigate to={taskId ? itemUrl(taskId) : "/my-tasks"} replace />;
   if (error) return <StateMessage icon={AlertTriangle} tone="error" title="This board couldn't load" body={error} />;
   if (board === null) {
     return (

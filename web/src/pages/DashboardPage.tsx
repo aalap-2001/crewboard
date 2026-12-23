@@ -10,6 +10,7 @@ import { watchAllBoards, watchColumns } from "@/lib/firestore";
 import { relativeTime, formatDateTime } from "@/lib/format";
 import { useUserName, useUsers } from "@/lib/users";
 import { itemTypeOf } from "@/lib/items";
+import { WORKSPACE_STUB } from "@/lib/workspace";
 import { OPEN_TICKET_STATUSES, PRIORITY_LABELS, ticketKey, type ActivityDoc, type BoardDoc, type ColumnDoc, type Priority, type TaskDoc, type TicketDoc, type UserDoc } from "@/lib/types";
 import { StatusBadge, TypeIcon } from "@/components/tickets/TicketBits";
 import { Avatar } from "@/components/Avatar";
@@ -106,8 +107,10 @@ export function DashboardPage() {
     return () => unsubs.forEach((u) => u());
   }, []);
 
-  const columns = useColumns(boards);
-  const boardsById = useMemo(() => new Map(boards.map((b) => [b.id, b])), [boards]);
+  // Epics, features, stories and bugs sit in the shared workspace, which is not in the board list.
+  const withWorkspace = useMemo(() => [...boards, WORKSPACE_STUB], [boards]);
+  const columns = useColumns(withWorkspace);
+  const boardsById = useMemo(() => new Map(withWorkspace.map((b) => [b.id, b])), [withWorkspace]);
   const tasksById = useMemo(() => new Map((tasks ?? []).map((t) => [t.id, t])), [tasks]);
   const names: Names = useMemo(() => {
     const labels = new Map(boards.flatMap((b) => b.labels.map((l) => [l.id, l.name] as const)));

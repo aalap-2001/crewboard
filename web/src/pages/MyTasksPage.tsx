@@ -6,11 +6,13 @@ import { useSignedIn } from "@/auth/AuthProvider";
 import { watchMyBoards, watchTasksFor } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { useColumns } from "@/lib/products";
+import { WORKSPACE_STUB } from "@/lib/workspace";
 import type { BoardDoc, TaskDoc } from "@/lib/types";
 import { Button, Spinner, StateMessage } from "@/components/ui";
 import { ProductModal } from "@/components/products/ProductModal";
 import { ProductsSection } from "@/components/products/ProductsSection";
 import { NewItemModal } from "@/components/tasks/NewItemModal";
+import { KeyBackfill } from "@/components/tasks/KeyBackfill";
 import { TicketList } from "@/components/tasks/TicketList";
 import { MyUpdates } from "@/components/MyUpdates";
 import { PageHeader } from "@/components/PageHeader";
@@ -50,6 +52,7 @@ export function MyTasksPage() {
           </>
         }
       />
+      {isAdmin && <KeyBackfill />}
       <NewItemModal open={creating} onClose={() => setCreating(false)} />
       {isAdmin && <ProductModal open={creatingProduct} onClose={() => setCreatingProduct(false)} />}
 
@@ -93,7 +96,7 @@ function ActivityTab({ boards }: { boards: BoardDoc[] }) {
     return () => unsubs.forEach((u) => u());
   }, [user.uid]);
 
-  const boardName = useMemo(() => new Map(boards.map((b) => [b.id, b.name])), [boards]);
+  const boardName = useMemo(() => new Map([...boards.map((b) => [b.id, b.name] as const), [WORKSPACE_STUB.id, WORKSPACE_STUB.name] as const]), [boards]);
   // Each once, and only from boards I can still open.
   const tasks = useMemo(
     () => [...new Map([...(assigned ?? []), ...(mentioned ?? [])].map((t) => [t.id, t])).values()].filter((t) => boardName.has(t.boardId) && !t.deleted),
