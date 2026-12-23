@@ -126,7 +126,7 @@ export function TicketPage() {
             </div>
             <TitleEditor ticket={ticket} onSave={(title) => void save({ title })} />
             <p className="mt-1 text-xs text-slate-600">
-              Reported by {name(ticket.reporterId)} {relativeTime(ticket.createdAt)} · updated {relativeTime(ticket.updatedAt)}
+              Owner: {name(ticket.reporterId)} {relativeTime(ticket.createdAt)} · updated {relativeTime(ticket.updatedAt)}
             </p>
             <div className="mt-5">
               <DescriptionEditor ticket={ticket} people={people} onSave={(description, mentioned) => save({ description, mentioned })} />
@@ -196,7 +196,7 @@ export function TicketPage() {
                 </Link>
               </Detail>
             )}
-            <Detail label="Reporter">{name(ticket.reporterId)}</Detail>
+            <Detail label="Owner">{name(ticket.reporterId)}</Detail>
             <Detail label="Created">{formatDateTime(ticket.createdAt)}</Detail>
             <Detail label="Updated">{formatDateTime(ticket.updatedAt)}</Detail>
             {ticket.fixedAt && <Detail label="Fixed">{formatDateTime(ticket.fixedAt)}</Detail>}

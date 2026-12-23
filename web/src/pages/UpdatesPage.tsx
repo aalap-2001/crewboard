@@ -4,7 +4,7 @@ import { useSignedIn } from "@/auth/AuthProvider";
 import { downloadAnnouncementsXlsx, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
 import { todayISO, workdayISO } from "@/lib/dates";
-import { PLACE_LABELS, formatWorked, punch, sessionsOf, watchPunches, workedMs, type PunchDoc, type PunchPlace } from "@/lib/punches";
+import { PLACE_LABELS, formatWorked, isSignedIn, punch, sessionsOf, watchPunches, workedMs, type PunchDoc, type PunchPlace } from "@/lib/punches";
 import { approversOf, leaveBalance, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
@@ -76,14 +76,14 @@ export function UpdatesPage() {
 
   const today = todayISO();
   const mine = useMemo(() => punches.filter((p) => p.userId === user.uid), [punches, user.uid]);
-  const signedIn = mine.length > 0 && mine[mine.length - 1].kind === "in";
+  const signedIn = isSignedIn(mine, tick);
   const adminIds = useMemo(() => (users ?? []).filter((u) => u.role === "admin" && u.active).map((u) => u.uid), [users]);
   const timeOf = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const byPerson = useMemo(() => {
     const m = new Map<string, PunchDoc[]>();
     for (const p of punches) m.set(p.userId, [...(m.get(p.userId) ?? []), p]);
-    return [...m.entries()].map(([uid, list]) => ({ uid, sessions: sessionsOf(list), open: list[list.length - 1].kind === "in" }));
-  }, [punches]);
+    return [...m.entries()].map(([uid, list]) => ({ uid, sessions: sessionsOf(list, tick), open: isSignedIn(list, tick) }));
+  }, [punches, tick]);
   async function doPunch() {
     setPunching(true);
     try {
@@ -167,7 +167,7 @@ export function UpdatesPage() {
                       </div>
                       <ul className="mt-0.5 space-y-0.5 pl-4 text-xs text-slate-500">
                         {sessions.map((s, k) => (
-                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : "now"} · {PLACE_LABELS[s.place]}</li>
+                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : "now"} · {PLACE_LABELS[s.place]}{s.auto ? " · auto signed out after 9 hours" : ""}</li>
                         ))}
                       </ul>
                     </li>
