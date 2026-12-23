@@ -200,7 +200,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'boardId', 'columnId', 'position', 'title', 'description', 'priority', 'labelIds', 'dueDate',
           'assigneeIds', 'mentionedUserIds', 'memberIds', 'checklist', 'attachments', 'done',
-          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId', 'useCases',
+          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId', 'useCases', 'key', 'number',
           'commentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && d.get('deleted', false) is bool
         && d.get('itemType', 'task') in ['epic', 'feature', 'task', 'story', 'bug']
@@ -217,6 +217,7 @@ service cloud.firestore {
         && d.mentionedUserIds.size() <= 100 && subsetOf(d.mentionedUserIds, members)
         && d.checklist is list && d.checklist.size() <= 100
         && d.get('useCases', []) is list && d.get('useCases', []).size() <= 30
+        && (!('key' in d) || (d.key is string && d.key.matches('^[A-Z]{2}-[0-9]{1,9}$') && d.get('number', 0) is int && d.get('number', 0) >= 1))
         && d.attachments is list && d.attachments.size() <= 50
         && d.position is number
         && d.done is bool
@@ -224,8 +225,23 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
-    // An item sits under one item on the same board: features under epics, tasks under features,
-    // stories under tasks. Bugs can sit under anything. Epics have no parent.
+    // An item sits under one item: features under epics, tasks under features, stories under tasks.
+    // Bugs can sit under anything. Epics have no parent. Both on the same board, unless one of them is in
+    // the shared workspace (epics, features, stories and bugs have no board of their own).
+    //
+    // The ID (EP-3, FT-7, TK-12, ST-4, BG-9): the next number of its type, taken from a counter in the same write.
+    function kindOf(d) {
+      return {'epic': 'EP', 'feature': 'FT', 'task': 'TK', 'story': 'ST', 'bug': 'BG'}[d.get('itemType', 'task')];
+    }
+    function counterOf(d) {
+      return /databases/$(database)/documents/counters/$(kindOf(d));
+    }
+    function keyOk(d) {
+      return d.key == kindOf(d) + '-' + string(d.number)
+        && ((exists(counterOf(d)) && d.number == get(counterOf(d)).data.next) || (!exists(counterOf(d)) && d.number == 1))
+        && getAfter(counterOf(d)).data.next == d.number + 1;
+    }
+
     function parentOk(d) {
       return d.get('parentId', null) == null || parentOkFor(d, d.parentId);
     }
@@ -236,7 +252,7 @@ service cloud.firestore {
       let pt = p.get('itemType', 'task');
       return pid.matches('^[A-Za-z0-9]+$')
         && t != 'epic'
-        && p.boardId == d.boardId
+        && (p.boardId == d.boardId || d.boardId == 'workspace' || p.boardId == 'workspace')
         && (t == 'bug'
             || (t == 'feature' && pt == 'epic')
             || (t == 'task' && pt == 'feature')
@@ -276,6 +292,7 @@ service cloud.firestore {
         && request.resource.data.get('deleted', false) == false
         && parentOk(request.resource.data)
         && productOk(request.resource.data)
+        && (!('key' in request.resource.data) || keyOk(request.resource.data))
         && validTask(request.resource.data, request.resource.data.memberIds);
 
       // memberIds may only change to match the board's members after the same batch
@@ -288,6 +305,11 @@ service cloud.firestore {
         && (!changedKeys().hasAny(['columnId']) || columnExists(resource.data.boardId, request.resource.data.columnId))
         && (!changedKeys().hasAny(['itemType', 'parentId']) || parentOk(request.resource.data))
         && (!changedKeys().hasAny(['itemType', 'parentId', 'productId']) || productOk(request.resource.data))
+        // An older item gets its ID once, from an admin, with the counter bumped in the same write.
+        && (!changedKeys().hasAny(['key', 'number'])
+            || (isAdmin() && !('key' in resource.data)
+                && changedKeys().hasOnly(['key', 'number', 'updatedBy', 'updatedAt'])
+                && keyOk(request.resource.data)))
         // Converting to a ticket: set once, and only to a ticket created from this task in the same write.
         && (!changedKeys().hasAny(['ticketId', 'ticketNumber'])
             || (resource.data.get('ticketId', null) == null
@@ -464,6 +486,16 @@ service cloud.firestore {
         && d.get('fileCount', 0) is int && d.get('fileCount', 0) >= 0 && d.get('fileCount', 0) <= 50
         && d.updatedBy == request.auth.uid
         && d.updatedAt == request.time;
+    }
+
+    // Item IDs (EP-1, FT-1, TK-1, ST-1, BG-1): one counter per type, bumped in the same write as the item.
+    match /counters/{kind} {
+      allow read: if isActive() && kind in ['EP', 'FT', 'TK', 'ST', 'BG'];
+      allow create: if isActive() && kind in ['EP', 'FT', 'TK', 'ST', 'BG']
+        && request.resource.data.keys().hasOnly(['next']) && request.resource.data.next == 2;
+      allow update: if isActive() && kind in ['EP', 'FT', 'TK', 'ST', 'BG']
+        && request.resource.data.keys().hasOnly(['next']) && request.resource.data.next == resource.data.next + 1;
+      allow delete: if false;
     }
 
     // Ticket numbers (CB-1, CB-2 …) come from one counter, bumped in the same transaction.
