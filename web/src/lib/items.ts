@@ -27,6 +27,9 @@ export function isValidParent(type: ItemType, parent: Pick<TaskDoc, "itemType">)
 /** Epics, and bugs that aren't under an item, sit straight in a product. The rest belong to one through their parent. */
 export const canHaveProduct = (type: ItemType) => type === "epic" || type === "bug";
 
+/** A story can hold this many use cases (the database rules enforce the same limit). */
+export const MAX_USE_CASES = 30;
+
 /** The full page for an item. */
 export const itemUrl = (id: string) => `/items/${id}`;
 export const productUrl = (id: string) => `/products/${id}`;

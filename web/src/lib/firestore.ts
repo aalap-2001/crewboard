@@ -37,6 +37,7 @@ import {
   type ItemType,
   type NotificationDoc,
   type NotificationPrefs,
+  type UseCase,
   type LabelColor,
   type Priority,
   type ProductDoc,
@@ -298,6 +299,8 @@ export interface NewTask {
   dueDate?: string | null;
   description?: string;
   attachments?: Attachment[];
+  /** Stories: the use cases it covers. */
+  useCases?: UseCase[];
 }
 
 export type ActivityEntry = { type: ActivityDoc["type"]; changes: ActivityChange[]; commentId?: string };
@@ -331,6 +334,7 @@ export async function createTask(uid: string, t: NewTask) {
     memberIds: t.board.memberIds,
     checklist: [],
     attachments: t.attachments ?? [],
+    ...(t.useCases?.length ? { useCases: t.useCases } : {}),
     done: t.columnIsDone,
     itemType: t.itemType ?? "task",
     parentId: t.parentId ?? null,
@@ -348,6 +352,7 @@ export async function createTask(uid: string, t: NewTask) {
       { field: "itemType", to: t.itemType ?? "task" },
       ...(t.parentId ? [{ field: "parent" as const, to: t.parentId, ...(t.parentTitle ? { text: t.parentTitle.slice(0, 200) } : {}) }] : []),
       ...(t.productId ? [{ field: "product" as const, to: t.productId, ...(t.productName ? { text: t.productName } : {}) }] : []),
+      ...(t.useCases ?? []).map((u) => ({ field: "useCases" as const, action: "added" as const, text: u.title })),
     ],
   });
   if (assigneeIds.length) {
@@ -468,7 +473,7 @@ export type TaskPatch = Partial<
   Pick<
     TaskDoc,
     | "columnId" | "position" | "title" | "description" | "priority" | "labelIds" | "dueDate"
-    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId" | "productId"
+    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId" | "productId" | "useCases"
   >
 >;
 

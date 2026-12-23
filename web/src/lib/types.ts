@@ -86,6 +86,13 @@ export type ItemType = (typeof ITEM_TYPES)[number];
 export const ITEM_TYPE_LABELS: Record<ItemType, string> = { epic: "Epic", feature: "Feature", task: "Task", story: "Story", bug: "Bug" };
 export const ITEM_TYPE_PLURALS: Record<ItemType, string> = { epic: "Epics", feature: "Features", task: "Tasks", story: "Stories", bug: "Bugs" };
 
+/** One use case of a story: a title and the steps and expected result. */
+export interface UseCase {
+  id: string;
+  title: string;
+  details: string;
+}
+
 export interface TaskDoc extends WithId {
   boardId: string;
   columnId: string;
@@ -113,6 +120,8 @@ export interface TaskDoc extends WithId {
   deletedAt?: Timestamp | null;
   /** Number of uploaded files (tasks/{id}/files). */
   fileCount?: number;
+  /** Stories: the use cases it covers. Copying one from another story makes an independent copy. */
+  useCases?: UseCase[];
   /** Set when the task was converted to a ticket (the task stays; both link to each other). */
   ticketId?: string | null;
   ticketNumber?: number | null;
@@ -152,7 +161,9 @@ export type ActivityField =
   // task ↔ ticket link: "ticket" on a task (converted to CB-n), "task" on a ticket (created from a task)
   | "ticket" | "task"
   // work item type and parent
-  | "itemType" | "parent" | "product";
+  | "itemType" | "parent" | "product"
+  // a story's use cases
+  | "useCases";
 
 export interface ActivityChange {
   field: ActivityField;
@@ -160,7 +171,7 @@ export interface ActivityChange {
   to?: string | null;
   added?: string[];
   removed?: string[];
-  action?: "added" | "removed" | "checked" | "unchecked" | "renamed" | "assigned" | "unassigned";
+  action?: "added" | "removed" | "checked" | "unchecked" | "renamed" | "assigned" | "unassigned" | "edited";
   text?: string;
 }
 
