@@ -51,7 +51,10 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
   // Only boards the person is on can take new items.
   const boards = useMemo(() => allBoards.filter((b) => b.memberIds.includes(user.uid)), [allBoards, user.uid]);
 
-  const [type, setType] = useState<ItemType>(isAdmin ? defaultType : "task");
+  // Admins create epics, features, stories and bugs here (plain tasks are added on the boards); members only add tasks.
+  const types = ITEM_TYPES.filter((t) => t !== "task");
+  const startType: ItemType = isAdmin ? (defaultType === "task" ? "epic" : defaultType) : "task";
+  const [type, setType] = useState<ItemType>(startType);
   const [title, setTitle] = useState("");
   const [boardId, setBoardId] = useState("");
   const [columnId, setColumnId] = useState("");
@@ -70,7 +73,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
 
   useEffect(() => {
     if (!open) return;
-    setType(isAdmin ? defaultType : "task"); setTitle(""); setProduct(productId ?? ""); setParentId(""); setAssigneeId(user.uid); setPriority("medium");
+    setType(startType); setTitle(""); setProduct(productId ?? ""); setParentId(""); setAssigneeId(user.uid); setPriority("medium");
     setDueDate(null); setDescription(""); setLinkUrl(""); setLinkName("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -154,8 +157,8 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
           {isAdmin && (
           <div>
             <p className="mb-1.5 text-sm font-medium text-slate-700">Type</p>
-            <div role="radiogroup" aria-label="Type" className="grid grid-cols-5 gap-1.5">
-              {ITEM_TYPES.map((t) => {
+            <div role="radiogroup" aria-label="Type" className="grid grid-cols-4 gap-1.5">
+              {types.map((t) => {
                 const { icon: Icon, cls } = ITEM_TYPE_STYLES[t];
                 return (
                   <button
