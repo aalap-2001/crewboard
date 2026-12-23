@@ -14,7 +14,7 @@ import { useToast } from "@/components/Toast";
 import { Alert, Badge, Button, Spinner, StateMessage } from "@/components/ui";
 
 /**
- * Every product as a card at the top of the Tasks page: my open tickets and everyone's, per product.
+ * Every product as a card at the top of the Tickets page: my open tickets and everyone's, per product.
  * Click a card to show only that product in the list below.
  */
 export function ProductsSection({ onNew, selected, onSelect }: { onNew: () => void; selected: string | null; onSelect: (id: string | null) => void }) {
