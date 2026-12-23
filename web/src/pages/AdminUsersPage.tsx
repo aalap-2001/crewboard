@@ -10,9 +10,11 @@ import { Avatar } from "@/components/Avatar";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
 import { PageHeader } from "@/components/PageHeader";
+import { TodayTable } from "@/components/people/TodayTable";
 import { Badge, Button, SelectField, Spinner, StateMessage, TextField } from "@/components/ui";
 
 type StatusFilter = "all" | "active" | "deactivated";
+type Tab = "today" | "manage";
 
 export function AdminUsersPage() {
   const { profile: me } = useSignedIn();
@@ -25,6 +27,7 @@ export function AdminUsersPage() {
   const [pending, setPending] = useState<Record<string, string>>({}); // uid → action label
   const [confirmTarget, setConfirmTarget] = useState<UserDoc | null>(null);
   const [editTarget, setEditTarget] = useState<UserDoc | null>(null);
+  const [tab, setTab] = useState<Tab>("today");
 
   const [invites, setInvites] = useState<InviteDoc[]>([]);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -91,6 +94,25 @@ export function AdminUsersPage() {
         className="mb-4"
       />
 
+      <div role="tablist" aria-label="People views" className="mb-5 inline-flex rounded-xl bg-slate-100 p-1">
+        {([["today", "Today"], ["manage", "Manage people"]] as [Tab, string][]).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition ${tab === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "today" && (users ? <TodayTable users={users} /> : loadError ? <StateMessage icon={AlertTriangle} tone="error" title="People couldn't load" body={loadError} /> : <div className="grid place-items-center py-16"><Spinner /></div>)}
+
+      {tab === "manage" && (
+      <>
       <div className="flex gap-3 rounded-xl bg-white p-4 text-sm text-slate-600 ring-1 ring-slate-200">
         <Info className="h-5 w-5 shrink-0 text-brand-600" aria-hidden />
         <p>
@@ -191,6 +213,8 @@ export function AdminUsersPage() {
       </div>
 
       {pendingInvites.length > 0 && <PendingInvites invites={pendingInvites} />}
+      </>
+      )}
 
       <EditPersonModal person={editTarget} onClose={() => setEditTarget(null)} />
 
