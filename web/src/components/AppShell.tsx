@@ -69,7 +69,7 @@ export function AppShell() {
   }, [wide, pathname]);
   const nav = [
     { to: "/", label: "Boards", icon: LayoutGrid, show: true, match: (p: string) => p === "/" || p.startsWith("/boards") },
-    { to: "/my-tasks", label: "Tasks", icon: CircleCheckBig, show: true, match: (p: string) => ["/my-tasks", "/products", "/items", "/tickets"].some((x) => p.startsWith(x)) },
+    { to: "/my-tasks", label: "Tickets", icon: CircleCheckBig, show: true, match: (p: string) => ["/my-tasks", "/products", "/items", "/tickets"].some((x) => p.startsWith(x)) },
     { to: "/updates", label: "Updates", icon: CalendarDays, show: true, match: (p: string) => p.startsWith("/updates") },
     { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, show: role === "admin", match: (p: string) => p.startsWith("/dashboard") },
     { to: "/admin/users", label: "People", icon: Users, show: role === "admin", match: (p: string) => p.startsWith("/admin") },
