@@ -8,7 +8,8 @@ import { CHILD_TYPES, ancestorsOf, canHaveParent, canHaveProduct, itemUrl, paren
 import { useProducts } from "@/lib/products";
 import { endPosition } from "@/lib/position";
 import { useUsers } from "@/lib/users";
-import { ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_PLURALS, PRIORITIES, PRIORITY_LABELS, normalizeRole, type ColumnDoc, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
+import { ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_PLURALS, PRIORITIES, PRIORITY_LABELS, normalizeRole, type ColumnDoc, type ItemType, type Priority, type TaskDoc, type UseCase } from "@/lib/types";
+import { UseCaseEditor } from "@/components/task/UseCases";
 import { Modal } from "@/components/Modal";
 import { DateButton } from "@/components/DateButton";
 import { ITEM_TYPE_STYLES } from "@/components/ItemType";
@@ -65,6 +66,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
   const [priority, setPriority] = useState<Priority>("medium");
   const [dueDate, setDueDate] = useState<string | null>(null);
   const [description, setDescription] = useState("");
+  const [useCases, setUseCases] = useState<UseCase[]>([]);
   const [linkUrl, setLinkUrl] = useState("");
   const [linkName, setLinkName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -111,7 +113,8 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
   const blocked = needsParent && candidates.length === 0;
   // Epics and loose bugs record the product; the rest belong to it through their parent.
   const ownProduct = (isAdmin ? canHaveProduct(type) && !parentId : true) && product ? product : null;
-  const canSubmit = !!board && !!columnId && !!title.trim() && !(needsParent && !parentId) && !(needsProduct && !product) && !linkBad && !busy;
+  const isStory = type === "story";
+  const canSubmit = !!board && !!columnId && !!title.trim() && !(isStory && !description.trim()) && !(needsParent && !parentId) && !(needsProduct && !product) && !linkBad && !busy;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -136,6 +139,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
         assigneeIds: assigneeId ? [assigneeId] : [],
         dueDate,
         description: description.trim(),
+        ...(isStory && useCases.length ? { useCases } : {}),
         attachments: link ? [{ id: newId(), url: link.toString(), title: (linkName.trim() || link.hostname).slice(0, 200) }] : [],
       });
       toast(`${ITEM_TYPE_LABELS[type]} created`);
@@ -220,9 +224,11 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
           </div>
 
           <div>
-            <label htmlFor="ni-desc" className="mb-1.5 block text-sm font-medium text-slate-700">Description (optional)</label>
-            <textarea id="ni-desc" rows={3} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200" />
+            <label htmlFor="ni-desc" className="mb-1.5 block text-sm font-medium text-slate-700">Description{isStory ? " (required)" : " (optional)"}</label>
+            <textarea id="ni-desc" rows={3} required={isStory} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200" />
           </div>
+
+          {isStory && <UseCaseEditor items={useCases} onChange={setUseCases} />}
 
           <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
             <TextField
