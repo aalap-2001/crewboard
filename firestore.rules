@@ -200,7 +200,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'boardId', 'columnId', 'position', 'title', 'description', 'priority', 'labelIds', 'dueDate',
           'assigneeIds', 'mentionedUserIds', 'memberIds', 'checklist', 'attachments', 'done',
-          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId',
+          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId', 'useCases',
           'commentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && d.get('deleted', false) is bool
         && d.get('itemType', 'task') in ['epic', 'feature', 'task', 'story', 'bug']
@@ -216,6 +216,7 @@ service cloud.firestore {
         && d.assigneeIds.size() <= 20 && subsetOf(d.assigneeIds, members)
         && d.mentionedUserIds.size() <= 100 && subsetOf(d.mentionedUserIds, members)
         && d.checklist is list && d.checklist.size() <= 100
+        && d.get('useCases', []) is list && d.get('useCases', []).size() <= 30
         && d.attachments is list && d.attachments.size() <= 50
         && d.position is number
         && d.done is bool
