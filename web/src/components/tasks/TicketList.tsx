@@ -26,6 +26,8 @@ interface Row {
   href: string;
   /** "CB-12" for the older tickets. */
   number?: string;
+  /** "EP-3": this item's own ID. */
+  key?: string;
   type: ItemType | "improvement";
   title: string;
   /** The product it belongs to, straight or through what it sits under. */
@@ -79,6 +81,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
       return {
         id: t.id, href: `${itemUrl(t.id)}?from=my-tasks`, type: itemTypeOf(t), title: t.title, boardId: t.boardId,
         product: productsById.get(productIdOf(t, tasksById) ?? "")?.name, productId: productIdOf(t, tasksById),
+        key: t.key,
         number: t.ticketNumber != null ? ticketKey(t.ticketNumber) : undefined,
         status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, ownerIds: t.assigneeIds,
         done: t.done || !!columns.get(t.columnId)?.isDone, assigned, mentioned, mine: assigned || mentioned, updated: t.updatedAt?.toMillis() ?? 0,
@@ -108,7 +111,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
     (r) =>
       inScope(r, scope) &&
       // Searching looks through finished tickets too.
-      (needle ? `${r.number ?? ""} ${r.title}`.toLowerCase().includes(needle) : r.done === (scope === "done")) &&
+      (needle ? `${r.key ?? ""} ${r.number ?? ""} ${r.title}`.toLowerCase().includes(needle) : r.done === (scope === "done")) &&
       (type === "any" || r.type === type) &&
       (!productId || r.productId === productId)
   );
@@ -179,7 +182,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
                         <RowType type={r.type} />
                         <span className="min-w-0 flex-1 basis-56">
                           <span className={clsx("block truncate text-sm font-semibold", r.done ? "text-slate-500 line-through" : "text-slate-900")}>{r.title}</span>
-                          <span className="block truncate text-xs text-slate-600">{[r.number, r.product, r.boardId ? boardName.get(r.boardId) : null, r.status].filter(Boolean).join(" · ")}</span>
+                          <span className="block truncate text-xs text-slate-600">{[r.key, r.number, r.product, r.boardId ? boardName.get(r.boardId) : null, r.status].filter(Boolean).join(" · ")}</span>
                         </span>
                         {r.mentioned && !r.assigned && <Badge><AtSign className="mr-1 h-3 w-3" aria-hidden />Mentioned</Badge>}
                         {r.dueDate && <DueChip dueDate={r.dueDate} done={r.done} />}

@@ -3,12 +3,13 @@ import { useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
-import { createTask, newId, watchBoardTasks, watchColumns } from "@/lib/firestore";
-import { CHILD_TYPES, ancestorsOf, canHaveParent, canHaveProduct, itemUrl, parentCandidates, parentRequired } from "@/lib/items";
+import { createTask, newId, watchBoard, watchBoardTasks, watchColumns, watchMemberTasks } from "@/lib/firestore";
+import { ensureWorkspace } from "@/lib/workspace";
+import { CHILD_TYPES, WORKSPACE_ID, ancestorsOf, canHaveParent, canHaveProduct, itemUrl, parentCandidates, parentRequired } from "@/lib/items";
 import { useProducts } from "@/lib/products";
 import { endPosition } from "@/lib/position";
 import { useUsers } from "@/lib/users";
-import { ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_PLURALS, PRIORITIES, PRIORITY_LABELS, normalizeRole, type ColumnDoc, type ItemType, type Priority, type TaskDoc, type UseCase } from "@/lib/types";
+import { ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_PLURALS, PRIORITIES, PRIORITY_LABELS, normalizeRole, type BoardDoc, type ColumnDoc, type ItemType, type Priority, type TaskDoc, type UseCase } from "@/lib/types";
 import { UseCaseEditor } from "@/components/task/UseCases";
 import { Modal } from "@/components/Modal";
 import { DateButton } from "@/components/DateButton";
@@ -72,6 +73,8 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
   const [busy, setBusy] = useState(false);
   const [tasks, setTasks] = useState<TaskDoc[]>([]);
   const [columns, setColumns] = useState<ColumnDoc[]>([]);
+  // Admins' epics, features, stories and bugs have no board: they go to the shared workspace.
+  const [wsBoard, setWsBoard] = useState<BoardDoc | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -84,14 +87,25 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
     if (open && !boards.some((b) => b.id === boardId)) setBoardId((boards.find((b) => b.id === defaultBoardId) ?? boards[0])?.id ?? "");
   }, [open, boards, boardId, defaultBoardId]);
 
-  const board = boards.find((b) => b.id === boardId);
+  const board = isAdmin ? wsBoard ?? undefined : boards.find((b) => b.id === boardId);
   useEffect(() => {
     setTasks([]); setColumns([]); setParentId("");
-    if (!open || !boardId) return;
+    if (!open) return;
+    if (isAdmin) {
+      const u0 = watchBoard(WORKSPACE_ID, setWsBoard, () => undefined);
+      // Parents can be any item I can open, on any board.
+      const u1 = watchMemberTasks(user.uid, setTasks, () => undefined);
+      const u2 = watchColumns(WORKSPACE_ID, (c) => { setColumns(c); setColumnId(startColumn(c)?.id ?? ""); }, () => undefined);
+      // The very first time, this creates the shared workspace (it never shows on the Boards page).
+      void ensureWorkspace(user.uid, (users ?? []).filter((u) => u.active).map((u) => u.uid)).catch(() => undefined);
+      return () => { u0(); u1(); u2(); };
+    }
+    if (!boardId) return;
     const u1 = watchBoardTasks(boardId, user.uid, setTasks, () => undefined);
     const u2 = watchColumns(boardId, (c) => { setColumns(c); setColumnId(startColumn(c)?.id ?? ""); }, () => undefined);
     return () => { u1(); u2(); };
-  }, [open, boardId, user.uid]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, boardId, user.uid, isAdmin]);
 
   const people = useMemo(
     () => (users ?? []).filter((u) => u.active && board?.memberIds.includes(u.uid)).sort((a, b) => a.displayName.localeCompare(b.displayName)),
@@ -153,8 +167,8 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
   };
 
   return (
-    <Modal open={open} onClose={() => !busy && onClose()} size="lg" title={isAdmin ? "New ticket" : "New task"} description={isAdmin ? "Pick the type, the product it belongs to and who does it. You can attach documents once it's created." : "Pick a label and who does it. You can attach documents once it's created."}>
-      {boards.length === 0 ? (
+    <Modal open={open} onClose={() => !busy && onClose()} size="lg" title={isAdmin ? "New ticket" : "New task"} description={isAdmin ? "Pick the type, the product it belongs to and who does it. It gets an ID like EP-1, and you can attach documents once it's created." : "Pick a label and who does it. You can attach documents once it's created."}>
+      {!isAdmin && boards.length === 0 ? (
         <p className="text-sm text-slate-600">You aren't on any board yet. Ask an admin to add you to one, then you can create items here.</p>
       ) : (
         <form onSubmit={submit} className="space-y-4">
@@ -186,12 +200,16 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
           <TextField label="Title" autoFocus required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`e.g. ${type === "bug" ? "Login button does nothing on Safari" : type === "epic" ? "Customer onboarding" : "Short, clear name"}`} />
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <SelectField label="Board" value={boardId} onChange={(e) => setBoardId(e.target.value)}>
-              {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </SelectField>
-            <SelectField label="Status" value={columnId} onChange={(e) => setColumnId(e.target.value)}>
-              {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </SelectField>
+            {!isAdmin && (
+              <SelectField label="Board" value={boardId} onChange={(e) => setBoardId(e.target.value)}>
+                {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </SelectField>
+            )}
+            {!isAdmin && (
+              <SelectField label="Status" value={columnId} onChange={(e) => setColumnId(e.target.value)}>
+                {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </SelectField>
+            )}
             {hasProducts && (
               <SelectField label={needsProduct ? "Product" : isAdmin ? "Product (optional)" : "Label (optional)"} value={product} required={needsProduct} onChange={(e) => { setProduct(e.target.value); setParentId(""); }}>
                 <option value="">{needsProduct ? "Choose one" : needsParent ? "Any product" : "None"}</option>
@@ -204,7 +222,7 @@ export function NewItemModal({ open, onClose, defaultType = "task", productId, d
                 value={parentId}
                 onChange={(e) => setParentId(e.target.value)}
                 required={needsParent}
-                hint={blocked ? `No ${ITEM_TYPE_PLURALS[parentType].toLowerCase()} ${product ? "in this product" : "on this board"} yet. Create ${parentType === "epic" ? "an epic" : `a ${parentType}`} first.` : undefined}
+                hint={blocked ? `No ${ITEM_TYPE_PLURALS[parentType].toLowerCase()} ${product ? "in this product " : ""}yet. Create ${parentType === "epic" ? "an epic" : `a ${parentType}`} first.` : undefined}
               >
                 <option value="">{needsParent ? `Choose ${parentType === "epic" ? "an epic" : `a ${parentType}`}` : product ? "Straight in the product" : "Nothing, on its own"}</option>
                 {candidates.map((c) => <option key={c.id} value={c.id}>{needsParent ? "" : `${ITEM_TYPE_LABELS[c.itemType ?? "task"]}: `}{c.title}</option>)}
