@@ -15,7 +15,7 @@ import { TicketList } from "@/components/tasks/TicketList";
 import { MyUpdates } from "@/components/MyUpdates";
 import { PageHeader } from "@/components/PageHeader";
 
-const TABS = [["tickets", "Tickets"], ["activity", "Activity"]] as const;
+const TABS = [["tickets", "Overview"], ["activity", "Activity"]] as const;
 type View = (typeof TABS)[number][0];
 const SUBTITLES: Record<View, string> = {
   tickets: "Products, and the epics, features, tasks, stories and bugs inside them.",
@@ -40,7 +40,7 @@ export function MyTasksPage() {
   return (
     <>
       <PageHeader
-        title="Tasks"
+        title="Tickets"
         subtitle={SUBTITLES[view]}
         className="mb-5"
         actions={
@@ -53,7 +53,7 @@ export function MyTasksPage() {
       <NewItemModal open={creating} onClose={() => setCreating(false)} />
       {isAdmin && <ProductModal open={creatingProduct} onClose={() => setCreatingProduct(false)} />}
 
-      <div role="tablist" aria-label="Tasks view" className="flex gap-5 border-b border-slate-200">
+      <div role="tablist" aria-label="Tickets view" className="flex gap-5 border-b border-slate-200">
         {TABS.map(([t, label]) => (
           <button
             key={t}
