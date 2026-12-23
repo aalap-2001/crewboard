@@ -248,8 +248,7 @@ service cloud.firestore {
       return d.get('productId', null) == null
         || (d.productId is string
             && d.productId.matches('^[A-Za-z0-9]+$')
-            && (d.get('itemType', 'task') == 'epic'
-                || (d.get('itemType', 'task') == 'bug' && d.get('parentId', null) == null))
+            && d.get('parentId', null) == null
             && exists(/databases/$(database)/documents/products/$(d.productId)));
     }
 
