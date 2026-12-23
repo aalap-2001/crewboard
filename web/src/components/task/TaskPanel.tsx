@@ -9,6 +9,7 @@ import { dueTone } from "@/lib/dates";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
+import { TaskUseCases } from "./UseCases";
 import { ancestorsOf, canHaveParent, canHaveProduct, childrenOf, isValidParent, itemTypeOf, itemUrl, productUrl } from "@/lib/items";
 import { useProducts } from "@/lib/products";
 import { ITEM_TYPES, ITEM_TYPE_LABELS, PRIORITIES, PRIORITY_LABELS, normalizeRole, ticketKey, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
@@ -220,6 +221,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
       <div className="space-y-7 px-2">
         {isAdmin && <ItemChildren task={task} expand={page} />}
         <Description task={task} />
+        {itemTypeOf(task) === "story" && <TaskUseCases task={task} />}
         <Checklist task={task} />
         <Attachments task={task} />
       </div>
