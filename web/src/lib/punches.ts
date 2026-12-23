@@ -70,18 +70,39 @@ export interface Session {
   start: Date;
   end: Date | null;
   place: PunchPlace;
+  /** Signed out by the system because the person forgot to, after 9 hours. */
+  auto?: boolean;
 }
 
-/** Pairs each sign-in with the next sign-out. A sign-in with no sign-out is still open. */
-export function sessionsOf(punches: PunchDoc[]): Session[] {
+/** Someone who forgets to sign out is signed out automatically once they have been in for 9 hours. */
+export const AUTO_SIGNOUT_MS = 9 * 60 * 60 * 1000;
+
+/**
+ * Pairs each sign-in with the next sign-out. A sign-in with no sign-out is still open, until it
+ * reaches 9 hours: then it counts as signed out at exactly 9 hours (a later manual sign-out can't stretch it).
+ */
+export function sessionsOf(punches: PunchDoc[], now = Date.now()): Session[] {
   const out: Session[] = [];
   for (const p of punches) {
     const at = p.at ? p.at.toDate() : new Date();
     if (p.kind === "in") out.push({ start: at, end: null, place: p.place });
     else if (out.length && !out[out.length - 1].end) out[out.length - 1].end = at;
   }
+  for (const s of out) {
+    const limit = s.start.getTime() + AUTO_SIGNOUT_MS;
+    if ((s.end?.getTime() ?? now) >= limit && (s.end ? s.end.getTime() > limit : now >= limit)) {
+      s.end = new Date(limit);
+      s.auto = true;
+    }
+  }
   return out;
 }
+
+/** True while the last session is still going (signed in and not yet auto signed out). */
+export const isSignedIn = (punches: PunchDoc[], now = Date.now()) => {
+  const s = sessionsOf(punches, now);
+  return s.length > 0 && s[s.length - 1].end === null;
+};
 
 export function workedMs(sessions: Session[], now = Date.now()) {
   return sessions.reduce((t, s) => t + ((s.end?.getTime() ?? now) - s.start.getTime()), 0);

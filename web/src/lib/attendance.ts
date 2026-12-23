@@ -14,7 +14,7 @@ import {
   type EmployeeSheet,
 } from "./attendanceXlsx";
 import { workdayISO } from "./dates";
-import type { PunchDoc } from "./punches";
+import { sessionsOf, type PunchDoc } from "./punches";
 import type { AnnouncementDoc, LeaveDoc, LeaveType, UserDoc } from "./types";
 
 export { cycleLabel };
@@ -86,9 +86,11 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
     const cell = emptyDay();
     const punches = mine.filter((p) => p.day === date);
     const firstIn = punches.find((p) => p.kind === "in");
-    const lastPunch = punches[punches.length - 1];
     if (firstIn?.at) cell.checkIn = clock(firstIn.at.toDate());
-    if (lastPunch && lastPunch.kind === "out" && lastPunch.at) cell.checkOut = clock(lastPunch.at.toDate());
+    const sess = sessionsOf(punches);
+    const lastSess = sess[sess.length - 1];
+    // The last sign-out; a sign-in left open for 9 hours counts as auto signed out at that time.
+    if (lastSess?.end) cell.checkOut = clock(lastSess.end);
     const ins = punches.filter((p) => p.kind === "in");
     const allHome = ins.length > 0 && ins.every((p) => p.place === "home");
     const leave = myLeaves.find((l) => l.startDate <= date && l.endDate >= date);
