@@ -122,6 +122,9 @@ export interface TaskDoc extends WithId {
   fileCount?: number;
   /** Stories: the use cases it covers. Copying one from another story makes an independent copy. */
   useCases?: UseCase[];
+  /** The ID: EP-3, FT-7, TK-12, ST-4, BG-9. Older items get theirs from the admin button. */
+  key?: string;
+  number?: number;
   /** Set when the task was converted to a ticket (the task stays; both link to each other). */
   ticketId?: string | null;
   ticketNumber?: number | null;

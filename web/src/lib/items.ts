@@ -1,5 +1,11 @@
 import type { ColumnDoc, ItemType, TaskDoc } from "./types";
 
+/** Epics, features, stories and bugs live in one shared, hidden workspace (a board nobody sees in the board list). */
+export const WORKSPACE_ID = "workspace";
+
+/** The letters in each item's ID: EP-1, FT-1, TK-1, ST-1, BG-1. */
+export const ITEM_PREFIX: Record<ItemType, string> = { epic: "EP", feature: "FT", task: "TK", story: "ST", bug: "BG" };
+
 export const itemTypeOf = (t: Pick<TaskDoc, "itemType">): ItemType => t.itemType ?? "task";
 
 /** What an item of this type can sit under: nothing, one type of item, or (bugs) anything. */

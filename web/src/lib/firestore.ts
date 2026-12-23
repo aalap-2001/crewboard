@@ -10,6 +10,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   where,
@@ -25,6 +26,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { commentSnippet, diffTask } from "./activity";
+import { ITEM_PREFIX, WORKSPACE_ID, itemTypeOf } from "./items";
 import {
   DEFAULT_COLUMNS,
   type ActivityChange,
@@ -130,7 +132,7 @@ const columnsCol = (boardId: string) => collection(db, "boards", boardId, "colum
 export function watchAllBoards(onNext: (boards: BoardDoc[]) => void, onError: OnError): Unsubscribe {
   return onSnapshot(
     boardsCol,
-    (s) => onNext(s.docs.map((d) => d.data()).sort((a, b) => a.name.localeCompare(b.name))),
+    (s) => onNext(s.docs.map((d) => d.data()).filter((b) => b.id !== WORKSPACE_ID).sort((a, b) => a.name.localeCompare(b.name))),
     onError
   );
 }
@@ -154,7 +156,7 @@ export function updateUserDetails(uid: string, d: { displayName: string; employe
 export function watchMyBoards(uid: string, onNext: (boards: BoardDoc[]) => void, onError: OnError): Unsubscribe {
   return onSnapshot(
     query(boardsCol, where("memberIds", "array-contains", uid)),
-    (s) => onNext(s.docs.map((d) => d.data()).sort((a, b) => a.name.localeCompare(b.name))),
+    (s) => onNext(s.docs.map((d) => d.data()).filter((b) => b.id !== WORKSPACE_ID).sort((a, b) => a.name.localeCompare(b.name))),
     onError
   );
 }
@@ -316,7 +318,24 @@ export function logActivity(batch: WriteBatch, uid: string, taskId: string, entr
   });
 }
 
+/** Makes a task or item with the next ID of its type (EP-1, FT-1, TK-1, ST-1, BG-1). */
 export async function createTask(uid: string, t: NewTask) {
+  const prefix = ITEM_PREFIX[t.itemType ?? "task"];
+  const counter = doc(db, "counters", prefix);
+  for (let attempt = 0; ; attempt++) {
+    const snap = await getDoc(counter);
+    const number = snap.exists() ? (snap.data().next as number) : 1;
+    try {
+      return await commitNewTask(uid, t, prefix, number, counter);
+    } catch (e) {
+      // Someone took this number a moment ago: look at the counter again.
+      if (attempt < 3 && (e as { code?: string }).code === "permission-denied") continue;
+      throw e;
+    }
+  }
+}
+
+async function commitNewTask(uid: string, t: NewTask, prefix: string, number: number, counter: ReturnType<typeof doc>) {
   const ref = doc(collection(db, "tasks"));
   const assigneeIds = (t.assigneeIds ?? []).filter((id) => t.board.memberIds.includes(id)).slice(0, 20);
   const batch = writeBatch(db);
@@ -337,6 +356,8 @@ export async function createTask(uid: string, t: NewTask) {
     ...(t.useCases?.length ? { useCases: t.useCases } : {}),
     done: t.columnIsDone,
     itemType: t.itemType ?? "task",
+    key: `${prefix}-${number}`,
+    number,
     parentId: t.parentId ?? null,
     ...(t.productId ? { productId: t.productId } : {}),
     commentCount: 0,
@@ -358,8 +379,33 @@ export async function createTask(uid: string, t: NewTask) {
   if (assigneeIds.length) {
     addNotifications(batch, uid, { taskId: ref.id, boardId: t.board.id, taskTitle: t.title, boardName: t.board.name }, { assigned: assigneeIds, source: "task" });
   }
+  batch.set(counter, { next: number + 1 });
   await batch.commit();
   return ref.id;
+}
+
+/**
+ * Admin-only, one time: gives every older item without an ID the next number of its type, oldest first.
+ * One item at a time, so numbers never clash. Returns how many it numbered.
+ */
+export async function assignMissingKeys(uid: string, onProgress?: (done: number, total: number) => void): Promise<number> {
+  const all = await getDocs(collection(db, "tasks"));
+  const todo = all.docs
+    .filter((d) => !d.data().key && !d.data().deleted)
+    .sort((a, b) => (a.data().createdAt?.toMillis?.() ?? 0) - (b.data().createdAt?.toMillis?.() ?? 0));
+  let done = 0;
+  for (const d of todo) {
+    const prefix = ITEM_PREFIX[itemTypeOf(d.data() as TaskDoc)];
+    const counter = doc(db, "counters", prefix);
+    await runTransaction(db, async (tx) => {
+      const c = await tx.get(counter);
+      const number = c.exists() ? (c.data().next as number) : 1;
+      tx.update(d.ref, { key: `${prefix}-${number}`, number, updatedBy: uid, updatedAt: serverTimestamp() });
+      tx.set(counter, { next: number + 1 });
+    });
+    onProgress?.(++done, todo.length);
+  }
+  return done;
 }
 
 /** Fields for creating many tasks at once (copy board, Excel import). */
