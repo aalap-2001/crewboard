@@ -11,7 +11,7 @@ import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
 import { ancestorsOf, canHaveParent, canHaveProduct, childrenOf, isValidParent, itemTypeOf, itemUrl, productUrl } from "@/lib/items";
 import { useProducts } from "@/lib/products";
-import { ITEM_TYPES, ITEM_TYPE_LABELS, PRIORITIES, PRIORITY_LABELS, ticketKey, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
+import { ITEM_TYPES, ITEM_TYPE_LABELS, PRIORITIES, PRIORITY_LABELS, normalizeRole, ticketKey, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
 import { TypeBadge } from "@/components/ItemType";
 import { Modal } from "@/components/Modal";
 import { Popover, menuItemCls } from "@/components/Popover";
@@ -76,6 +76,9 @@ function TitleEditor({ task }: { task: TaskDoc }) {
 export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   const { columns, columnsById, tasks, tasksById, itemHref } = useBoard();
   const { products, byId: productsById } = useProducts();
+  const { profile } = useSignedIn();
+  // Members work in plain tasks and pick a label (a product); admins also organise epics, features and stories.
+  const isAdmin = normalizeRole(profile.role) === "admin";
   const save = useTaskUpdate(task.id);
   const type = itemTypeOf(task);
   const trail = ancestorsOf(task, tasksById);
@@ -143,12 +146,26 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   );
   const fields = (
       <div className="px-2">
+        {isAdmin && (
         <Row label="Type" htmlFor="t-type">
           <InlineSelect id="t-type" value={type} disabled={hasKids} onChange={(e) => changeType(e.target.value as ItemType)} title={hasKids ? "Move or remove what's inside it before changing its type" : undefined}>
             {ITEM_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_LABELS[t]}</option>)}
           </InlineSelect>
         </Row>
-        {(canHaveParent(type) || (canHaveProduct(type) && !!products?.length)) && (
+        )}
+        {!isAdmin && (
+          <Row label="Label" htmlFor="t-label">
+            {task.parentId ? (
+              <span className="px-1 text-sm text-slate-700">{product?.name ?? "None"}</span>
+            ) : (
+              <InlineSelect id="t-label" value={task.productId ?? ""} onChange={(e) => void save({ productId: e.target.value || null })}>
+                <option value="">None</option>
+                {(products ?? []).filter((p) => !p.archived || p.id === task.productId).map((p) => <option key={p.id} value={p.id}>{p.name}{p.archived ? " (archived)" : ""}</option>)}
+              </InlineSelect>
+            )}
+          </Row>
+        )}
+        {isAdmin && (canHaveParent(type) || (canHaveProduct(type) && !!products?.length)) && (
           <Row label="Goes under" htmlFor="t-parent">
             <InlineSelect id="t-parent" value={whereOf(task)} onChange={(e) => moveUnder(e.target.value)}>
               <WhereOptions type={type} tasks={tasks} selfId={task.id} current={task.productId} />
@@ -201,7 +218,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   );
   const content = (
       <div className="space-y-7 px-2">
-        <ItemChildren task={task} expand={page} />
+        {isAdmin && <ItemChildren task={task} expand={page} />}
         <Description task={task} />
         <Checklist task={task} />
         <Attachments task={task} />
