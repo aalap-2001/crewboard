@@ -157,7 +157,7 @@ export function ProductsDashboard({
       <section className={card} aria-labelledby="pd-products">
         <h2 id="pd-products" className="border-b border-slate-100 px-4 py-3 font-semibold">By product</h2>
         {productRows.length === 0 ? (
-          <p className="px-4 py-4 text-sm text-slate-600">No products yet. Admins create them with New product on the Tasks page.</p>
+          <p className="px-4 py-4 text-sm text-slate-600">No products yet. Admins create them with New product on the Tickets page.</p>
         ) : (
           <StatTable
             head="Product"
