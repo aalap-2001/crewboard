@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { ArrowLeft, Hash, Info, Lock, Pencil, Phone, SendHorizontal, Trash2, Video } from "lucide-react";
+import { ArrowLeft, FileText, Hash, Info, Lock, Paperclip, Pencil, Phone, SendHorizontal, Trash2, Video, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
-import { deleteMessage, editMessage, joinChannel, markRead, sendMessage, startCall, watchMessages, type ChannelDoc, type MessageDoc } from "@/lib/huddle";
+import { checkAttachments, deleteMessage, editMessage, endCall, joinChannel, markRead, openAttachment, sendMessage, startCall, watchMessages, type ChannelDoc, type MessageDoc } from "@/lib/huddle";
+import { ACCEPT_ATTR, formatBytes } from "@/lib/files";
 import { useUsers } from "@/lib/users";
 import { Avatar, AvatarStack } from "@/components/Avatar";
 import { Button, Spinner } from "@/components/ui";
@@ -11,6 +12,8 @@ import { useToast } from "@/components/Toast";
 import { ChannelDetailsModal } from "./ChannelModals";
 
 const PAGE = 60;
+/** A call card stays live for this long after it starts, in case nobody ended it. */
+const CALL_LIFETIME_MS = 6 * 60 * 60 * 1000;
 const timeOf = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const dayKey = (d: Date) => d.toLocaleDateString("en-CA");
 const dayLabel = (d: Date) => {
@@ -59,6 +62,8 @@ export function MessagePane({
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [details, setDetails] = useState(false);
   const [calling, setCalling] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const isMember = channel.memberIds.includes(user.uid);
@@ -70,6 +75,7 @@ export function MessagePane({
     setMessages(null);
     setMax(PAGE);
     setText("");
+    setFiles([]);
     setEditing(null);
     stick.current = true;
   }, [channel.id]);
@@ -91,17 +97,27 @@ export function MessagePane({
 
   async function send() {
     const body = text.trim();
-    if (!body || sending) return;
+    if ((!body && !files.length) || sending) return;
     setSending(true);
     try {
       stick.current = true;
-      await sendMessage(user.uid, channel.id, body);
+      await sendMessage(user.uid, channel.id, body, files);
       setText("");
+      setFiles([]);
     } catch (e) {
       toast(errorMessage(e), "error");
     } finally {
       setSending(false);
     }
+  }
+
+  function addFiles(list: FileList | File[] | null) {
+    const picked = Array.from(list ?? []);
+    if (!picked.length) return;
+    const next = [...files, ...picked];
+    const problem = checkAttachments(next);
+    if (problem) return toast(problem, "error");
+    setFiles(next);
   }
 
   async function call() {
@@ -203,10 +219,17 @@ export function MessagePane({
                     </div>
                   )}
                   {m.kind === "call" && m.callRoom ? (
-                    <div className="my-1.5 flex items-center gap-3 rounded-xl bg-emerald-50 px-3 py-2.5 ring-1 ring-emerald-200">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-600 text-white"><Phone className="h-4 w-4" aria-hidden /></span>
+                    <div className={clsx("my-1.5 flex items-center gap-3 rounded-xl px-3 py-2.5 ring-1", channel.callRoom === m.callRoom && Date.now() - at.getTime() < CALL_LIFETIME_MS ? "bg-emerald-50 ring-emerald-200" : "bg-slate-50 ring-slate-200")}>
+                      <span className={clsx("grid h-8 w-8 shrink-0 place-items-center rounded-full text-white", channel.callRoom === m.callRoom && Date.now() - at.getTime() < CALL_LIFETIME_MS ? "bg-emerald-600" : "bg-slate-400")}><Phone className="h-4 w-4" aria-hidden /></span>
                       <p className="min-w-0 flex-1 text-sm text-slate-800"><span className="font-semibold">{author?.displayName ?? "Someone"}</span> started a call <span className="text-xs text-slate-500">· {timeOf(at)}</span></p>
-                      <Button size="sm" variant="success" onClick={() => onJoinCall(m.callRoom!, title)}>Join</Button>
+                      {channel.callRoom === m.callRoom && Date.now() - at.getTime() < CALL_LIFETIME_MS ? (
+                        <>
+                          {mine && <button type="button" onClick={() => void endCall(channel.id).catch((e) => toast(errorMessage(e), "error"))} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-white">End call</button>}
+                          <Button size="sm" variant="success" onClick={() => onJoinCall(m.callRoom!, title)}>Join</Button>
+                        </>
+                      ) : (
+                        <span className="rounded-full bg-slate-200/70 px-2.5 py-1 text-xs font-semibold text-slate-500">Call ended</span>
+                      )}
                     </div>
                   ) : (
                     <div className={clsx("group relative flex gap-2.5 rounded-lg px-2", mine && "flex-row-reverse", head ? "mt-2.5 pt-1" : "")}>
@@ -238,7 +261,23 @@ export function MessagePane({
                             <div className="flex gap-2"><Button size="sm" type="submit">Save</Button><Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button></div>
                           </form>
                         ) : (
-                          <div className={clsx("min-w-0 max-w-full rounded-2xl px-3.5 py-2 shadow-sm", mine ? "rounded-tr-md bg-brand-600 text-white" : "rounded-tl-md bg-white text-slate-800 ring-1 ring-slate-200")}><Body text={m.body} mine={mine} />{m.edited && <span className={clsx("text-[11px]", mine ? "text-white/70" : "text-slate-400")}> (edited)</span>}</div>
+                          <div className={clsx("min-w-0 max-w-full rounded-2xl px-3.5 py-2 shadow-sm", mine ? "rounded-tr-md bg-brand-600 text-white" : "rounded-tl-md bg-white text-slate-800 ring-1 ring-slate-200")}>{m.body && <Body text={m.body} mine={mine} />}
+                            {Array.isArray(m.attachments) && m.attachments.length > 0 && (
+                              <ul className={clsx("space-y-1.5", m.body && "mt-2")}>
+                                {m.attachments.map((a) => (
+                                  <li key={String(a.id)}>
+                                    <button
+                                      type="button"
+                                      onClick={() => void openAttachment(channel.id, m.id, a).catch((e) => toast(errorMessage(e), "error"))}
+                                      className={clsx("flex w-full max-w-xs items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition", mine ? "bg-white/15 hover:bg-white/25" : "bg-slate-50 ring-1 ring-slate-200 hover:bg-slate-100")}
+                                    >
+                                      <FileText className="h-5 w-5 shrink-0" aria-hidden />
+                                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{String(a.name)}</span><span className={clsx("block text-[11px]", mine ? "text-white/75" : "text-slate-500")}>{formatBytes(Number(a.size) || 0)}</span></span>
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}{m.edited && <span className={clsx("text-[11px]", mine ? "text-white/70" : "text-slate-400")}> (edited)</span>}</div>
                         )}
                       </div>
                       {editing?.id !== m.id && (mine || (role === "admin" && channel.kind === "channel" && !channel.private)) && (
@@ -247,7 +286,7 @@ export function MessagePane({
                           <button
                             type="button"
                             aria-label="Delete message"
-                            onClick={() => { if (window.confirm("Delete this message for everyone?")) void deleteMessage(channel.id, m.id).catch((err) => toast(errorMessage(err), "error")); }}
+                            onClick={() => { if (window.confirm("Delete this message for everyone?")) void deleteMessage(channel.id, m).catch((err) => toast(errorMessage(err), "error")); }}
                             className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600"
                           ><Trash2 className="h-3.5 w-3.5" aria-hidden /></button>
                         </div>
@@ -265,8 +304,26 @@ export function MessagePane({
         <form
           className="border-t border-slate-200/70 p-3"
           onSubmit={(e) => { e.preventDefault(); void send(); }}
+          onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
+          onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } }}
         >
+          {files.length > 0 && (
+            <ul className="mb-2 flex flex-wrap gap-2" aria-label="Files to send">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${i}`} className="flex max-w-[16rem] items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-300">
+                  <FileText className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{f.name}</span>
+                  <span className="shrink-0 text-slate-500">{formatBytes(f.size)}</span>
+                  <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((l) => l.filter((_x, j) => j !== i))} className="shrink-0 rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><X className="h-3.5 w-3.5" aria-hidden /></button>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="flex items-end gap-2 rounded-xl bg-white p-2 ring-1 ring-slate-300 focus-within:ring-2 focus-within:ring-brand-500">
+            <input ref={picker} type="file" multiple accept={ACCEPT_ATTR} className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+            <button type="button" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+              <Paperclip className="h-4 w-4" aria-hidden />
+            </button>
             <label htmlFor="huddle-composer" className="sr-only">Message {title}</label>
             <textarea
               id="huddle-composer"
@@ -278,9 +335,9 @@ export function MessagePane({
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
               className="max-h-40 min-h-[2.25rem] flex-1 resize-none border-0 bg-transparent px-2 py-1.5 text-sm [field-sizing:content] focus:outline-none focus:ring-0"
             />
-            <Button type="submit" size="sm" icon={SendHorizontal} loading={sending} disabled={!text.trim()} aria-label="Send message"><span className="max-sm:sr-only">Send</span></Button>
+            <Button type="submit" size="sm" icon={SendHorizontal} loading={sending} disabled={!text.trim() && !files.length} aria-label="Send message"><span className="max-sm:sr-only">Send</span></Button>
           </div>
-          <p className="mt-1 px-1 text-[11px] text-slate-400">Enter to send, Shift+Enter for a new line.</p>
+          <p className="mt-1 px-1 text-[11px] text-slate-400">Enter to send, Shift+Enter for a new line. Attach up to 3 files, 5 MB each.</p>
         </form>
       ) : (
         <div className="flex items-center justify-between gap-3 border-t border-slate-200/70 bg-slate-50 px-4 py-3">
