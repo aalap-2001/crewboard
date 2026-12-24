@@ -52,7 +52,7 @@ function Card({
 /** Leave requests and decisions, who is away, and upcoming birthdays and holidays, for the whole team. */
 export function UpdatesPage() {
   const { user, role } = useSignedIn();
-  const { byId, users } = useUsers();
+  const { byId } = useUsers();
   const [leaves, setLeaves] = useState<LeaveDoc[] | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementDoc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +77,6 @@ export function UpdatesPage() {
   const today = todayISO();
   const mine = useMemo(() => punches.filter((p) => p.userId === user.uid), [punches, user.uid]);
   const signedIn = isSignedIn(mine, tick);
-  const adminIds = useMemo(() => (users ?? []).filter((u) => u.role === "admin" && u.active).map((u) => u.uid), [users]);
   const timeOf = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const byPerson = useMemo(() => {
     const m = new Map<string, PunchDoc[]>();
@@ -88,7 +87,7 @@ export function UpdatesPage() {
     setPunching(true);
     try {
       const lastPlace = mine.length ? mine[mine.length - 1].place : place;
-      await punch(user.uid, workday, signedIn ? "out" : "in", signedIn ? lastPlace : place, adminIds);
+      await punch(user.uid, workday, signedIn ? "out" : "in", signedIn ? lastPlace : place);
     } catch (e) { toast(errorMessage(e), "error"); } finally { setPunching(false); }
   }
 
