@@ -22,7 +22,7 @@ import type { TaskFileDoc } from "./types";
  * plus the bytes split into chunks under 1 MB. Limits are enforced again in firestore.rules.
  */
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const CHUNK_BYTES = 900_000;
+export const CHUNK_BYTES = 900_000;
 
 const ALLOWED_EXT = [
   "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "odt", "ods", "odp",
@@ -31,7 +31,7 @@ const ALLOWED_EXT = [
 export const ACCEPT_ATTR = ALLOWED_EXT.map((e) => "." + e).join(",");
 
 /** Types safe to open in a browser tab; everything else is downloaded. */
-const VIEWABLE = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"]);
+export const VIEWABLE = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"]);
 
 export function formatBytes(n: number) {
   if (n < 1024) return `${n} B`;

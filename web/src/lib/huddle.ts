@@ -1,9 +1,11 @@
 import {
+  Bytes,
   arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -18,6 +20,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "./firebase";
+import { checkFile, CHUNK_BYTES, formatBytes, VIEWABLE } from "./files";
 
 // ---------- types ----------
 export type ChannelKind = "channel" | "dm";
@@ -42,12 +45,22 @@ export interface ChannelDoc {
   callStartedAt?: Timestamp | null;
 }
 
+/** A file sent in a message. Its bytes are stored in the message's "files" subcollection, in chunks. */
+export interface AttachmentMeta {
+  id: string;
+  name: string;
+  size: number;
+  contentType: string;
+  chunkCount: number;
+}
+
 export interface MessageDoc {
   id: string;
   authorId: string;
   body: string;
   kind: "text" | "call";
   callRoom?: string | null;
+  attachments?: AttachmentMeta[];
   edited: boolean;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
@@ -194,14 +207,45 @@ export function watchMessages(channelId: string, max: number, onNext: (m: Messag
 
 const preview = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120);
 
-/** Saves a message and moves the conversation to the top, in one write. */
-export function sendMessage(uid: string, channelId: string, body: string) {
+export const MAX_ATTACHMENTS = 3;
+/** Everything in one message goes out as one write, so the total is capped below the 10 MB request limit. */
+const MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+
+/** Returns a message if these files can't be sent together, otherwise null. */
+export function checkAttachments(files: File[]): string | null {
+  if (files.length > MAX_ATTACHMENTS) return `You can attach up to ${MAX_ATTACHMENTS} files to one message.`;
+  for (const f of files) {
+    const problem = checkFile(f);
+    if (problem) return problem;
+  }
+  if (files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_BYTES) return `Files in one message can add up to ${formatBytes(MAX_TOTAL_BYTES)}. Send them in separate messages.`;
+  return null;
+}
+
+/** Saves a message (with any files) and moves the conversation to the top, in one write. */
+export async function sendMessage(uid: string, channelId: string, body: string, files: File[] = []) {
+  const problem = checkAttachments(files);
+  if (problem) throw new Error(problem);
   const text = body.trim().slice(0, 4000);
   const batch = writeBatch(db);
-  batch.set(doc(collection(db, "channels", channelId, "messages")), {
+  const msgRef = doc(collection(db, "channels", channelId, "messages"));
+  const attachments: AttachmentMeta[] = [];
+  for (const file of files) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const chunkCount = Math.ceil(bytes.length / CHUNK_BYTES);
+    const fileRef = doc(collection(msgRef, "files"));
+    const meta = { name: file.name.slice(0, 200), size: bytes.length, contentType: (file.type || "application/octet-stream").slice(0, 200), chunkCount };
+    batch.set(fileRef, { ...meta, uploadedBy: uid, createdAt: serverTimestamp() });
+    for (let i = 0; i < chunkCount; i++) {
+      batch.set(doc(fileRef, "chunks", String(i)), { i, uploadedBy: uid, data: Bytes.fromUint8Array(bytes.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES)) });
+    }
+    attachments.push({ id: fileRef.id, ...meta });
+  }
+  batch.set(msgRef, {
     authorId: uid,
     body: text,
     kind: "text",
+    ...(attachments.length ? { attachments } : {}),
     edited: false,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -209,10 +253,33 @@ export function sendMessage(uid: string, channelId: string, body: string) {
   batch.update(doc(channelsCol, channelId), {
     lastMessageAt: serverTimestamp(),
     lastMessageBy: uid,
-    lastMessagePreview: preview(text),
+    lastMessagePreview: preview(text || `Sent ${attachments.length === 1 ? attachments[0].name : `${attachments.length} files`}`),
     updatedAt: serverTimestamp(),
   });
   return batch.commit();
+}
+
+/** Opens a PDF, image or text file in a new tab; downloads anything else. */
+export async function openAttachment(channelId: string, messageId: string, a: AttachmentMeta) {
+  const viewable = VIEWABLE.has(a.contentType);
+  // Open the tab first (inside the click) so pop-up blockers allow it.
+  const win = viewable ? window.open("", "_blank") : null;
+  try {
+    const s = await getDocs(query(collection(db, "channels", channelId, "messages", messageId, "files", a.id, "chunks"), orderBy("i")));
+    const blob = new Blob(s.docs.map((d) => (d.data().data as Bytes).toUint8Array()), { type: viewable ? a.contentType : "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    if (win) win.location.href = url;
+    else {
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = a.name;
+      link.click();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (e) {
+    win?.close();
+    throw e;
+  }
 }
 
 /** Starts (or restarts) a call: posts a "Join" card in the conversation and returns the room. */
@@ -247,8 +314,22 @@ export const editMessage = (channelId: string, messageId: string, body: string) 
     updatedAt: serverTimestamp(),
   });
 
-export const deleteMessage = (channelId: string, messageId: string) =>
-  deleteDoc(doc(db, "channels", channelId, "messages", messageId));
+/** Deletes a message and, with it, the bytes of any files it carried. */
+export function deleteMessage(channelId: string, m: MessageDoc) {
+  const batch = writeBatch(db);
+  const ref = doc(db, "channels", channelId, "messages", m.id);
+  for (const a of m.attachments ?? []) {
+    const f = doc(ref, "files", String(a.id));
+    for (let i = 0; i < Number(a.chunkCount); i++) batch.delete(doc(f, "chunks", String(i)));
+    batch.delete(f);
+  }
+  batch.delete(ref);
+  return batch.commit();
+}
+
+/** Marks the conversation's call as over, so its "Join" cards switch off. */
+export const endCall = (channelId: string) =>
+  updateDoc(doc(channelsCol, channelId), { callRoom: null, callStartedAt: null, updatedAt: serverTimestamp() });
 
 // ---------- read state ----------
 /** When this person last looked at each conversation, in milliseconds, by conversation id. */
