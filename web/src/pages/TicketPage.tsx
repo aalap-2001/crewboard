@@ -126,7 +126,7 @@ export function TicketPage() {
             </div>
             <TitleEditor ticket={ticket} onSave={(title) => void save({ title })} />
             <p className="mt-1 text-xs text-slate-600">
-              Owner: {name(ticket.reporterId)} {relativeTime(ticket.createdAt)} · updated {relativeTime(ticket.updatedAt)}
+              Created by {name(ticket.reporterId)} {relativeTime(ticket.createdAt)} · updated {relativeTime(ticket.updatedAt)}
             </p>
             <div className="mt-5">
               <DescriptionEditor ticket={ticket} people={people} onSave={(description, mentioned) => save({ description, mentioned })} />
@@ -157,6 +157,10 @@ export function TicketPage() {
         <aside className="h-fit space-y-4 rounded-2xl bg-white p-5 ring-1 ring-slate-200">
           <SelectField label="Status" value={ticket.status} onChange={(e) => void save({ status: e.target.value as TicketStatus })}>
             {TICKET_STATUSES.map((s) => <option key={s} value={s}>{TICKET_STATUS_LABELS[s]}</option>)}
+          </SelectField>
+          <SelectField label="Owner" value={ticket.ownerId ?? ticket.reporterId} onChange={(e) => void save({ ownerId: e.target.value })}>
+            {!people.some((p) => p.uid === (ticket.ownerId ?? ticket.reporterId)) && <option value={ticket.ownerId ?? ticket.reporterId}>{name(ticket.ownerId ?? ticket.reporterId)}</option>}
+            {people.map((p) => <option key={p.uid} value={p.uid}>{p.displayName}</option>)}
           </SelectField>
           <SelectField label="Assignee" value={ticket.assigneeId ?? ""} onChange={(e) => void save({ assigneeId: e.target.value || null })}>
             <option value="">Unassigned</option>
@@ -196,7 +200,6 @@ export function TicketPage() {
                 </Link>
               </Detail>
             )}
-            <Detail label="Owner">{name(ticket.reporterId)}</Detail>
             <Detail label="Created">{formatDateTime(ticket.createdAt)}</Detail>
             <Detail label="Updated">{formatDateTime(ticket.updatedAt)}</Detail>
             {ticket.fixedAt && <Detail label="Fixed">{formatDateTime(ticket.fixedAt)}</Detail>}
