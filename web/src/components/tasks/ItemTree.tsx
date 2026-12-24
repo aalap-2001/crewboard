@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
-import { descendantsOf, isItemDone, itemTypeOf } from "@/lib/items";
+import { descendantsOf, isItemDone, itemTypeOf, ownersOf } from "@/lib/items";
 import type { ColumnDoc, TaskDoc, UserDoc } from "@/lib/types";
 import { TypeBadge } from "@/components/ItemType";
 import { DueChip } from "@/components/chips";
@@ -32,7 +32,7 @@ export function Progress({ done, total, className }: { done: number; total: numb
 export function ItemRowBody({ task, data, path }: { task: TaskDoc; data: TreeData; path?: string }) {
   const done = isItemDone(task, data.columns);
   const below = descendantsOf([task.id], data.index);
-  const who = task.assigneeIds.map((id) => data.usersById.get(id)?.displayName.split(" ")[0]).filter(Boolean).join(", ");
+  const who = ownersOf(task).map((id) => data.usersById.get(id)?.displayName.split(" ")[0]).filter(Boolean).join(", ");
   const status = data.columns.get(task.columnId)?.name;
   return (
     <>

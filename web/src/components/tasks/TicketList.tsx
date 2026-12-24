@@ -5,7 +5,7 @@ import { AlertTriangle, AtSign, CircleCheckBig, Lightbulb, Search } from "lucide
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { DUE_GROUP_LABELS, dueGroup, type DueGroup } from "@/lib/dates";
-import { itemTypeOf, itemUrl, productIdOf } from "@/lib/items";
+import { itemTypeOf, itemUrl, ownersOf, productIdOf } from "@/lib/items";
 import { useColumns, useMemberTasks, useProducts } from "@/lib/products";
 import { watchTickets } from "@/lib/tickets";
 import { useUsers } from "@/lib/users";
@@ -83,7 +83,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
         product: productsById.get(productIdOf(t, tasksById) ?? "")?.name, productId: productIdOf(t, tasksById),
         key: t.key,
         number: t.ticketNumber != null ? ticketKey(t.ticketNumber) : undefined,
-        status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, ownerIds: t.assigneeIds,
+        status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, ownerIds: ownersOf(t),
         done: t.done || !!columns.get(t.columnId)?.isDone, assigned, mentioned, mine: assigned || mentioned, updated: t.updatedAt?.toMillis() ?? 0,
       };
     });
