@@ -491,6 +491,128 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    // ---------- Huddle: channels, direct messages and the calendar ----------
+    // Public channels can be seen and joined by any active person. Private channels and direct messages
+    // are visible only to their members (admins included: they get no special reading rights).
+    function validChannel(d) {
+      return d.keys().hasOnly(['name', 'topic', 'kind', 'private', 'memberIds', 'createdBy', 'createdAt', 'updatedAt',
+             'lastMessageAt', 'lastMessageBy', 'lastMessagePreview', 'callRoom', 'callStartedAt'])
+        && d.kind in ['channel', 'dm']
+        && d.name is string && d.name.size() <= 40
+        && d.topic is string && d.topic.size() <= 200
+        && d.private is bool
+        && d.memberIds is list && d.memberIds.size() >= 1 && d.memberIds.size() <= 200
+        && d.get('lastMessagePreview', '') is string && d.get('lastMessagePreview', '').size() <= 120
+        && (d.get('callRoom', null) == null || (d.callRoom is string && d.callRoom.matches('^onedesk-[a-f0-9]{16}$')));
+    }
+
+    match /channels/{channelId} {
+      allow read: if isActive()
+        && (request.auth.uid in resource.data.memberIds
+            || (resource.data.kind == 'channel' && resource.data.private == false));
+
+      allow create: if isActive()
+        && validChannel(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.auth.uid in request.resource.data.memberIds
+        && ((request.resource.data.kind == 'channel'
+             && request.resource.data.name.size() >= 1
+             && (request.resource.data.private == true || request.resource.data.memberIds == [request.auth.uid]))
+            || (request.resource.data.kind == 'dm'
+                && request.resource.data.private == true
+                && request.resource.data.memberIds.size() == 2
+                && request.resource.data.memberIds[0] < request.resource.data.memberIds[1]
+                && channelId == 'dm_' + request.resource.data.memberIds[0] + '_' + request.resource.data.memberIds[1]));
+
+      allow update: if isActive()
+        && validChannel(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && (
+          // join a public channel
+          (resource.data.kind == 'channel' && resource.data.private == false
+            && changedKeys().hasOnly(['memberIds', 'updatedAt'])
+            && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).hasOnly([request.auth.uid])
+            && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()).size() == 0)
+          // leave a channel
+          || (resource.data.kind == 'channel' && request.auth.uid in resource.data.memberIds
+            && changedKeys().hasOnly(['memberIds', 'updatedAt'])
+            && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).size() == 0
+            && resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()).hasOnly([request.auth.uid]))
+          // a member posts a message or starts a call
+          || (request.auth.uid in resource.data.memberIds
+            && changedKeys().hasOnly(['lastMessageAt', 'lastMessageBy', 'lastMessagePreview', 'callRoom', 'callStartedAt', 'updatedAt'])
+            && request.resource.data.lastMessageBy == request.auth.uid
+            && request.resource.data.lastMessageAt == request.time)
+          // the creator (or an admin, for a public channel) edits the details and invites people
+          || (resource.data.kind == 'channel'
+            && (resource.data.createdBy == request.auth.uid || (isAdmin() && resource.data.private == false))
+            && changedKeys().hasOnly(['name', 'topic', 'memberIds', 'updatedAt']))
+        );
+
+      allow delete: if isActive() && resource.data.kind == 'channel'
+        && (resource.data.createdBy == request.auth.uid || (isAdmin() && resource.data.private == false));
+
+      match /messages/{messageId} {
+        function chan() { return get(/databases/$(database)/documents/channels/$(channelId)).data; }
+        function validBody(d) { return d.body is string && d.body.size() >= 1 && d.body.size() <= 4000; }
+
+        allow read: if isActive()
+          && (request.auth.uid in chan().memberIds || (chan().kind == 'channel' && chan().private == false));
+        allow create: if isActive() && request.auth.uid in chan().memberIds
+          && request.resource.data.keys().hasOnly(['authorId', 'body', 'kind', 'callRoom', 'edited', 'createdAt', 'updatedAt'])
+          && request.resource.data.authorId == request.auth.uid
+          && validBody(request.resource.data)
+          && request.resource.data.kind in ['text', 'call']
+          && request.resource.data.edited == false
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && (request.resource.data.get('callRoom', null) == null
+              || (request.resource.data.callRoom is string && request.resource.data.callRoom.matches('^onedesk-[a-f0-9]{16}$')));
+        allow update: if isActive()
+          && resource.data.authorId == request.auth.uid && resource.data.kind == 'text'
+          && changedKeys().hasOnly(['body', 'edited', 'updatedAt'])
+          && validBody(request.resource.data)
+          && request.resource.data.edited == true
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isActive()
+          && (resource.data.authorId == request.auth.uid
+              || (isAdmin() && chan().kind == 'channel' && chan().private == false));
+      }
+    }
+
+    // When each person last looked at each conversation. Only they can see or change it.
+    match /huddleReads/{uid} {
+      allow read: if isActive() && request.auth.uid == uid;
+      allow write: if isActive() && request.auth.uid == uid && request.resource.data.keys().size() <= 500;
+    }
+
+    // Calendar events: seen only by the people invited (and the creator, who is always invited).
+    function validEvent(d) {
+      return d.keys().hasOnly(['title', 'description', 'start', 'end', 'allDay', 'attendeeIds', 'createdBy', 'callRoom', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 120
+        && d.description is string && d.description.size() <= 2000
+        && d.start is timestamp && d.end is timestamp && d.end >= d.start
+        && d.allDay is bool
+        && d.attendeeIds is list && d.attendeeIds.size() >= 1 && d.attendeeIds.size() <= 60
+        && request.auth.uid in d.attendeeIds
+        && (d.get('callRoom', null) == null || (d.callRoom is string && d.callRoom.matches('^onedesk-[a-f0-9]{16}$')))
+        && d.updatedAt == request.time;
+    }
+
+    match /events/{eventId} {
+      allow read: if isActive() && request.auth.uid in resource.data.attendeeIds;
+      allow create: if isActive() && validEvent(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isActive() && resource.data.createdBy == request.auth.uid
+        && validEvent(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isActive() && resource.data.createdBy == request.auth.uid;
+    }
+
     // Item IDs (EP-1, FT-1, TK-1, ST-1, BG-1): one counter per type, bumped in the same write as the item.
     match /counters/{kind} {
       allow read: if isActive() && kind in ['EP', 'FT', 'TK', 'ST', 'BG'];
