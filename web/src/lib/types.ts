@@ -125,6 +125,8 @@ export interface TaskDoc extends WithId {
   /** The ID: EP-3, FT-7, TK-12, ST-4, BG-9. Older items get theirs from the admin button. */
   key?: string;
   number?: number;
+  /** Who owns it. Starts as the person who created it and can be changed. Older items have none: they show their creator. */
+  ownerId?: string;
   /** Set when the task was converted to a ticket (the task stays; both link to each other). */
   ticketId?: string | null;
   ticketNumber?: number | null;
@@ -160,7 +162,7 @@ export type ActivityField =
   | "title" | "column" | "priority" | "dueDate" | "description"
   | "assignees" | "labels" | "checklist" | "attachments" | "comment" | "files"
   // ticket fields
-  | "status" | "type" | "assignee" | "fixedBy" | "board" | "tags"
+  | "status" | "type" | "assignee" | "owner" | "fixedBy" | "board" | "tags"
   // task ↔ ticket link: "ticket" on a task (converted to CB-n), "task" on a ticket (created from a task)
   | "ticket" | "task"
   // work item type and parent
@@ -272,6 +274,8 @@ export interface TicketDoc extends WithId {
   tags: string[];
   boardId: string | null;
   reporterId: string;
+  /** Who owns the ticket. Starts as the person who raised it and can be changed. Older tickets show their reporter. */
+  ownerId?: string;
   assigneeId: string | null;
   fixedById: string | null;
   fixedAt: Timestamp | null;

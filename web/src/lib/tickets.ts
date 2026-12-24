@@ -139,6 +139,7 @@ export async function createTicket(uid: string, t: NewTicket): Promise<string> {
       tags: [...new Set(t.tags.map(cleanTag).filter(Boolean))].slice(0, 10),
       boardId: t.boardId,
       reporterId: uid,
+      ownerId: uid,
       assigneeId: t.assigneeId,
       fixedById: null,
       fixedAt: null,
@@ -182,6 +183,7 @@ export async function convertTaskToTicket(uid: string, task: TaskDoc, t: NewTick
       tags: [...new Set(t.tags.map(cleanTag).filter(Boolean))].slice(0, 10),
       boardId: t.boardId,
       reporterId: uid,
+      ownerId: uid,
       assigneeId: t.assigneeId,
       fixedById: null,
       fixedAt: null,
@@ -228,7 +230,7 @@ export async function copyTaskFilesToTicket(uid: string, taskId: string, ticketI
 
 // ---------- update ----------
 export type TicketPatch = Partial<
-  Pick<TicketDoc, "title" | "description" | "type" | "priority" | "status" | "tags" | "boardId" | "assigneeId" | "fixedById">
+  Pick<TicketDoc, "title" | "description" | "type" | "priority" | "status" | "tags" | "boardId" | "assigneeId" | "fixedById" | "ownerId">
 > & { mentioned?: string[] };
 
 function diffTicket(b: TicketDoc, a: TicketDoc): ActivityChange[] {
@@ -238,6 +240,7 @@ function diffTicket(b: TicketDoc, a: TicketDoc): ActivityChange[] {
   if (b.type !== a.type) out.push({ field: "type", from: b.type, to: a.type });
   if (b.priority !== a.priority) out.push({ field: "priority", from: b.priority, to: a.priority });
   if (b.assigneeId !== a.assigneeId) out.push({ field: "assignee", from: b.assigneeId, to: a.assigneeId });
+  if ((b.ownerId ?? b.reporterId) !== (a.ownerId ?? a.reporterId)) out.push({ field: "owner", from: b.ownerId ?? b.reporterId, to: a.ownerId ?? a.reporterId });
   if (b.fixedById !== a.fixedById) out.push({ field: "fixedBy", from: b.fixedById, to: a.fixedById });
   if (b.boardId !== a.boardId) out.push({ field: "board", from: b.boardId, to: a.boardId });
   if ((b.description ?? "") !== (a.description ?? "")) {
@@ -277,7 +280,7 @@ export async function updateTicket(uid: string, before: TicketDoc, patch: Ticket
   logTicketActivity(batch, uid, before.id, "updated", changes);
   const info = { id: before.id, number: before.number, title: after.title };
   if (after.assigneeId && after.assigneeId !== before.assigneeId) notify(batch, uid, info, after.assigneeId, "assigned");
-  if (after.status === "fixed" && before.status !== "fixed") notify(batch, uid, info, before.reporterId, "fixed");
+  if (after.status === "fixed" && before.status !== "fixed") notify(batch, uid, info, after.ownerId ?? before.reporterId, "fixed");
   mentioned
     .filter((m) => m !== after.assigneeId)
     .slice(0, 10)
@@ -365,6 +368,8 @@ export function describeTicketChange(c: ActivityChange, user: (uid: string) => s
       return `set priority to ${PRIORITY_LABELS[c.to as Priority] ?? c.to}`;
     case "assignee":
       return c.to ? `assigned it to ${user(c.to)}` : "unassigned it";
+    case "owner":
+      return `changed the owner to ${user(c.to ?? "")}`;
     case "fixedBy":
       return c.to ? `recorded ${user(c.to)} as the fixer` : "cleared “Fixed by”";
     case "board":

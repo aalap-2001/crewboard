@@ -143,6 +143,8 @@ function describeChange(c: ActivityChange, n: Names): string {
       return c.to ? `Set the due date to ${formatDue(c.to)}` : "Removed the due date";
     case "description":
       return c.action === "added" ? "Added a description" : c.action === "removed" ? "Removed the description" : "Edited the description";
+    case "owner":
+      return `Changed the owner to ${n.user(c.to ?? "")}`;
     case "assignees":
       return both(
         c.added?.length ? `Assigned ${list(c.added.map(n.user))}` : "",

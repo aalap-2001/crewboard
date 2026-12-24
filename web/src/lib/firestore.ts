@@ -362,6 +362,7 @@ async function commitNewTask(uid: string, t: NewTask, prefix: string, number: nu
     ...(t.productId ? { productId: t.productId } : {}),
     commentCount: 0,
     createdBy: uid,
+    ownerId: uid,
     updatedBy: uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -519,7 +520,7 @@ export type TaskPatch = Partial<
   Pick<
     TaskDoc,
     | "columnId" | "position" | "title" | "description" | "priority" | "labelIds" | "dueDate"
-    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId" | "productId" | "useCases"
+    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId" | "productId" | "useCases" | "ownerId"
   >
 >;
 

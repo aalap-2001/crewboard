@@ -22,6 +22,7 @@ export function diffTask(b: TaskDoc, a: TaskDoc): ActivityChange[] {
   if (b.columnId !== a.columnId) out.push({ field: "column", from: b.columnId, to: a.columnId });
   if ((b.itemType ?? "task") !== (a.itemType ?? "task")) out.push({ field: "itemType", from: b.itemType ?? "task", to: a.itemType ?? "task" });
   if ((b.parentId ?? null) !== (a.parentId ?? null)) out.push({ field: "parent", from: b.parentId ?? null, to: a.parentId ?? null });
+  if ((b.ownerId ?? b.createdBy) !== (a.ownerId ?? a.createdBy)) out.push({ field: "owner", from: b.ownerId ?? b.createdBy, to: a.ownerId ?? a.createdBy });
   if ((b.productId ?? null) !== (a.productId ?? null)) out.push({ field: "product", from: b.productId ?? null, to: a.productId ?? null });
   if (b.priority !== a.priority) out.push({ field: "priority", from: b.priority, to: a.priority });
   if ((b.dueDate ?? null) !== (a.dueDate ?? null)) out.push({ field: "dueDate", from: b.dueDate ?? null, to: a.dueDate ?? null });

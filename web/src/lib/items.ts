@@ -7,9 +7,9 @@ export const WORKSPACE_ID = "workspace";
  * Who is shown as the owner of an item in lists. Epics, features, stories and bugs always show whoever
  * created them first, then anyone assigned; a plain task shows just its assignees.
  */
-export function ownersOf(t: { itemType?: string; createdBy: string; assigneeIds: string[] }): string[] {
+export function ownersOf(t: { itemType?: string; createdBy: string; ownerId?: string; assigneeIds: string[] }): string[] {
   if (!t.itemType || t.itemType === "task") return t.assigneeIds;
-  return [...new Set([t.createdBy, ...t.assigneeIds].filter(Boolean))];
+  return [...new Set([t.ownerId ?? t.createdBy, ...t.assigneeIds].filter(Boolean))];
 }
 
 /** The letters in each item's ID: EP-1, FT-1, TK-1, ST-1, BG-1. */
