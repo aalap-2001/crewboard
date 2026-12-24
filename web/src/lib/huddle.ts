@@ -338,7 +338,8 @@ export function watchReads(uid: string, onNext: (r: Record<string, number>) => v
     doc(db, "huddleReads", uid),
     (s) => {
       const out: Record<string, number> = {};
-      for (const [k, v] of Object.entries(s.data() ?? {})) if (v instanceof Timestamp) out[k] = v.toMillis();
+      // "estimate": a read mark that is still being saved counts straight away, so the badge doesn't flicker.
+      for (const [k, v] of Object.entries(s.data({ serverTimestamps: "estimate" }) ?? {})) if (v instanceof Timestamp) out[k] = v.toMillis();
       onNext(out);
     },
     onError
