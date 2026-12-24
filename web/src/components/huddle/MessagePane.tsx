@@ -22,7 +22,7 @@ const dayLabel = (d: Date) => {
 };
 
 /** Message text with web addresses turned into links. */
-function Body({ text }: { text: string }) {
+function Body({ text, mine }: { text: string; mine?: boolean }) {
   const parts: ReactNode[] = [];
   const re = /(https?:\/\/[^\s<]+)/g;
   let last = 0;
@@ -30,12 +30,12 @@ function Body({ text }: { text: string }) {
     const i = m.index ?? 0;
     if (i > last) parts.push(text.slice(last, i));
     const url = m[0].replace(/[.,;:!?)]+$/, "");
-    parts.push(<a key={i} href={url} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline decoration-brand-300 hover:decoration-brand-700">{url}</a>);
+    parts.push(<a key={i} href={url} target="_blank" rel="noopener noreferrer" className={mine ? "text-white underline decoration-white/60 hover:decoration-white" : "text-brand-700 underline decoration-brand-300 hover:decoration-brand-700"}>{url}</a>);
     if (url.length < m[0].length) parts.push(m[0].slice(url.length));
     last = i + m[0].length;
   }
   if (last < text.length) parts.push(text.slice(last));
-  return <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">{parts}</p>;
+  return <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{parts}</p>;
 }
 
 export function MessagePane({
@@ -209,13 +209,13 @@ export function MessagePane({
                       <Button size="sm" variant="success" onClick={() => onJoinCall(m.callRoom!, title)}>Join</Button>
                     </div>
                   ) : (
-                    <div className={clsx("group relative flex gap-3 rounded-lg px-2 hover:bg-slate-50", head ? "mt-2.5 pt-1" : "")}>
+                    <div className={clsx("group relative flex gap-2.5 rounded-lg px-2", mine && "flex-row-reverse", head ? "mt-2.5 pt-1" : "")}>
                       <div className="w-8 shrink-0 pt-0.5">
-                        {head ? <Avatar name={author?.displayName ?? "?"} url={author?.avatarUrl} seed={m.authorId} size="sm" /> : <span className="block pt-1 text-right text-[10px] text-slate-400 opacity-0 group-hover:opacity-100">{timeOf(at)}</span>}
+                        {head ? <Avatar name={author?.displayName ?? "?"} url={author?.avatarUrl} seed={m.authorId} size="sm" /> : <span className="block" />}
                       </div>
-                      <div className="min-w-0 flex-1 pb-0.5">
+                      <div className={clsx("flex min-w-0 max-w-[85%] flex-col pb-0.5 sm:max-w-[70%]", mine ? "ml-auto items-end" : "mr-auto items-start")}>
                         {head && (
-                          <p className="text-sm"><span className="font-semibold text-slate-900">{author?.displayName ?? "Former teammate"}</span> <span className="text-xs text-slate-500">{timeOf(at)}</span></p>
+                          <p className="mb-0.5 px-1 text-sm">{!mine && <span className="font-semibold text-slate-900">{author?.displayName ?? "Former teammate"} </span>}<span className="text-xs text-slate-500">{timeOf(at)}</span></p>
                         )}
                         {editing?.id === m.id ? (
                           <form
@@ -238,11 +238,11 @@ export function MessagePane({
                             <div className="flex gap-2"><Button size="sm" type="submit">Save</Button><Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button></div>
                           </form>
                         ) : (
-                          <p className="min-w-0"><Body text={m.body} />{m.edited && <span className="text-[11px] text-slate-400"> (edited)</span>}</p>
+                          <div className={clsx("min-w-0 max-w-full rounded-2xl px-3.5 py-2 shadow-sm", mine ? "rounded-tr-md bg-brand-600 text-white" : "rounded-tl-md bg-white text-slate-800 ring-1 ring-slate-200")}><Body text={m.body} mine={mine} />{m.edited && <span className={clsx("text-[11px]", mine ? "text-white/70" : "text-slate-400")}> (edited)</span>}</div>
                         )}
                       </div>
                       {editing?.id !== m.id && (mine || (role === "admin" && channel.kind === "channel" && !channel.private)) && (
-                        <div className="absolute -top-3 right-2 flex gap-0.5 rounded-lg bg-white p-0.5 opacity-100 shadow ring-1 ring-slate-200 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                        <div className={clsx("absolute -top-3 flex gap-0.5 rounded-lg bg-white p-0.5 opacity-100 shadow ring-1 ring-slate-200 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100", mine ? "left-2" : "right-2")}>
                           {mine && <button type="button" aria-label="Edit message" onClick={() => setEditing({ id: m.id, body: m.body })} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Pencil className="h-3.5 w-3.5" aria-hidden /></button>}
                           <button
                             type="button"
