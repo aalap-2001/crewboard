@@ -545,6 +545,10 @@ service cloud.firestore {
             && changedKeys().hasOnly(['lastMessageAt', 'lastMessageBy', 'lastMessagePreview', 'callRoom', 'callStartedAt', 'updatedAt'])
             && request.resource.data.lastMessageBy == request.auth.uid
             && request.resource.data.lastMessageAt == request.time)
+          // a member ends the call (its Join cards switch off)
+          || (request.auth.uid in resource.data.memberIds
+            && changedKeys().hasOnly(['callRoom', 'callStartedAt', 'updatedAt'])
+            && request.resource.data.get('callRoom', null) == null)
           // the creator (or an admin, for a public channel) edits the details and invites people
           || (resource.data.kind == 'channel'
             && (resource.data.createdBy == request.auth.uid || (isAdmin() && resource.data.private == false))
@@ -556,14 +560,20 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         function chan() { return get(/databases/$(database)/documents/channels/$(channelId)).data; }
-        function validBody(d) { return d.body is string && d.body.size() >= 1 && d.body.size() <= 4000; }
+        // A message needs some text, or at least one attached file.
+        function validBody(d) {
+          return d.body is string && d.body.size() <= 4000
+            && (d.body.size() >= 1 || (d.get('attachments', []) is list && d.get('attachments', []).size() >= 1));
+        }
 
         allow read: if isActive()
           && (request.auth.uid in chan().memberIds || (chan().kind == 'channel' && chan().private == false));
         allow create: if isActive() && request.auth.uid in chan().memberIds
-          && request.resource.data.keys().hasOnly(['authorId', 'body', 'kind', 'callRoom', 'edited', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['authorId', 'body', 'kind', 'callRoom', 'attachments', 'edited', 'createdAt', 'updatedAt'])
           && request.resource.data.authorId == request.auth.uid
           && validBody(request.resource.data)
+          && request.resource.data.get('attachments', []) is list
+          && request.resource.data.get('attachments', []).size() <= 3
           && request.resource.data.kind in ['text', 'call']
           && request.resource.data.edited == false
           && request.resource.data.createdAt == request.time
@@ -579,6 +589,37 @@ service cloud.firestore {
         allow delete: if isActive()
           && (resource.data.authorId == request.auth.uid
               || (isAdmin() && chan().kind == 'channel' && chan().private == false));
+
+        // Files sent in a message: up to 5 MB each (bytes in chunks under 1 MB), seen by whoever can see the message.
+        match /files/{fileId} {
+          allow read: if isActive()
+            && (request.auth.uid in chan().memberIds || (chan().kind == 'channel' && chan().private == false));
+          allow create: if isActive() && request.auth.uid in chan().memberIds
+            && existsAfter(/databases/$(database)/documents/channels/$(channelId)/messages/$(messageId))
+            && request.resource.data.keys().hasOnly(['name', 'size', 'contentType', 'chunkCount', 'uploadedBy', 'createdAt'])
+            && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 200
+            && request.resource.data.contentType is string && request.resource.data.contentType.size() <= 200
+            && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 5242880
+            && request.resource.data.chunkCount is int && request.resource.data.chunkCount >= 1 && request.resource.data.chunkCount <= 6
+            && request.resource.data.uploadedBy == request.auth.uid
+            && request.resource.data.createdAt == request.time;
+          allow update: if false;
+          allow delete: if isActive() && (resource.data.uploadedBy == request.auth.uid || isAdmin());
+
+          match /chunks/{chunkId} {
+            allow read: if isActive()
+              && (request.auth.uid in chan().memberIds || (chan().kind == 'channel' && chan().private == false));
+            allow create: if signedIn()
+              && request.resource.data.keys().hasOnly(['i', 'data', 'uploadedBy'])
+              && request.resource.data.uploadedBy == request.auth.uid
+              && request.resource.data.i == int(chunkId)
+              && int(chunkId) >= 0 && int(chunkId) < 6
+              && request.resource.data.data is bytes
+              && request.resource.data.data.size() <= 900000;
+            allow update: if false;
+            allow delete: if signedIn() && (resource.data.uploadedBy == request.auth.uid || isAdmin());
+          }
+        }
       }
     }
 
