@@ -200,7 +200,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'boardId', 'columnId', 'position', 'title', 'description', 'priority', 'labelIds', 'dueDate',
           'assigneeIds', 'mentionedUserIds', 'memberIds', 'checklist', 'attachments', 'done',
-          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId', 'useCases', 'key', 'number',
+          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId', 'useCases', 'key', 'number', 'ownerId',
           'commentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && d.get('deleted', false) is bool
         && d.get('itemType', 'task') in ['epic', 'feature', 'task', 'story', 'bug']
@@ -217,6 +217,7 @@ service cloud.firestore {
         && d.mentionedUserIds.size() <= 100 && subsetOf(d.mentionedUserIds, members)
         && d.checklist is list && d.checklist.size() <= 100
         && d.get('useCases', []) is list && d.get('useCases', []).size() <= 30
+        && (!('ownerId' in d) || (d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128))
         && (!('key' in d) || (d.key is string && d.key.matches('^[A-Z]{2}-[0-9]{1,9}$') && d.get('number', 0) is int && d.get('number', 0) >= 1))
         && d.attachments is list && d.attachments.size() <= 50
         && d.position is number
@@ -293,6 +294,7 @@ service cloud.firestore {
         && parentOk(request.resource.data)
         && productOk(request.resource.data)
         && (!('key' in request.resource.data) || keyOk(request.resource.data))
+        && (!('ownerId' in request.resource.data) || request.resource.data.ownerId == request.auth.uid)
         && validTask(request.resource.data, request.resource.data.memberIds);
 
       // memberIds may only change to match the board's members after the same batch
@@ -471,7 +473,7 @@ service cloud.firestore {
     // Tickets are never deleted (set them to Closed or Won't fix instead).
     function validTicket(d) {
       return d.keys().hasOnly(['number', 'title', 'description', 'type', 'priority', 'status', 'tags', 'boardId',
-             'reporterId', 'assigneeId', 'fixedById', 'fixedAt', 'fileCount', 'taskId', 'taskBoardId', 'createdAt', 'updatedAt', 'updatedBy'])
+             'reporterId', 'ownerId', 'assigneeId', 'fixedById', 'fixedAt', 'fileCount', 'taskId', 'taskBoardId', 'createdAt', 'updatedAt', 'updatedBy'])
         && (d.get('taskId', null) == null || d.get('taskId', null) is string)
         && (d.get('taskBoardId', null) == null || d.get('taskBoardId', null) is string)
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
@@ -482,6 +484,7 @@ service cloud.firestore {
         && d.tags is list && d.tags.size() <= 10
         && (d.boardId == null || d.boardId is string)
         && (d.assigneeId == null || d.assigneeId is string)
+        && (!('ownerId' in d) || (d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128))
         && (d.fixedById == null || d.fixedById is string)
         && d.get('fileCount', 0) is int && d.get('fileCount', 0) >= 0 && d.get('fileCount', 0) <= 50
         && d.updatedBy == request.auth.uid
@@ -514,6 +517,7 @@ service cloud.firestore {
       allow create: if isActive()
         && validTicket(request.resource.data)
         && request.resource.data.reporterId == request.auth.uid
+        && (!('ownerId' in request.resource.data) || request.resource.data.ownerId == request.auth.uid)
         && request.resource.data.status == 'open'
         && request.resource.data.fixedById == null
         && request.resource.data.createdAt == request.time
