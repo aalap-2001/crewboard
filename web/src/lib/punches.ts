@@ -1,4 +1,4 @@
-import { collection, doc, onSnapshot, query, serverTimestamp, where, writeBatch, type FirestoreError, type Timestamp, type Unsubscribe } from "firebase/firestore";
+import { addDoc, collection, onSnapshot, query, serverTimestamp, where, type FirestoreError, type Timestamp, type Unsubscribe } from "firebase/firestore";
 import { db } from "./firebase";
 
 export type PunchKind = "in" | "out";
@@ -16,7 +16,6 @@ export interface PunchDoc {
 }
 
 const col = collection(db, "punches");
-const MAX_ADMINS_NOTIFIED = 8;
 
 /** Admins pass no uid and see everyone's punches for the day; everyone else must ask for their own only. */
 export function watchPunches(day: string, uid: string | null, onNext: (p: PunchDoc[]) => void, onError: (e: FirestoreError) => void): Unsubscribe {
@@ -33,37 +32,9 @@ export function watchPunches(day: string, uid: string | null, onNext: (p: PunchD
   );
 }
 
-const clock = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-
-/** Saves the punch and tells every admin (not the person themselves) in the same batch. */
-export function punch(uid: string, day: string, kind: PunchKind, place: PunchPlace, adminIds: string[]) {
-  const w = writeBatch(db);
-  const ref = doc(col);
-  w.set(ref, { userId: uid, kind, place, day, at: serverTimestamp() });
-  adminIds
-    .filter((id) => id !== uid)
-    .slice(0, MAX_ADMINS_NOTIFIED)
-    .forEach((recipientId) =>
-      w.set(doc(collection(db, "notifications")), {
-        recipientId,
-        type: kind === "in" ? "punch_in" : "punch_out",
-        alsoMentioned: false,
-        actorId: uid,
-        taskId: "",
-        boardId: "",
-        punchId: ref.id,
-        taskTitle: `${clock()} \u00b7 ${PLACE_LABELS[place]}`,
-        boardName: "Attendance",
-        source: "punch",
-        commentId: null,
-        snippet: "",
-        read: false,
-        readAt: null,
-        emailStatus: "skipped",
-        createdAt: serverTimestamp(),
-      })
-    );
-  return w.commit();
+/** Records a sign-in or sign-out. Nobody is notified; admins see it in the Attendance table. */
+export function punch(uid: string, day: string, kind: PunchKind, place: PunchPlace) {
+  return addDoc(col, { userId: uid, kind, place, day, at: serverTimestamp() });
 }
 
 export interface Session {

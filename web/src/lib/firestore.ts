@@ -770,11 +770,14 @@ export async function deleteComment(uid: string, taskId: string, commentId: stri
 // ======================= notifications =======================
 const notificationsCol = collection(db, "notifications").withConverter(idConverter<NotificationDoc>());
 
+/** Sign-in and sign-out alerts are no longer sent (the Attendance table shows them); old ones are hidden. */
+const isPunchNote = (n: NotificationDoc) => n.type === "punch_in" || n.type === "punch_out";
+
 /** Latest notifications for the bell (the recipientId filter is required by the rules). */
 export function watchNotifications(uid: string, max: number, onNext: (n: NotificationDoc[]) => void, onError: OnError): Unsubscribe {
   return onSnapshot(
     query(notificationsCol, where("recipientId", "==", uid), orderBy("createdAt", "desc"), limit(max)),
-    (s) => onNext(s.docs.map((d) => d.data())),
+    (s) => onNext(s.docs.map((d) => d.data()).filter((n) => !isPunchNote(n))),
     onError
   );
 }
@@ -783,7 +786,7 @@ export function watchNotifications(uid: string, max: number, onNext: (n: Notific
 export function watchUnread(uid: string, onNext: (ids: string[]) => void, onError: OnError): Unsubscribe {
   return onSnapshot(
     query(notificationsCol, where("recipientId", "==", uid), where("read", "==", false), limit(100)),
-    (s) => onNext(s.docs.map((d) => d.id)),
+    (s) => onNext(s.docs.filter((d) => !isPunchNote(d.data())).map((d) => d.id)),
     onError
   );
 }

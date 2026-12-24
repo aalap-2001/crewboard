@@ -101,6 +101,18 @@ const text = (ref: string, style: string, value: string) =>
     ? `<c r="${ref}" s="${style}"/>`
     : `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
 
+/** Turns on text wrapping for the two cell styles the check-in and check-out columns use. */
+function wrapCheckTimes(styles: string) {
+  return styles.replace(/(<cellXfs[^>]*>)(.*?)(<\/cellXfs>)/s, (_m, open: string, body: string, close: string) => {
+    let i = -1;
+    const fixed = body.replace(/<xf [^>]*?(?:\/>|>.*?<\/xf>)/gs, (xf) => {
+      i++;
+      return i === 10 || i === 13 ? xf.replace(/<alignment ([^>]*?)\/>/, (_a, at: string) => (at.includes("wrapText") ? _a : `<alignment ${at} wrapText="1"/>`)) : xf;
+    });
+    return open + fixed + close;
+  });
+}
+
 /** Replaces one cell's content and keeps its style. */
 function setCell(xml: string, ref: string, value: string | number) {
   const re = new RegExp(`<c r="${ref}"([^>]*?)(?:/>|>.*?</c>)`, "s");
@@ -174,8 +186,11 @@ function employeeSheet(proto: string, emp: EmployeeSheet, cycle: Cycle, label: s
     const mid = sun ? "13" : "9";
     const fg = sun ? "13" : "10";
     const h = sun ? "28" : "26";
+    // Several sessions in one day are stacked in the cell, one per line, so the row grows to fit them.
+    const lines = Math.max(c.checkIn.split("\n").length, c.checkOut.split("\n").length);
+    const tall = lines > 1 ? ` ht="${lines * 15}" customHeight="1"` : "";
     rows +=
-      `<row r="${r}" spans="1:9" s="11" customFormat="1" x14ac:dyDescent="0.2">` +
+      `<row r="${r}" spans="1:9" s="11" customFormat="1"${tall} x14ac:dyDescent="0.2">` +
       `<c r="A${r}" s="${a}"><v>${serial(date)}</v></c>` +
       text(`B${r}`, mid, DAY_NAMES[weekdayOf(date)]) +
       text(`C${r}`, mid, c.status) +
@@ -324,6 +339,8 @@ export function buildAttendanceWorkbook(template: Uint8Array, cycle: Cycle, empl
     out[p] = files[p];
   }
   set("xl/sharedStrings.xml", shared);
+  // The check-in and check-out cells (styles 10 and 13) wrap, so stacked times show on separate lines.
+  set("xl/styles.xml", wrapCheckTimes(read("xl/styles.xml")));
 
   set("xl/worksheets/sheet1.xml", masterSheet(protoMaster, employees.map((e) => e.name), stats, sheetNames, d));
   employees.forEach((e, i) => set(`xl/worksheets/sheet${i + 2}.xml`, employeeSheet(protoEmployee, e, cycle, label)));

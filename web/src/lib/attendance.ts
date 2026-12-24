@@ -85,12 +85,12 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
     if (saved) return { ...saved };
     const cell = emptyDay();
     const punches = mine.filter((p) => p.day === date);
-    const firstIn = punches.find((p) => p.kind === "in");
-    if (firstIn?.at) cell.checkIn = clock(firstIn.at.toDate());
+    // One line per session, in order: office times plain, work-from-home times followed by [WFH].
+    // A sign-in left open for 9 hours counts as auto signed out at that time; a still-open one shows "-".
     const sess = sessionsOf(punches);
-    const lastSess = sess[sess.length - 1];
-    // The last sign-out; a sign-in left open for 9 hours counts as auto signed out at that time.
-    if (lastSess?.end) cell.checkOut = clock(lastSess.end);
+    const tagged = (t: Date, place: string) => `${clock(t)}${place === "home" ? "[WFH]" : ""}`;
+    cell.checkIn = sess.map((s) => tagged(s.start, s.place)).join("\n");
+    cell.checkOut = sess.map((s) => (s.end ? tagged(s.end, s.place) : "-")).join("\n");
     const ins = punches.filter((p) => p.kind === "in");
     const allHome = ins.length > 0 && ins.every((p) => p.place === "home");
     const leave = myLeaves.find((l) => l.startDate <= date && l.endDate >= date);
