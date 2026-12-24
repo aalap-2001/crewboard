@@ -34,6 +34,8 @@ function useDescribe() {
         return c.to ? <>set the due date to <B>{formatDue(c.to)}</B></> : <>removed the due date</>;
       case "description":
         return c.action === "added" ? <>added a description</> : c.action === "removed" ? <>removed the description</> : <>edited the description</>;
+      case "owner":
+        return <>changed the owner to <B>{name(c.to ?? "")}</B></>;
       case "assignees":
         return (
           <>

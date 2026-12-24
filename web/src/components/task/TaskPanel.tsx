@@ -75,7 +75,7 @@ function TitleEditor({ task }: { task: TaskDoc }) {
 
 /** Everything about one item. In the side panel it's one column; as a page, the details sit beside the content. */
 export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
-  const { columns, columnsById, tasks, tasksById, itemHref } = useBoard();
+  const { columns, columnsById, tasks, tasksById, itemHref, members } = useBoard();
   const { products, byId: productsById } = useProducts();
   const { profile } = useSignedIn();
   // Members work in plain tasks and pick a label (a product); admins also organise epics, features and stories.
@@ -208,7 +208,12 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
             )}
           </div>
         </Row>
-        <Row label="Owner"><p className="text-sm font-medium text-slate-800 dark:text-slate-200">{name(task.createdBy)}</p></Row>
+        <Row label="Owner" htmlFor="t-owner">
+          <InlineSelect id="t-owner" value={task.ownerId ?? task.createdBy} onChange={(e) => void save({ ownerId: e.target.value })}>
+            {!members.some((m) => m.uid === (task.ownerId ?? task.createdBy)) && <option value={task.ownerId ?? task.createdBy}>{name(task.ownerId ?? task.createdBy)}</option>}
+            {members.map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
+          </InlineSelect>
+        </Row>
         <Row label="Assignees"><AssigneePicker task={task} /></Row>
         <Row label="Last updated">
           <p className="text-sm text-slate-700 dark:text-slate-300">
