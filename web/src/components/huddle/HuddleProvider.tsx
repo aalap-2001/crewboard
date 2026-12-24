@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { isUnread, watchMyChannels, watchReads, type ChannelDoc } from "@/lib/huddle";
 
@@ -18,6 +19,9 @@ export function HuddleProvider({ children }: { children: ReactNode }) {
   const [channels, setChannels] = useState<ChannelDoc[] | null>(null);
   const [reads, setReads] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
+  // The conversation on screen is being read, so it never counts as unread.
+  const { pathname } = useLocation();
+  const openId = pathname.startsWith("/huddle/") ? decodeURIComponent(pathname.split("/")[2] ?? "") : null;
 
   useEffect(() => watchMyChannels(user.uid, setChannels, (e) => setError(e.message)), [user.uid]);
   useEffect(() => watchReads(user.uid, setReads, () => setReads({})), [user.uid]);
@@ -29,10 +33,10 @@ export function HuddleProvider({ children }: { children: ReactNode }) {
     return {
       channels: channels ? sorted : null,
       reads,
-      unreadIds: new Set(sorted.filter((c) => isUnread(c, user.uid, reads)).map((c) => c.id)),
+      unreadIds: new Set(sorted.filter((c) => c.id !== openId && isUnread(c, user.uid, reads)).map((c) => c.id)),
       error,
     };
-  }, [channels, reads, error, user.uid]);
+  }, [channels, reads, error, user.uid, openId]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
