@@ -88,13 +88,13 @@ export function AdminUsersPage() {
   return (
     <>
       <PageHeader
-        title="People"
+        title="Workforce"
         subtitle={users ? `${activeCount} active ${activeCount === 1 ? "member" : "members"}. Manage roles and invite your team.` : "Manage roles and invite your team."}
         actions={<Button icon={MailPlus} onClick={() => setInviteOpen(true)}>Invite people</Button>}
         className="mb-4"
       />
 
-      <div role="tablist" aria-label="People views" className="mb-5 inline-flex rounded-xl bg-slate-100 p-1">
+      <div role="tablist" aria-label="Workforce views" className="mb-5 inline-flex rounded-xl bg-slate-100 p-1">
         {([["today", "Today"], ["manage", "Manage people"]] as [Tab, string][]).map(([id, label]) => (
           <button
             key={id}
