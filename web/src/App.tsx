@@ -8,6 +8,7 @@ import { SignUpPage } from "@/pages/SignUpPage";
 import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { AuthActionPage } from "@/pages/AuthActionPage";
 import { BoardsPage } from "@/pages/BoardsPage";
+import { HuddlePage } from "@/pages/HuddlePage";
 import { BoardPage } from "@/pages/BoardPage";
 import { MyTasksPage } from "@/pages/MyTasksPage";
 import { DashboardPage } from "@/pages/DashboardPage";
@@ -51,6 +52,8 @@ export default function App() {
                   </RequireRole>
                 }
               />
+              <Route path="huddle" element={<HuddlePage />} />
+              <Route path="huddle/:section" element={<HuddlePage />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="tickets/:ticketId" element={<TicketPage />} />
