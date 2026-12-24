@@ -55,6 +55,11 @@ function UserMenu() {
           <Link role="menuitem" to="/profile" className={item}>
             <UserRound className="h-4 w-4" aria-hidden /> Profile and notifications
           </Link>
+          {role === "admin" && (
+            <Link role="menuitem" to="/admin/users" className={item}>
+              <Users className="h-4 w-4" aria-hidden /> Workforce
+            </Link>
+          )}
           <button role="menuitem" onClick={() => void signOut()} className={item}>
             <LogOut className="h-4 w-4" aria-hidden /> Sign out
           </button>
@@ -97,7 +102,6 @@ export function AppShell() {
     { to: "/updates", label: "Updates", icon: CalendarDays, show: true, match: (p: string) => p.startsWith("/updates") },
     { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, show: role === "admin", match: (p: string) => p.startsWith("/dashboard") },
     { to: "/huddle", label: "Huddle", icon: MessagesSquare, badge: true, show: true, match: (p: string) => p.startsWith("/huddle") },
-    { to: "/admin/users", label: "Workforce", icon: Users, show: role === "admin", match: (p: string) => p.startsWith("/admin") },
   ].filter((n) => n.show);
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
