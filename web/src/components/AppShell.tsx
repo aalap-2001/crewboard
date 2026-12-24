@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { CalendarDays, CircleCheckBig, LayoutDashboard, LayoutGrid, LogOut, UserRound, Users } from "lucide-react";
+import { CalendarDays, CircleCheckBig, LayoutDashboard, LayoutGrid, LogOut, MessagesSquare, UserRound, Users } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { ROLE_LABELS } from "@/lib/types";
 import { Logo } from "./Logo";
@@ -10,6 +10,7 @@ import { ProductsProvider } from "@/lib/products";
 import { UsersProvider } from "@/lib/users";
 import { NotificationBell } from "./NotificationBell";
 import { GlobalSearch } from "./GlobalSearch";
+import { HuddleBadge, HuddleProvider } from "./huddle/HuddleProvider";
 import { useUsers } from "@/lib/users";
 import { ensureWorkspace, syncWorkspaceMembers } from "@/lib/workspace";
 
@@ -86,7 +87,7 @@ function WorkspaceKeeper() {
 export function AppShell() {
   const { role } = useSignedIn();
   const { pathname } = useLocation();
-  const wide = pathname.startsWith("/boards/");
+  const wide = pathname.startsWith("/boards/") || pathname.startsWith("/huddle");
   useEffect(() => {
     if (!wide) document.title = "OneDesk";
   }, [wide, pathname]);
@@ -95,7 +96,8 @@ export function AppShell() {
     { to: "/my-tasks", label: "Tickets", icon: CircleCheckBig, show: true, match: (p: string) => ["/my-tasks", "/products", "/items", "/tickets"].some((x) => p.startsWith(x)) },
     { to: "/updates", label: "Updates", icon: CalendarDays, show: true, match: (p: string) => p.startsWith("/updates") },
     { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, show: role === "admin", match: (p: string) => p.startsWith("/dashboard") },
-    { to: "/admin/users", label: "People", icon: Users, show: role === "admin", match: (p: string) => p.startsWith("/admin") },
+    { to: "/huddle", label: "Huddle", icon: MessagesSquare, badge: true, show: true, match: (p: string) => p.startsWith("/huddle") },
+    { to: "/admin/users", label: "Workforce", icon: Users, show: role === "admin", match: (p: string) => p.startsWith("/admin") },
   ].filter((n) => n.show);
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
@@ -109,6 +111,7 @@ export function AppShell() {
   return (
     <UsersProvider>
     <ProductsProvider>
+    <HuddleProvider>
     {role === "admin" && <WorkspaceKeeper />}
     <div className="min-h-screen">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">
@@ -120,7 +123,7 @@ export function AppShell() {
           <nav aria-label="Main" className="hidden items-center gap-1 sm:flex">
             {nav.map((n) => (
               <NavLink key={n.to} to={n.to} end className={() => linkCls({ isActive: n.match(pathname) })}>
-                <n.icon className="h-4 w-4" aria-hidden />{n.label}
+                <n.icon className="h-4 w-4" aria-hidden />{n.label}{"badge" in n && n.badge && <HuddleBadge />}
               </NavLink>
             ))}
           </nav>
@@ -135,7 +138,7 @@ export function AppShell() {
         <nav aria-label="Main" className="flex gap-1 overflow-x-auto border-t border-slate-200 px-3 py-1.5 sm:hidden dark:border-slate-800">
           {nav.map((n) => (
             <NavLink key={n.to} to={n.to} end className={() => linkCls({ isActive: n.match(pathname) })}>
-              <n.icon className="h-4 w-4" aria-hidden />{n.label}
+              <n.icon className="h-4 w-4" aria-hidden />{n.label}{"badge" in n && n.badge && <HuddleBadge />}
             </NavLink>
           ))}
         </nav>
@@ -144,6 +147,7 @@ export function AppShell() {
         <Outlet />
       </main>
     </div>
+    </HuddleProvider>
     </ProductsProvider>
     </UsersProvider>
   );
