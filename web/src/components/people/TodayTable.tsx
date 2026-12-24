@@ -3,11 +3,12 @@ import clsx from "clsx";
 import { AlertTriangle, Search } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { holidaySet, watchAnnouncements } from "@/lib/announcements";
-import { todayISO, workdayISO } from "@/lib/dates";
+import { formatDate, workdayISO } from "@/lib/dates";
 import { formatRange, isSunday, watchLeaves } from "@/lib/leave";
 import { PLACE_LABELS, formatWorked, isSignedIn, sessionsOf, watchPunches, workedMs, type PunchDoc } from "@/lib/punches";
 import { LEAVE_TYPE_LABELS, type AnnouncementDoc, type LeaveDoc, type UserDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
+import { DayNav } from "@/components/DayNav";
 import { Spinner, StateMessage } from "@/components/ui";
 
 type Status = "office" | "home" | "leave" | "out" | "none" | "off";
@@ -20,6 +21,8 @@ const STATUS_LABEL: Record<Status, string> = {
   none: "Not signed in yet",
   off: "Day off",
 };
+/** Wording for a day that has already passed. */
+const PAST_LABEL: Partial<Record<Status, string>> = { none: "Did not sign in" };
 
 // Each status has its own calm colour so the table can be scanned quickly.
 const STATUS_STYLE: Record<Status, string> = {
@@ -50,7 +53,7 @@ interface Row {
   detail: string;
 }
 
-/** Admin-only: who is in, working from home, on leave or has not signed in yet, today. */
+/** Admin-only: who is in, working from home, on leave or has not signed in yet, for today or any earlier day. */
 export function TodayTable({ users }: { users: UserDoc[] }) {
   const [punches, setPunches] = useState<PunchDoc[] | null>(null);
   const [leaves, setLeaves] = useState<LeaveDoc[] | null>(null);
@@ -59,6 +62,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
   const [filter, setFilter] = useState<Status | "all">("all");
   const [search, setSearch] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const [picked, setPicked] = useState<string | null>(null);
 
   // The working day resets at 9:15 AM, so look it up again every minute.
   useEffect(() => {
@@ -66,19 +70,25 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
     return () => clearInterval(t);
   }, []);
   const workday = useMemo(() => workdayISO(now), [now]);
-  const today = useMemo(() => todayISO(), [now]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The day being looked at: today's working day unless an earlier one was picked.
+  const day = picked && picked < workday ? picked : workday;
+  const isToday = day === workday;
+  const changeDay = (iso: string) => {
+    setPunches(null);
+    setPicked(iso >= workday ? null : iso);
+  };
 
-  useEffect(() => watchPunches(workday, null, setPunches, (e) => setError(errorMessage(e))), [workday]);
+  useEffect(() => watchPunches(day, null, setPunches, (e) => setError(errorMessage(e))), [day]);
   useEffect(() => watchLeaves(true, "", setLeaves, (e) => setError(errorMessage(e))), []);
   useEffect(() => watchAnnouncements(setAnnouncements, () => setAnnouncements([])), []);
 
   const rows = useMemo<Row[] | null>(() => {
     if (!punches || !leaves) return null;
     const holidays = holidaySet(announcements);
-    const dayOff = isSunday(today) ? "Weekly off" : holidays.has(today) ? "Holiday" : null;
+    const dayOff = isSunday(day) ? "Weekly off" : holidays.has(day) ? "Holiday" : null;
     const byPerson = new Map<string, PunchDoc[]>();
     punches.forEach((p) => byPerson.set(p.userId, [...(byPerson.get(p.userId) ?? []), p]));
-    const approved = leaves.filter((l) => l.status === "approved" && l.startDate <= today && today <= l.endDate);
+    const approved = leaves.filter((l) => l.status === "approved" && l.startDate <= day && day <= l.endDate);
 
     return users
       .filter((u) => u.active)
@@ -91,6 +101,14 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         const open = isSignedIn(list, now);
         const worked = sessions.length ? ` · ${formatWorked(workedMs(sessions, now))} worked` : "";
 
+        if (!isToday && sessions.length) {
+          // An earlier day: show what actually happened, session by session.
+          const times = sessions
+            .map((s) => `${time(s.start)}\u2013${s.end ? time(s.end) : "?"}${s.place === "home" ? " [WFH]" : ""}`)
+            .join(", ");
+          const auto = sessions.some((s) => s.auto) ? " \u00b7 auto signed out" : "";
+          return { user, status: sessions.every((s) => s.place === "home") ? "home" : "office", detail: `${times} \u00b7 ${formatWorked(workedMs(sessions, now))} worked${auto}` };
+        }
         if (leave) {
           const half = leave.halfDay ? "Half day · " : "";
           return { user, status: "leave", detail: `${half}${LEAVE_TYPE_LABELS[leave.type]} · ${formatRange(leave.startDate, leave.endDate)}` };
@@ -107,12 +125,12 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
           const last = sessions[sessions.length - 1];
           return { user, status: "out", detail: `${last.auto ? "Auto signed out" : "Signed out"} ${last.end ? time(last.end) : ""} · ${PLACE_LABELS[last.place]}${worked}` };
         }
-        if (wfh) return { user, status: "home", detail: "Work from home approved · not signed in yet" };
+        if (wfh) return { user, status: "home", detail: isToday ? "Work from home approved · not signed in yet" : "Work from home approved · did not sign in" };
         if (dayOff) return { user, status: "off", detail: dayOff };
-        return { user, status: "none", detail: "No sign-in today" };
+        return { user, status: "none", detail: isToday ? "No sign-in today" : "No sign-in" };
       })
       .sort((a, b) => a.user.displayName.localeCompare(b.user.displayName));
-  }, [punches, leaves, announcements, users, today, now]);
+  }, [punches, leaves, announcements, users, day, isToday, now]);
 
   const counts = useMemo(() => {
     const c: Record<Status, number> = { office: 0, home: 0, leave: 0, out: 0, none: 0, off: 0 };
@@ -127,11 +145,20 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
     );
   }, [rows, filter, search]);
 
-  if (error) return <StateMessage icon={AlertTriangle} tone="error" title="Couldn't load today's status" body={error} />;
+  if (error) return <StateMessage icon={AlertTriangle} tone="error" title="Couldn't load attendance" body={error} />;
   if (!rows) return <div className="grid place-items-center py-16"><Spinner /></div>;
 
   return (
-    <section aria-label="Team status today">
+    <section aria-label={isToday ? "Team status today" : `Team status on ${formatDate(day)}`}>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <DayNav value={day} max={workday} onChange={changeDay} label="Attendance day" />
+        <span className="text-sm text-slate-600">{formatDate(day)}</span>
+        {!isToday && (
+          <button type="button" onClick={() => changeDay(workday)} className="text-sm font-medium text-brand-700 hover:underline">
+            Back to today
+          </button>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -143,7 +170,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         >
           Everyone <span className="ml-1 tabular-nums opacity-70">{rows.length}</span>
         </button>
-        {FILTERS.map((s) => (
+        {FILTERS.filter((s) => isToday || s !== "out").map((s) => (
           <button
             key={s}
             type="button"
@@ -155,7 +182,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
             )}
           >
             <span className={clsx("h-2 w-2 rounded-full", DOT_STYLE[s])} aria-hidden />
-            {STATUS_LABEL[s]}
+            {(!isToday && PAST_LABEL[s]) || STATUS_LABEL[s]}
             <span className="tabular-nums opacity-70">{counts[s]}</span>
           </button>
         ))}
@@ -182,7 +209,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
               <thead>
                 <tr className="border-b border-slate-200/70 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <th scope="col" className="px-4 py-3">Person</th>
-                  <th scope="col" className="px-4 py-3">Status today</th>
+                  <th scope="col" className="px-4 py-3">{isToday ? "Status today" : "Status"}</th>
                   <th scope="col" className="px-4 py-3">Details</th>
                 </tr>
               </thead>
@@ -201,7 +228,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
                     <td className="px-4 py-3">
                       <span className={clsx("inline-flex items-center gap-2 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1", STATUS_STYLE[r.status])}>
                         <span className={clsx("h-1.5 w-1.5 rounded-full", DOT_STYLE[r.status])} aria-hidden />
-                        {STATUS_LABEL[r.status]}
+                        {(!isToday && PAST_LABEL[r.status]) || STATUS_LABEL[r.status]}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-slate-600">{r.detail}</td>
@@ -213,7 +240,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         )}
       </div>
       <p className="mt-3 text-xs text-slate-500">
-        Only admins see this. The day resets at 9:15 AM, so before then everyone shows as not signed in. Leave counts once it is approved.
+        Only admins see this. Each day runs from 9:15 AM to 9:15 AM. Leave counts once it is approved.
       </p>
     </section>
   );
