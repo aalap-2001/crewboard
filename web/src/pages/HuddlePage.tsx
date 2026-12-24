@@ -17,6 +17,9 @@ import { useHuddle } from "@/components/huddle/HuddleProvider";
 import { MessagePane } from "@/components/huddle/MessagePane";
 import { PeoplePicker } from "@/components/huddle/PeoplePicker";
 
+/** The conversation open last, so clicking "Huddle" again returns to it instead of jumping to the newest. */
+let lastSection: string | null = null;
+
 /** Channels, direct messages, calls and a calendar for the whole team. */
 export function HuddlePage() {
   const { user } = useSignedIn();
@@ -34,8 +37,14 @@ export function HuddlePage() {
 
   // On a wide screen, open the most recent conversation straight away.
   useEffect(() => {
+    if (section) lastSection = section;
+  }, [section]);
+  useEffect(() => {
     if (section || !channels?.length) return;
-    if (window.matchMedia("(min-width: 768px)").matches) navigate(`/huddle/${channels[0].id}`, { replace: true });
+    if (window.matchMedia("(min-width: 768px)").matches) {
+      const back = lastSection && (lastSection === "calendar" || channels.some((c) => c.id === lastSection)) ? lastSection : channels[0].id;
+      navigate(`/huddle/${back}`, { replace: true });
+    }
   }, [section, channels, navigate]);
 
   const go = (s: string) => navigate(`/huddle/${s}`);
