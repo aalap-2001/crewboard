@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { MessagesSquare } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
-import { openDm } from "@/lib/huddle";
+import { endCall, openDm } from "@/lib/huddle";
 import { useUsers } from "@/lib/users";
 import { Modal } from "@/components/Modal";
 import { Button, Spinner, StateMessage } from "@/components/ui";
@@ -28,7 +28,7 @@ export function HuddlePage() {
   const [newChannel, setNewChannel] = useState(false);
   const [browse, setBrowse] = useState(false);
   const [newDm, setNewDm] = useState(false);
-  const [call, setCall] = useState<{ room: string; title: string } | null>(null);
+  const [call, setCall] = useState<{ room: string; title: string; channelId?: string } | null>(null);
 
   useEffect(() => { document.title = "Huddle · OneDesk"; }, []);
 
@@ -66,7 +66,7 @@ export function HuddlePage() {
           {section === "calendar" ? (
             <CalendarPane onBack={back} onJoinCall={(room, title) => setCall({ room, title })} />
           ) : channel ? (
-            <MessagePane key={channel.id} channel={channel} onBack={back} onLeft={back} onJoinCall={(room, title) => setCall({ room, title })} />
+            <MessagePane key={channel.id} channel={channel} onBack={back} onLeft={back} onJoinCall={(room, title) => setCall({ room, title, channelId: channel.id })} />
           ) : section ? (
             <div className="grid flex-1 place-items-center p-6">
               <StateMessage icon={MessagesSquare} title="You're not in this conversation" body="It may be private, or you left it. Browse channels to join a public one." action={<Button onClick={() => setBrowse(true)}>Browse channels</Button>} />
@@ -97,7 +97,20 @@ export function HuddlePage() {
           }}
         />
       </Modal>
-      {call && <CallPanel room={call.room} title={call.title} name={myName} onLeave={() => setCall(null)} />}
+      {call && (
+        <CallPanel
+          room={call.room}
+          title={call.title}
+          name={myName}
+          onLeave={(lastOut) => {
+            const ended = call;
+            setCall(null);
+            // The last person out switches off the conversation's Join cards.
+            const live = channels.find((c) => c.id === ended.channelId);
+            if (lastOut && ended.channelId && live?.callRoom === ended.room) void endCall(ended.channelId).catch(() => undefined);
+          }}
+        />
+      )}
     </>
   );
 }
