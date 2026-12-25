@@ -35,6 +35,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
   const [plan, setPlan] = useState<AnnouncementPlan | null>(null);
 
   const holidays = useMemo(() => announcements.filter((a) => a.kind === "holiday").sort((a, b) => a.date.localeCompare(b.date)), [announcements]);
+  const festivals = useMemo(() => announcements.filter((a) => a.kind === "festival").sort((a, b) => a.date.localeCompare(b.date)), [announcements]);
   const birthdays = useMemo(
     () => announcements.filter((a) => a.kind === "birthday").sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name)),
     [announcements]
@@ -43,11 +44,11 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
   const add = async () => {
     setError(null);
     if (!name.trim()) return setError("Add a name.");
-    if (!date) return setError(kind === "holiday" ? "Choose the date of the holiday." : "Choose the day and month of the birthday.");
+    if (!date) return setError(kind === "birthday" ? "Choose the day and month of the birthday." : "Choose the date.");
     setBusy(true);
     try {
       await saveAnnouncement(user.uid, { kind, name, date, note });
-      toast(kind === "holiday" ? "Holiday added." : "Birthday added.", "success");
+      toast(kind === "holiday" ? "Holiday added." : kind === "festival" ? "Festival added." : "Birthday added.", "success");
       setName("");
       setNote("");
       setDate(null);
@@ -98,7 +99,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
   const row = (a: AnnouncementDoc) => (
     <li key={a.id} className="flex items-center gap-3 py-2">
       <span className="w-20 shrink-0 text-sm font-semibold text-slate-700">
-        {a.kind === "holiday" ? formatDate(a.date).replace(/, \d{4}$/, "") : `${MONTHS[a.month - 1]} ${a.day}`}
+        {a.kind !== "birthday" ? formatDate(a.date).replace(/, \d{4}$/, "") : `${MONTHS[a.month - 1]} ${a.day}`}
       </span>
       <span className="min-w-0 flex-1 truncate text-sm text-slate-800">
         {a.name}
@@ -115,8 +116,8 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
       open={open}
       onClose={onClose}
       size="lg"
-      title="Birthdays and holidays"
-      description="Everyone sees these in Updates and on the Boards page. Only admins can change them."
+      title="Birthdays, holidays and festivals"
+      description="Everyone sees these in Updates and on the Boards page. Only admins can change them. Festivals and birthdays also show a celebration banner on the day."
       footer={<Button variant="secondary" onClick={onClose}>Done</Button>}
     >
       <div className="space-y-5">
@@ -126,15 +127,16 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
           <h3 className="text-sm font-semibold text-slate-900">Add one</h3>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <SelectField label="Type" value={kind} onChange={(e) => { setKind(e.target.value as AnnouncementKind); setDate(null); }}>
-              <option value="holiday">Holiday</option>
+              <option value="festival">Festival (celebration only)</option>
+              <option value="holiday">Holiday (office closed)</option>
               <option value="birthday">Birthday</option>
             </SelectField>
-            <TextField label={kind === "holiday" ? "Holiday name" : "Person"} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+            <TextField label={kind === "birthday" ? "Person" : kind === "festival" ? "Festival name" : "Holiday name"} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
             <div>
-              <span className="mb-1.5 block text-sm font-medium text-slate-700">{kind === "holiday" ? "Date" : "Birthday (the year is ignored)"}</span>
+              <span className="mb-1.5 block text-sm font-medium text-slate-700">{kind === "birthday" ? "Birthday (the year is ignored)" : "Date"}</span>
               <DateButton label="Date" value={date} placeholder="Choose date" onChange={setDate} className={dateCls} />
             </div>
-            <TextField label="Note (optional)" value={note} maxLength={200} placeholder={kind === "holiday" ? "Office closed" : ""} onChange={(e) => setNote(e.target.value)} />
+            <TextField label="Note (optional)" value={note} maxLength={200} placeholder={kind === "holiday" ? "Office closed" : kind === "festival" ? "Region, if any" : ""} onChange={(e) => setNote(e.target.value)} />
           </div>
           <div className="mt-3 flex justify-end">
             <Button loading={busy && !plan} onClick={() => void add()}>Add</Button>
@@ -144,7 +146,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Or use an Excel sheet</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Columns: Type (Birthday or Holiday), Name, Date and Note. Uploading again updates entries with the same name instead of adding them twice.
+            Columns: Type (Birthday, Holiday or Festival; leave it empty for a festival), Name, Date, End date (for festivals that run several days) and Note. Spellings such as Sankranthi, Dusshera or Deepawali are recognised. Uploading again updates entries with the same name and date instead of adding them twice.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" icon={Download} onClick={() => void downloadAnnouncementsXlsx(announcements).catch((e) => toast(errorMessage(e), "error"))}>
@@ -163,6 +165,18 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
                   {plan.warnings.slice(0, 20).map((w, i) => <li key={i}>{w}</li>)}
                 </ul>
               )}
+              {plan.looks.length > 0 && (
+                <ul className="mt-2 max-h-40 space-y-0.5 overflow-y-auto text-sm text-slate-700">
+                  {plan.looks.map((l) => (
+                    <li key={l.name} className="flex justify-between gap-3">
+                      <span className="truncate">{l.name}</span>
+                      <span className={l.look && l.sure ? "shrink-0 text-emerald-700" : "shrink-0 text-amber-700"}>
+                        {l.look ? (l.sure ? l.look : `${l.look}? check`) : "general festive look"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <div className="mt-3 flex gap-2">
                 <Button size="sm" loading={busy} disabled={!plan.entries.length} onClick={() => void confirmImport()}>Save these</Button>
                 <Button size="sm" variant="ghost" onClick={() => setPlan(null)}>Cancel</Button>
@@ -174,6 +188,10 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Holidays ({holidays.length})</h3>
           {holidays.length ? <ul className="mt-1 divide-y divide-slate-200/70">{holidays.map(row)}</ul> : <p className="mt-1 text-sm text-slate-500">None yet.</p>}
+        </section>
+        <section>
+          <h3 className="text-sm font-semibold text-slate-900">Festivals ({festivals.length})</h3>
+          {festivals.length ? <ul className="mt-1 divide-y divide-slate-200/70">{festivals.map(row)}</ul> : <p className="mt-1 text-sm text-slate-500">None yet.</p>}
         </section>
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Birthdays ({birthdays.length})</h3>
