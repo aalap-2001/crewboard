@@ -10,6 +10,7 @@ import { ProductsProvider } from "@/lib/products";
 import { UsersProvider } from "@/lib/users";
 import { NotificationBell } from "./NotificationBell";
 import { GlobalSearch } from "./GlobalSearch";
+import { CelebrationHost } from "./celebration/CelebrationHost";
 import { HuddleBadge, HuddleProvider } from "./huddle/HuddleProvider";
 import { useUsers } from "@/lib/users";
 import { ensureWorkspace, syncWorkspaceMembers } from "@/lib/workspace";
@@ -146,6 +147,7 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
+        <CelebrationHost />
       </header>
       <main id="main" className={clsx("mx-auto px-4 py-6 sm:px-6 sm:py-8", wide ? "max-w-none" : "max-w-6xl")}>
         <Outlet />
