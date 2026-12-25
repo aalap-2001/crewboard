@@ -945,11 +945,11 @@ service cloud.firestore {
     // Everyone signed in can read them; only admins add, change or remove them.
     function validAnnouncement(d) {
       return d.keys().hasOnly(['kind', 'name', 'date', 'month', 'day', 'note', 'updatedBy', 'updatedAt'])
-        && d.kind in ['birthday', 'holiday']
+        && d.kind in ['birthday', 'holiday', 'festival']
         && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
         && d.note is string && d.note.size() <= 200
         && d.date is string && d.month is int && d.day is int
-        && ((d.kind == 'holiday' && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.month == 0 && d.day == 0)
+        && ((d.kind in ['holiday', 'festival'] && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.month == 0 && d.day == 0)
             || (d.kind == 'birthday' && d.date == '' && d.month >= 1 && d.month <= 12 && d.day >= 1 && d.day <= 31))
         && d.updatedBy == request.auth.uid
         && d.updatedAt == request.time;
@@ -959,6 +959,30 @@ service cloud.firestore {
       allow read: if isActive();
       allow create, update: if hasRole(['admin']) && validAnnouncement(request.resource.data);
       allow delete: if hasRole(['admin']);
+    }
+
+    // ---------- celebration settings ----------
+    // One document (settings/celebrations): which festival banners show, for whom, and for how long.
+    // Everyone signed in reads it (the banner needs it); only admins change it.
+    function validCelebration(d) {
+      return d.keys().hasOnly(['enabled', 'birthdays', 'calendars', 'regions', 'durationSec', 'timezone', 'disabledThemes', 'lookOverrides', 'people', 'updatedBy', 'updatedAt'])
+        && d.enabled is bool && d.birthdays is bool
+        && d.calendars is map && d.calendars.keys().hasOnly(['india', 'us'])
+        && d.calendars.india is bool && d.calendars.us is bool
+        && d.regions is list && d.regions.size() >= 1 && d.regions.size() <= 20
+        && d.durationSec is number && d.durationSec >= 3 && d.durationSec <= 30
+        && d.timezone is string && d.timezone.size() <= 60
+        && d.disabledThemes is list && d.disabledThemes.size() <= 200
+        && d.lookOverrides is map && d.lookOverrides.size() <= 400
+        && d.people is map && d.people.size() <= 300
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
+    match /settings/{docId} {
+      allow read: if isActive();
+      allow create, update: if hasRole(['admin']) && docId == 'celebrations' && validCelebration(request.resource.data);
+      allow delete: if false;
     }
 
     // ---------- sign in / sign out ----------
