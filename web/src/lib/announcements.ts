@@ -2,6 +2,7 @@ import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, writeBatch, se
 import { db } from "./firebase";
 import { idConverter } from "./firestore";
 import { addDaysISO } from "./dates";
+import { matchThemes } from "./celebrations/names";
 import type { AnnouncementDoc, AnnouncementKind } from "./types";
 
 type OnError = (e: FirestoreError) => void;
@@ -24,7 +25,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 
 /** The same person or holiday always gets the same id, so uploading a sheet again updates instead of duplicating. */
 export function announcementId(a: AnnouncementInput) {
-  return a.kind === "birthday" ? `b_${slug(a.name)}` : `h_${a.date}_${slug(a.name)}`;
+  return a.kind === "birthday" ? `b_${slug(a.name)}` : `${a.kind === "festival" ? "f" : "h"}_${a.date}_${slug(a.name)}`;
 }
 
 function fields(uid: string, a: AnnouncementInput) {
@@ -32,7 +33,7 @@ function fields(uid: string, a: AnnouncementInput) {
   return {
     kind: a.kind,
     name: a.name.trim().slice(0, 80),
-    date: a.kind === "holiday" ? a.date : "",
+    date: a.kind === "birthday" ? "" : a.date,
     month: a.kind === "birthday" ? m : 0,
     day: a.kind === "birthday" ? d : 0,
     note: a.note.trim().slice(0, 200),
@@ -92,30 +93,78 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 
 const str = (v: unknown) => (v == null ? "" : v instanceof Date ? v.toISOString() : String(v)).trim();
 
-/** Reads a date from an Excel cell: a real date, 2026-12-25, 25/12/2026, "25 Dec" or "Dec 25". Birthdays may leave the year out. */
-function toDate(v: unknown): { iso: string | null; month: number; day: number } | null {
+interface ParsedDate {
+  iso: string | null;
+  month: number;
+  day: number;
+}
+
+const WEEKDAY = /^(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\.?,?\s+/i;
+const monthIndex = (word: string) => MONTHS.indexOf(word.slice(0, 3).toLowerCase()) + 1;
+
+/**
+ * Reads a date from an Excel cell: a real date, an Excel serial number, 2026-12-25, 25/12/2026 (or 12/25/2026 when the
+ * day is obviously the second part), 25.12.26, "25 Dec", "Dec 25", "25th December 2026" or "Fri, 25 Dec 2026".
+ * Birthdays may leave the year out.
+ */
+function toDate(v: unknown): ParsedDate | null {
   if (v == null || v === "") return null;
   if (v instanceof Date && !isNaN(v.getTime())) {
     // Excel dates come back as UTC midnight (sometimes a millisecond off), so round to the day.
     const d = new Date(Math.round(v.getTime() / 86_400_000) * 86_400_000);
     return { iso: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`, month: d.getUTCMonth() + 1, day: d.getUTCDate() };
   }
-  const s = str(v);
-  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  if (typeof v === "number" && v > 20_000 && v < 80_000) {
+    // A date that arrived as an Excel serial number (days since 1899-12-30).
+    return toDate(new Date(Math.round((v - 25569) * 86_400_000)));
+  }
+  const s = str(v).replace(WEEKDAY, "").replace(/(\d)(?:st|nd|rd|th)\b/gi, "$1").replace(/\s+/g, " ").trim();
+  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
   if (m) return { iso: `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`, month: +m[2], day: +m[3] };
-  m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s);
-  if (m) return { iso: `${m[3]}-${pad(+m[2])}-${pad(+m[1])}`, month: +m[2], day: +m[1] };
-  m = /^(\d{1,2})[\s-]+([a-z]{3})[a-z]*\.?(?:[\s,-]+(\d{4}))?$/i.exec(s);
-  if (m && MONTHS.includes(m[2].toLowerCase())) {
-    const month = MONTHS.indexOf(m[2].toLowerCase()) + 1;
+  m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(s);
+  if (m) {
+    let day = +m[1];
+    let month = +m[2];
+    if (month > 12 && day <= 12) [day, month] = [month, day]; // typed month first
+    const year = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+    return { iso: `${year}-${pad(month)}-${pad(day)}`, month, day };
+  }
+  m = /^(\d{1,2})[\s.-]+([a-z]{3,9})\.?(?:[\s,.-]+(\d{4}))?$/i.exec(s);
+  if (m && monthIndex(m[2])) {
+    const month = monthIndex(m[2]);
     return { iso: m[3] ? `${m[3]}-${pad(month)}-${pad(+m[1])}` : null, month, day: +m[1] };
   }
-  m = /^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/i.exec(s);
-  if (m && MONTHS.includes(m[1].toLowerCase())) {
-    const month = MONTHS.indexOf(m[1].toLowerCase()) + 1;
+  m = /^([a-z]{3,9})\.?[\s-]+(\d{1,2})(?:,?\s+(\d{4}))?$/i.exec(s);
+  if (m && monthIndex(m[1])) {
+    const month = monthIndex(m[1]);
     return { iso: m[3] ? `${m[3]}-${pad(month)}-${pad(+m[2])}` : null, month, day: +m[2] };
   }
   return null;
+}
+
+/** A date cell that holds a range, such as "14 Jan to 16 Jan 2027" or "14-16 Jan 2027". */
+function toRange(v: unknown): { start: ParsedDate; end: ParsedDate } | null {
+  if (typeof v !== "string") return null;
+  const s = v.replace(WEEKDAY, "").trim();
+  const same = /^(\d{1,2})(?:st|nd|rd|th)?\s*[-\u2013\u2014]\s*(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})\.?(?:,?\s+(\d{4}))?$/i.exec(s);
+  if (same && monthIndex(same[3])) {
+    const month = monthIndex(same[3]);
+    const mk = (d: number): ParsedDate => ({ iso: same[4] ? `${same[4]}-${pad(month)}-${pad(d)}` : null, month, day: d });
+    return { start: mk(+same[1]), end: mk(+same[2]) };
+  }
+  const parts = s.split(/\s+(?:to|till|until|through|thru)\s+|\s*[\u2013\u2014]\s*|\s+-\s+/i);
+  if (parts.length !== 2) return null;
+  const end = toDate(parts[1]);
+  let start = toDate(parts[0]);
+  if (!end) return null;
+  if (!start) {
+    // "14 to 16 Jan 2027": the first part borrows the month and year of the second.
+    const day = /^(\d{1,2})(?:st|nd|rd|th)?$/.exec(parts[0].trim());
+    if (day) start = { iso: end.iso ? `${end.iso.slice(0, 8)}${pad(+day[1])}` : null, month: end.month, day: +day[1] };
+  } else if (!start.iso && end.iso) {
+    start = { ...start, iso: `${end.iso.slice(0, 4)}-${pad(start.month)}-${pad(start.day)}` };
+  }
+  return start ? { start, end } : null;
 }
 
 const validDay = (month: number, day: number) => month >= 1 && month <= 12 && day >= 1 && day <= 31;
@@ -124,6 +173,8 @@ export interface AnnouncementPlan {
   entries: AnnouncementInput[];
   warnings: string[];
   skipped: number;
+  /** For festivals and holidays: which celebration look each name will get (null: none recognised). */
+  looks: { name: string; look: string | null; sure: boolean }[];
 }
 
 /** Writes a sheet with today's entries (or two examples if there are none) that can be edited and uploaded again. */
@@ -140,70 +191,148 @@ export async function downloadAnnouncementsXlsx(source: AnnouncementDoc[], opts:
       ? [...all].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
       : ([
           { kind: "holiday", name: "Example holiday", date: `${year}-12-25`, month: 0, day: 0, note: "Office closed" },
-          ...(opts.holidaysOnly ? [] : [{ kind: "birthday", name: "Example Person", date: "", month: 3, day: 14, note: "" }]),
+          ...(opts.holidaysOnly ? [] : [{ kind: "festival", name: "Example festival", date: `${year}-11-12`, month: 0, day: 0, note: "" }, { kind: "birthday", name: "Example Person", date: "", month: 3, day: 14, note: "" }]),
         ] as AnnouncementDoc[])
   ).map((a) => {
-    const iso = a.kind === "holiday" ? a.date : `${year}-${pad(a.month)}-${pad(a.day)}`;
+    const iso = a.kind === "birthday" ? `${year}-${pad(a.month)}-${pad(a.day)}` : a.date;
     return [
-      { value: a.kind === "birthday" ? "Birthday" : "Holiday", type: String },
+      { value: a.kind === "birthday" ? "Birthday" : a.kind === "festival" ? "Festival" : "Holiday", type: String },
       { value: a.name, type: String },
       iso ? { value: excelDate(iso), type: Date, format: a.kind === "birthday" ? "dd mmm" : "yyyy-mm-dd" } : null,
       { value: a.note, type: String },
     ];
   });
   await writeXlsxFile([HEADERS.map((h) => ({ value: h, fontWeight: "bold" as const })), ...rows], {
-    sheet: opts.holidaysOnly ? "Holiday calendar" : "Birthdays and holidays",
+    sheet: opts.holidaysOnly ? "Holiday calendar" : "Birthdays, holidays and festivals",
     stickyRowsCount: 1,
     columns: [{ width: 12 }, { width: 32 }, { width: 14 }, { width: 40 }],
-  }).toFile(opts.holidaysOnly ? `OneDesk - Holiday calendar ${year}.xlsx` : "OneDesk - Birthdays and holidays.xlsx");
+  }).toFile(opts.holidaysOnly ? `OneDesk - Holiday calendar ${year}.xlsx` : "OneDesk - Birthdays, holidays and festivals.xlsx");
 }
 
-/** Reads an uploaded sheet in the download's format. Nothing is saved until importAnnouncements(). */
+// Column titles people actually use, compared without spaces, capitals or punctuation.
+const COLUMN_NAMES = {
+  name: ["name", "festival", "festivalname", "holiday", "holidayname", "occasion", "event", "eventname", "title", "person", "employee", "employeename", "celebration", "festivals", "festivalsholidays"],
+  date: ["date", "startdate", "start", "from", "fromdate", "day", "festivaldate", "holidaydate", "dates", "when", "datefrom"],
+  end: ["enddate", "end", "to", "todate", "till", "until", "lastday", "dateto", "tilldate"],
+  type: ["type", "kind", "category", "entrytype", "occasiontype"],
+  note: ["note", "notes", "remarks", "remark", "comment", "comments", "description", "details", "region", "state"],
+} as const;
+const headerKey = (h: unknown) => str(h).toLowerCase().replace(/[^a-z]/g, "");
+
+function findColumns(row: unknown[]) {
+  const keys = row.map(headerKey);
+  const used = new Set<number>();
+  const find = (names: readonly string[]) => {
+    const i = keys.findIndex((k, idx) => !used.has(idx) && k && names.includes(k));
+    if (i >= 0) used.add(i);
+    return i;
+  };
+  const name = find(COLUMN_NAMES.name);
+  const date = find(COLUMN_NAMES.date);
+  return { name, date, end: find(COLUMN_NAMES.end), type: find(COLUMN_NAMES.type), note: find(COLUMN_NAMES.note) };
+}
+
+const MAX_DAYS = 14;
+
+/**
+ * Reads an uploaded sheet. The columns can be in any order and use common titles (Type, Name or Festival or Holiday or
+ * Occasion, Date or Start date, End date, Note or Remarks). Type may be missing: such rows are festivals. A festival can
+ * run over several days (an End date, or a range in the date cell). Nothing is saved until importAnnouncements().
+ */
 export async function planAnnouncementsImport(file: File): Promise<AnnouncementPlan> {
   const { readSheet } = await import("read-excel-file/browser");
   const rows = (await readSheet(file)) as unknown[][];
-  if (!rows.length) return { entries: [], warnings: ["The file is empty."], skipped: 0 };
-  const head = rows[0].map((h) => str(h).toLowerCase());
-  const [iType, iName, iDate, iNote] = ["type", "name", "date", "note"].map((h) => head.indexOf(h));
-  if (iType < 0 || iName < 0 || iDate < 0) {
-    return { entries: [], warnings: ["The first row must have the columns Type, Name and Date. Use Download sheet as the template."], skipped: 0 };
-  }
-  const entries: AnnouncementInput[] = [];
-  const warnings: string[] = [];
-  let skipped = 0;
-  for (const [n, row] of rows.slice(1).entries()) {
-    if (!row.some((v) => str(v))) continue;
-    const kindText = str(row[iType]).toLowerCase();
-    const kind: AnnouncementKind | null = kindText.startsWith("birth") ? "birthday" : kindText.startsWith("hol") ? "holiday" : null;
-    const name = str(row[iName]);
-    const when = toDate(row[iDate]);
-    if (!kind || !name) {
-      warnings.push(`Row ${n + 2}: needs a Type (Birthday or Holiday) and a Name, skipped.`);
-      skipped++;
-      continue;
-    }
-    if (!when || !validDay(when.month, when.day)) {
-      warnings.push(`Row ${n + 2}: couldn't read the date “${str(row[iDate])}”, skipped.`);
-      skipped++;
-      continue;
-    }
-    if (kind === "holiday" && !when.iso) {
-      warnings.push(`Row ${n + 2}: a holiday needs the full date including the year, skipped.`);
-      skipped++;
-      continue;
-    }
-    entries.push({
-      kind,
-      name: name.slice(0, 80),
-      date: kind === "holiday" ? when.iso! : `2000-${pad(when.month)}-${pad(when.day)}`,
-      note: str(iNote >= 0 ? row[iNote] : "").slice(0, 200),
-    });
-    if (entries.length >= 400) {
-      warnings.push("Only the first 400 rows are added at a time.");
+  const empty = (warning: string): AnnouncementPlan => ({ entries: [], warnings: [warning], skipped: 0, looks: [] });
+  if (!rows.length) return empty("The file is empty.");
+  let headerAt = -1;
+  let cols = findColumns(rows[0]);
+  for (let r = 0; r < Math.min(rows.length, 6); r++) {
+    cols = findColumns(rows[r]);
+    if (cols.name >= 0 && cols.date >= 0) {
+      headerAt = r;
       break;
     }
   }
-  return { entries, warnings, skipped };
+  if (headerAt < 0) return empty("Couldn't find the columns. The first rows need a Name (or Festival or Holiday) column and a Date column. Use Download sheet as the template.");
+
+  const entries: AnnouncementInput[] = [];
+  const warnings: string[] = [];
+  const looks = new Map<string, { name: string; look: string | null; sure: boolean }>();
+  let skipped = 0;
+  const thisYear = Number(new Date().toISOString().slice(0, 4));
+
+  for (const [n, row] of rows.slice(headerAt + 1).entries()) {
+    const at = headerAt + n + 2;
+    if (!row.some((v) => str(v))) continue;
+    const name = str(row[cols.name]);
+    const typeText = cols.type >= 0 ? headerKey(row[cols.type]) : "";
+    let kind: AnnouncementKind;
+    if (typeText.startsWith("birth") || typeText.startsWith("bday")) kind = "birthday";
+    else if (typeText.startsWith("hol") || typeText.includes("public") || typeText.includes("office") || typeText.includes("company")) kind = "holiday";
+    else {
+      kind = "festival";
+      const known = !typeText || typeText.includes("fest") || typeText.includes("celeb") || typeText.includes("occasion") || typeText.includes("relig");
+      if (!known) warnings.push(`Row ${at}: the type “${str(row[cols.type])}” isn't Birthday, Holiday or Festival, so it was added as a festival.`);
+    }
+    if (!name) {
+      warnings.push(`Row ${at}: no name, skipped.`);
+      skipped++;
+      continue;
+    }
+
+    const cell = row[cols.date];
+    const range = kind === "birthday" ? null : toRange(cell);
+    let start = range?.start ?? toDate(cell);
+    let end = range?.end ?? (cols.end >= 0 && str(row[cols.end]) ? toDate(row[cols.end]) : null);
+    if (!start || !validDay(start.month, start.day)) {
+      warnings.push(`Row ${at}: couldn't read the date “${str(cell)}”, skipped.`);
+      skipped++;
+      continue;
+    }
+    if (kind !== "birthday" && !start.iso) {
+      if (kind === "holiday") {
+        warnings.push(`Row ${at}: a holiday needs the full date including the year, skipped.`);
+        skipped++;
+        continue;
+      }
+      // A festival with no year: the next time that day comes round.
+      const now = new Date().toISOString().slice(0, 10);
+      let iso = `${thisYear}-${pad(start.month)}-${pad(start.day)}`;
+      if (iso < now) iso = `${thisYear + 1}-${pad(start.month)}-${pad(start.day)}`;
+      warnings.push(`Row ${at}: “${name}” had no year, so ${iso.slice(0, 4)} was used.`);
+      start = { ...start, iso };
+    }
+    if (kind !== "birthday" && end && !end.iso && start.iso) {
+      const y = Number(start.iso.slice(0, 4));
+      end = { ...end, iso: `${end.month < start.month ? y + 1 : y}-${pad(end.month)}-${pad(end.day)}` };
+    }
+
+    const note = str(cols.note >= 0 ? row[cols.note] : "").slice(0, 200);
+    if (kind === "birthday") {
+      entries.push({ kind, name: name.slice(0, 80), date: `2000-${pad(start.month)}-${pad(start.day)}`, note });
+    } else {
+      let last = end?.iso && end.iso >= start.iso! ? end.iso : start.iso!;
+      if (end?.iso && end.iso < start.iso!) warnings.push(`Row ${at}: the end date is before the start date, so only the start day was used.`);
+      let count = 0;
+      for (let d = start.iso!; d <= last; d = addDaysISO(d, 1)) {
+        if (++count > MAX_DAYS) {
+          warnings.push(`Row ${at}: “${name}” runs for more than ${MAX_DAYS} days, so only the first ${MAX_DAYS} were added.`);
+          break;
+        }
+        entries.push({ kind, name: name.slice(0, 80), date: d, note });
+      }
+      last = "";
+      if (!looks.has(name)) {
+        const found = matchThemes(name);
+        looks.set(name, { name, look: found[0]?.theme.name ?? null, sure: (found[0]?.confidence ?? 0) >= 0.6 });
+      }
+    }
+    if (entries.length >= 400) {
+      warnings.push("Only the first 400 entries are added at a time.");
+      break;
+    }
+  }
+  return { entries, warnings, skipped, looks: [...looks.values()] };
 }
 
 export async function importAnnouncements(uid: string, entries: AnnouncementInput[]) {

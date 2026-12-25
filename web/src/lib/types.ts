@@ -338,12 +338,13 @@ export interface LeaveDetails {
   decisionComment: string;
 }
 
-export type AnnouncementKind = "birthday" | "holiday";
+/** A holiday closes the office; a festival is only celebrated (a banner on sign-in), so it is not counted as a day off. */
+export type AnnouncementKind = "birthday" | "holiday" | "festival";
 
 export interface AnnouncementDoc extends WithId {
   kind: AnnouncementKind;
   name: string;
-  /** Holidays: YYYY-MM-DD. Birthdays: empty (month and day are used, the year is ignored). */
+  /** Holidays and festivals: YYYY-MM-DD. Birthdays: empty (month and day are used, the year is ignored). */
   date: string;
   month: number;
   day: number;
