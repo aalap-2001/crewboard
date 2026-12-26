@@ -979,9 +979,20 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    // settings/google holds the company's Google client id (it is public, not a secret) that lets people connect Google Calendar.
+    function validGoogle(d) {
+      return d.keys().hasOnly(['clientId', 'updatedBy', 'updatedAt'])
+        && d.clientId is string && d.clientId.size() >= 30 && d.clientId.size() <= 200
+        && d.clientId.matches('^[A-Za-z0-9._-]+[.]apps[.]googleusercontent[.]com$')
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
     match /settings/{docId} {
       allow read: if isActive();
-      allow create, update: if hasRole(['admin']) && docId == 'celebrations' && validCelebration(request.resource.data);
+      allow create, update: if hasRole(['admin'])
+        && ((docId == 'celebrations' && validCelebration(request.resource.data))
+            || (docId == 'google' && validGoogle(request.resource.data)));
       allow delete: if false;
     }
 
