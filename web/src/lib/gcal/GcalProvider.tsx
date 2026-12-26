@@ -190,18 +190,47 @@ export function GcalProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [ready, token, saved.enabled, leaves, announcements, tasks, events, now]);
 
-  // When opened with the connection on but no valid pass, try once without a window (works if Google remembers us).
-  const triedQuiet = useRef(false);
-  useEffect(() => {
-    if (!connected || ready || triedQuiet.current) return;
-    triedQuiet.current = true;
+  // Keeps the connection alive without clicks: renews Google's pass quietly a few minutes before it runs out, tries
+  // once when OneDesk opens, and tries again when the tab comes back into view (works while Google remembers us).
+  const renewing = useRef(false);
+  const renewQuietly = useCallback(() => {
+    if (renewing.current || !clientId) return;
+    renewing.current = true;
     requestToken(clientId, profile.email ?? user.email ?? null, true)
       .then((t) => {
         sessionStorage.setItem(tokenKey(uid), JSON.stringify(t));
         setToken(t);
       })
-      .catch(() => undefined);
-  }, [connected, ready, clientId, uid, profile.email, user.email]);
+      .catch(() => undefined)
+      .finally(() => {
+        renewing.current = false;
+      });
+  }, [clientId, uid, profile.email, user.email]);
+
+  useEffect(() => {
+    if (connected && !ready) renewQuietly();
+  }, [connected, ready, renewQuietly]);
+
+  useEffect(() => {
+    if (!connected || !token) return;
+    const wait = Math.max(5_000, token.expires - Date.now() - 4 * 60_000);
+    const t = setTimeout(renewQuietly, wait);
+    return () => clearTimeout(t);
+  }, [connected, token, renewQuietly]);
+
+  useEffect(() => {
+    if (!connected) return;
+    const onShow = () => {
+      if (document.visibilityState !== "visible") return;
+      if (!token || token.expires - Date.now() < 5 * 60_000) renewQuietly();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
+  }, [connected, token, renewQuietly]);
 
   const connect = useCallback(async () => {
     if (!clientId) return;
