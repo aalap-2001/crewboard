@@ -9,6 +9,7 @@ import { approversOf, leaveBalance, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { AnnouncementsAdmin } from "@/components/leave/AnnouncementsAdmin";
+import { GoogleCalendarButton } from "@/components/gcal/GoogleCalendarModal";
 import { AttendanceModal } from "@/components/leave/AttendanceModal";
 import { ApplyLeaveModal } from "@/components/leave/ApplyLeaveModal";
 import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
@@ -211,6 +212,7 @@ export function UpdatesPage() {
                 action={
                   <div className="flex shrink-0 items-center gap-1.5">
                     <Button variant="secondary" size="sm" icon={Download} onClick={downloadHolidays}>Holidays</Button>
+                    <GoogleCalendarButton />
                     {isAdmin && <Button variant="secondary" size="sm" onClick={() => setManaging(true)}>Add +</Button>}
                   </div>
                 }
