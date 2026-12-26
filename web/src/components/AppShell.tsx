@@ -12,6 +12,7 @@ import { NotificationBell } from "./NotificationBell";
 import { GlobalSearch } from "./GlobalSearch";
 import { CelebrationHost } from "./celebration/CelebrationHost";
 import { HuddleBadge, HuddleProvider } from "./huddle/HuddleProvider";
+import { GcalProvider } from "@/lib/gcal/GcalProvider";
 import { useUsers } from "@/lib/users";
 import { ensureWorkspace, syncWorkspaceMembers } from "@/lib/workspace";
 
@@ -117,6 +118,7 @@ export function AppShell() {
     <UsersProvider>
     <ProductsProvider>
     <HuddleProvider>
+    <GcalProvider>
     {role === "admin" && <WorkspaceKeeper />}
     <div className="min-h-screen">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">
@@ -153,6 +155,7 @@ export function AppShell() {
         <Outlet />
       </main>
     </div>
+    </GcalProvider>
     </HuddleProvider>
     </ProductsProvider>
     </UsersProvider>
