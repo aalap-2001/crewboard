@@ -1,0 +1,164 @@
+/** Talking to Google: sign-in (Google Identity Services) and the few Calendar calls OneDesk needs. Runs only in the browser. */
+
+const SCOPE = "https://www.googleapis.com/auth/calendar.events";
+const API = "https://www.googleapis.com/calendar/v3";
+
+interface TokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  error?: string;
+  error_description?: string;
+}
+interface TokenClient {
+  requestAccessToken: (o?: { prompt?: string }) => void;
+}
+interface Gis {
+  accounts: {
+    oauth2: {
+      initTokenClient: (c: {
+        client_id: string;
+        scope: string;
+        hint?: string;
+        callback: (r: TokenResponse) => void;
+        error_callback?: (e: { type?: string; message?: string }) => void;
+      }) => TokenClient;
+      revoke: (token: string, done?: () => void) => void;
+    };
+  };
+}
+declare global {
+  interface Window {
+    google?: Gis;
+  }
+}
+
+let loading: Promise<Gis> | null = null;
+function loadGis(): Promise<Gis> {
+  if (window.google?.accounts?.oauth2) return Promise.resolve(window.google);
+  loading ??= new Promise<Gis>((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.onload = () => (window.google?.accounts?.oauth2 ? resolve(window.google) : reject(new Error("Google sign-in did not load.")));
+    s.onerror = () => {
+      loading = null;
+      reject(new Error("Google sign-in could not be reached. Check your connection or ad blocker."));
+    };
+    document.head.appendChild(s);
+  });
+  return loading;
+}
+
+export interface GoogleToken {
+  value: string;
+  /** When it stops working, in ms since 1970. */
+  expires: number;
+}
+
+/**
+ * Asks Google for a one-hour token. The first time, Google shows its own consent window; this must be called from
+ * a click. Later, with `quiet`, it only works if Google can answer without a window.
+ */
+export async function requestToken(clientId: string, email: string | null, quiet: boolean): Promise<GoogleToken> {
+  const gis = await loadGis();
+  return new Promise<GoogleToken>((resolve, reject) => {
+    const client = gis.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: SCOPE,
+      ...(email ? { hint: email } : {}),
+      callback: (r) => {
+        if (r.access_token) resolve({ value: r.access_token, expires: Date.now() + (r.expires_in ?? 3600) * 1000 - 60_000 });
+        else reject(new Error(r.error === "access_denied" ? "Google Calendar access was not allowed." : r.error_description || r.error || "Google did not give access."));
+      },
+      error_callback: (e) => reject(new Error(e.type === "popup_closed" ? "The Google window was closed before finishing." : e.type === "popup_failed_to_open" ? "Your browser blocked the Google window. Allow pop-ups and try again." : e.message || "Google sign-in failed.")),
+    });
+    client.requestAccessToken({ prompt: quiet ? "" : "select_account consent" });
+  });
+}
+
+export async function revokeToken(token: string) {
+  try {
+    const gis = await loadGis();
+    await new Promise<void>((done) => gis.accounts.oauth2.revoke(token, done));
+  } catch {
+    /* nothing to revoke */
+  }
+}
+
+export class GoogleAuthError extends Error {}
+
+async function call<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+  });
+  if (res.status === 204) return undefined as T;
+  if (res.status === 401) throw new GoogleAuthError("Google asked you to connect again.");
+  if (!res.ok) {
+    let msg = `Google Calendar said no (${res.status}).`;
+    try {
+      const j = (await res.json()) as { error?: { message?: string; errors?: { reason?: string }[] } };
+      const reason = j.error?.errors?.[0]?.reason;
+      if (reason === "accessNotConfigured" || /has not been used|is disabled/i.test(j.error?.message ?? "")) msg = "The Google Calendar API is switched off for this Google project. An admin needs to enable it (see the setup steps).";
+      else if (res.status === 403 && reason === "insufficientPermissions") msg = "OneDesk needs permission to add events. Connect again and allow it.";
+      else if (j.error?.message) msg = j.error.message;
+    } catch {
+      /* keep the generic message */
+    }
+    throw new Error(msg);
+  }
+  return (await res.json()) as T;
+}
+
+export interface GEventTime {
+  date?: string;
+  dateTime?: string;
+}
+export interface GEventBody {
+  summary: string;
+  description?: string;
+  location?: string;
+  start: GEventTime;
+  end: GEventTime;
+  colorId?: string;
+  reminders?: { useDefault: boolean };
+  extendedProperties?: { private: Record<string, string> };
+}
+export interface GEvent extends GEventBody {
+  id: string;
+  extendedProperties?: { private: Record<string, string> };
+}
+
+/** Every event OneDesk made for this person in the window, however many pages Google splits it into. */
+export async function listOurEvents(token: string, uid: string, timeMin: string, timeMax: string): Promise<GEvent[]> {
+  const out: GEvent[] = [];
+  let page: string | undefined;
+  do {
+    const q = new URLSearchParams({
+      privateExtendedProperty: `onedeskUid=${uid}`,
+      timeMin,
+      timeMax,
+      maxResults: "250",
+      singleEvents: "true",
+      showDeleted: "false",
+      ...(page ? { pageToken: page } : {}),
+    });
+    const r = await call<{ items?: GEvent[]; nextPageToken?: string }>(token, `/calendars/primary/events?${q}`);
+    out.push(...(r.items ?? []));
+    page = r.nextPageToken;
+  } while (page);
+  return out;
+}
+
+export const insertEvent = (token: string, body: GEventBody) =>
+  call<GEvent>(token, "/calendars/primary/events", { method: "POST", body: JSON.stringify(body) });
+export const patchEvent = (token: string, id: string, body: GEventBody) =>
+  call<GEvent>(token, `/calendars/primary/events/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
+export const deleteGoogleEvent = async (token: string, id: string) => {
+  try {
+    await call<void>(token, `/calendars/primary/events/${encodeURIComponent(id)}`, { method: "DELETE" });
+  } catch (e) {
+    if (e instanceof Error && /\b(404|410)\b|Resource has been deleted|Not Found/i.test(e.message)) return;
+    throw e;
+  }
+};
