@@ -9,7 +9,6 @@ import { approversOf, leaveBalance, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { AnnouncementsAdmin } from "@/components/leave/AnnouncementsAdmin";
-import { CelebrationAdmin } from "@/components/celebration/CelebrationAdmin";
 import { AttendanceModal } from "@/components/leave/AttendanceModal";
 import { ApplyLeaveModal } from "@/components/leave/ApplyLeaveModal";
 import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
@@ -59,7 +58,6 @@ export function UpdatesPage() {
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [managing, setManaging] = useState(false);
-  const [celebrating, setCelebrating] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [punches, setPunches] = useState<PunchDoc[]>([]);
   const [punching, setPunching] = useState(false);
@@ -214,7 +212,6 @@ export function UpdatesPage() {
                   <div className="flex shrink-0 items-center gap-1.5">
                     <Button variant="secondary" size="sm" icon={Download} onClick={downloadHolidays}>Holidays</Button>
                     {isAdmin && <Button variant="secondary" size="sm" onClick={() => setManaging(true)}>Add +</Button>}
-                    {isAdmin && <Button variant="secondary" size="sm" onClick={() => setCelebrating(true)}>Celebrations</Button>}
                   </div>
                 }
               >
@@ -240,7 +237,6 @@ export function UpdatesPage() {
       <ApplyLeaveModal open={applying} onClose={() => setApplying(false)} holidays={holidays} />
       {isAdmin && <AttendanceModal open={attendanceOpen} onClose={() => setAttendanceOpen(false)} />}
       {role === "admin" && <AnnouncementsAdmin open={managing} onClose={() => setManaging(false)} announcements={announcements ?? []} />}
-      {role === "admin" && <CelebrationAdmin open={celebrating} onClose={() => setCelebrating(false)} announcements={announcements ?? []} />}
     </>
   );
 }
