@@ -9,6 +9,7 @@ import { useUsers } from "@/lib/users";
 import { AvatarStack } from "@/components/Avatar";
 import { Button, Spinner } from "@/components/ui";
 import { useToast } from "@/components/Toast";
+import { GoogleCalendarButton } from "@/components/gcal/GoogleCalendarModal";
 import { EventModal } from "./EventModal";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -94,9 +95,7 @@ export function CalendarPane({ onBack, onJoinCall }: { onBack: () => void; onJoi
           <ArrowLeft className="h-5 w-5" aria-hidden />
         </button>
         <h1 className="mr-auto text-base font-semibold text-slate-900">Calendar</h1>
-        <span title="Syncing with Google Calendar isn't switched on yet. An admin sets it up once, and then each person can connect their own calendar.">
-          <Button size="sm" variant="secondary" disabled>Connect Google Calendar</Button>
-        </span>
+        <GoogleCalendarButton />
         <Button size="sm" icon={CalendarPlus} onClick={() => { setEditing(null); setOpen(true); }}>New event</Button>
       </header>
 
