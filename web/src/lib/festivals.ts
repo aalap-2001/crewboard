@@ -1,4 +1,7 @@
-/** A small picture for each festival, chosen from the holiday's name (so a sheet only needs the name). */
+import { matchThemes } from "./celebrations/names";
+import { THEME_EMOJI } from "./celebrations/emoji";
+
+/** Pictures for holidays that have no banner look (the festivals themselves are in celebrations/emoji.ts). */
 const FESTIVALS: [RegExp, string][] = [
   [/christmas|xmas/i, "\u{1F384}"], // tree
   [/pongal/i, "\u{1F372}"], // pot of food
@@ -24,8 +27,13 @@ const FESTIVALS: [RegExp, string][] = [
   [/guru nanak|gurpurab|baisakhi|vaisakhi/i, "\u{1F33E}"], // grain
 ];
 
-/** The festival's picture, or a party popper when we don't know the festival. */
+/**
+ * The festival's picture, or a party popper when we don't know the festival. A festival the banner recognises uses the
+ * picture of its banner look, so the calendar and the animation always match.
+ */
 export function festivalEmoji(name: string): string {
+  const found = matchThemes(name)[0];
+  if (found && found.confidence >= 0.6 && THEME_EMOJI[found.theme.id]) return THEME_EMOJI[found.theme.id];
   return FESTIVALS.find(([re]) => re.test(name))?.[1] ?? "\u{1F389}";
 }
 
