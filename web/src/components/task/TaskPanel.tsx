@@ -10,7 +10,9 @@ import { formatDateTime, relativeTime } from "@/lib/format";
 import { useUserName } from "@/lib/users";
 import { endPosition } from "@/lib/position";
 import { TaskUseCases } from "./UseCases";
-import { ancestorsOf, canHaveParent, canHaveProduct, childrenOf, isValidParent, itemTypeOf, itemUrl, productUrl } from "@/lib/items";
+import { TaskDependencies } from "./Dependencies";
+import { blockersOf } from "@/lib/dependencies";
+import { WORKSPACE_ID, ancestorsOf, canHaveParent, canHaveProduct, childrenOf, isValidParent, itemTypeOf, itemUrl, productUrl } from "@/lib/items";
 import { useProducts } from "@/lib/products";
 import { ITEM_TYPES, ITEM_TYPE_LABELS, PRIORITIES, PRIORITY_LABELS, normalizeRole, ticketKey, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
 import { TypeBadge } from "@/components/ItemType";
@@ -75,13 +77,16 @@ function TitleEditor({ task }: { task: TaskDoc }) {
 
 /** Everything about one item. In the side panel it's one column; as a page, the details sit beside the content. */
 export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
-  const { columns, columnsById, tasks, tasksById, itemHref, members } = useBoard();
+  const { columns, columnsById, tasks, tasksById, itemHref, members, board } = useBoard();
   const { products, byId: productsById } = useProducts();
   const { profile } = useSignedIn();
   // Members work in plain tasks and pick a label (a product); admins also organise epics, features and stories.
   const isAdmin = normalizeRole(profile.role) === "admin";
   const save = useTaskUpdate(task.id);
   const type = itemTypeOf(task);
+  // Start date and dependencies are for plain tasks on a real board (the Gantt view shows these).
+  const onBoard = type === "task" && board.id !== WORKSPACE_ID;
+  const blocked = blockersOf(task, tasksById, columnsById);
   const trail = ancestorsOf(task, tasksById);
   const hasKids = childrenOf(task.id, tasks).length > 0;
   const product = productsById.get((trail[0] ?? task).productId ?? "");
@@ -117,6 +122,11 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
         <div role="status" className="rounded-lg bg-red-50 px-3.5 py-3 text-sm text-red-800">
           <strong>This task was deleted</strong> by {name(task.deletedBy ?? "")} {relativeTime(task.deletedAt)}. It stays on the board struck
           through; an admin can reopen it.
+        </div>
+      );
+  const blockedNote = onBoard && !task.deleted && !task.done && !columnsById.get(task.columnId)?.isDone && blocked.length > 0 && (
+        <div role="status" className="rounded-lg bg-amber-50 px-3.5 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
+          <strong>Blocked</strong> by {blocked.map((b) => b.title).join(", ")}. It can start once {blocked.length === 1 ? "that task is" : "those tasks are"} done.
         </div>
       );
   const heading = (
@@ -183,12 +193,31 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
             {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
           </InlineSelect>
         </Row>
+        {onBoard && (
+          <Row label="Start date">
+            <div className="min-w-0 space-y-1.5">
+              <DateButton
+                label="Start date"
+                value={task.startDate ?? null}
+                placeholder="No start date"
+                max={task.dueDate ?? undefined}
+                onChange={(v) => void save({ startDate: v })}
+                wrapperClassName="w-full"
+                className={clsx(fieldCls, "font-semibold")}
+              />
+              {task.startDate && (
+                <button className="text-xs font-semibold text-slate-500 hover:text-slate-800" onClick={() => void save({ startDate: null })}>Clear date</button>
+              )}
+            </div>
+          </Row>
+        )}
         <Row label="Due date">
           <div className="min-w-0 space-y-1.5">
             <DateButton
               label="Due date"
               value={task.dueDate}
               placeholder="No due date"
+              min={task.startDate ?? undefined}
               onChange={(v) => void save({ dueDate: v })}
               wrapperClassName="w-full"
               className={clsx(
@@ -208,6 +237,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
             )}
           </div>
         </Row>
+        {onBoard && <Row label="Depends on"><TaskDependencies task={task} /></Row>}
         <Row label="Owner" htmlFor="t-owner">
           <InlineSelect id="t-owner" value={task.ownerId ?? task.createdBy} onChange={(e) => void save({ ownerId: e.target.value })}>
             {!members.some((m) => m.uid === (task.ownerId ?? task.createdBy)) && <option value={task.ownerId ?? task.createdBy}>{name(task.ownerId ?? task.createdBy)}</option>}
@@ -248,6 +278,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
     return (
       <div className="space-y-5">
         {deletedNote}
+        {blockedNote}
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
           <div className="min-w-0 space-y-7 rounded-2xl p-4 surface sm:p-6">{heading}{content}{discussion}</div>
           <aside aria-label="Details" className="min-w-0 rounded-2xl p-3 surface">{fields}</aside>
@@ -258,6 +289,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   return (
     <div className="space-y-7">
       {deletedNote}
+      {blockedNote}
       {heading}
       {fields}
       {content}

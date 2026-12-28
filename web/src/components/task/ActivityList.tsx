@@ -21,6 +21,7 @@ function useDescribe() {
   const col = (id?: string | null) => (id && columnsById.get(id)?.name) || "a deleted column";
   const label = (id: string) => board.labels.find((l) => l.id === id)?.name ?? "a deleted label";
   const list = (xs: string[]) => xs.join(", ");
+  const taskName = (id: string) => tasksById.get(id)?.title ?? "a deleted task";
 
   return (c: ActivityChange): ReactNode => {
     switch (c.field) {
@@ -32,6 +33,16 @@ function useDescribe() {
         return <>set priority to <B>{PRIORITY_LABELS[c.to as Priority] ?? c.to}</B></>;
       case "dueDate":
         return c.to ? <>set the due date to <B>{formatDue(c.to)}</B></> : <>removed the due date</>;
+      case "startDate":
+        return c.to ? <>set the start date to <B>{formatDue(c.to)}</B></> : <>removed the start date</>;
+      case "dependsOn":
+        return (
+          <>
+            {c.added?.length ? <>made it depend on <B>{list(c.added.map(taskName))}</B></> : null}
+            {c.added?.length && c.removed?.length ? " and " : null}
+            {c.removed?.length ? <>removed the dependency on <B>{list(c.removed.map(taskName))}</B></> : null}
+          </>
+        );
       case "description":
         return c.action === "added" ? <>added a description</> : c.action === "removed" ? <>removed the description</> : <>edited the description</>;
       case "owner":
