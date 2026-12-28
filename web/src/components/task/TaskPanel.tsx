@@ -24,6 +24,7 @@ import { Button, InlineSelect, StateMessage } from "@/components/ui";
 import { useBoard } from "@/components/board/BoardContext";
 import { useBoardsList } from "@/components/tickets/useBoardsList";
 import { ActivityList } from "./ActivityList";
+import { ChangeTypeModal } from "./ChangeTypeModal";
 import { Attachments } from "./Attachments";
 import { Checklist } from "./Checklist";
 import { Comments } from "./Comments";
@@ -101,6 +102,8 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   const tickets = [...tasksById.values()];
   const name = useUserName();
   const [tab, setTab] = useState<"comments" | "activity">("comments");
+  const { role } = useSignedIn();
+  const [changingType, setChangingType] = useState(false);
   const tone = dueTone(task.dueDate, task.done);
 
   const moveTo = (columnId: string) => {
@@ -255,6 +258,14 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
             </InlineSelect>
           </Row>
         )}
+        {isTicket && role === "admin" && !task.deleted && (
+          <Row label="Type">
+            <div className="flex items-center gap-2">
+              <TypeBadge type={type} small />
+              <Button variant="secondary" size="sm" onClick={() => setChangingType(true)}>Change type</Button>
+            </div>
+          </Row>
+        )}
         {isTicket && canHaveParent(type) && (
           <Row label="Goes under" htmlFor="t-parent" required={type === "feature" || type === "story"}>
             <InlineSelect id="t-parent" value={task.parentId ?? ""} onChange={(e) => moveUnder(e.target.value)}>
@@ -301,6 +312,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
           <div className="min-w-0 space-y-7 rounded-2xl p-4 surface sm:p-6">{heading}{content}{discussion}</div>
           <aside aria-label="Details" className="min-w-0 rounded-2xl p-3 surface">{fields}</aside>
         </div>
+        {isTicket && role === "admin" && <ChangeTypeModal open={changingType} onClose={() => setChangingType(false)} task={task} tasks={tickets} />}
       </div>
     );
   }
@@ -312,6 +324,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
       {fields}
       {content}
       {discussion}
+      {isTicket && role === "admin" && <ChangeTypeModal open={changingType} onClose={() => setChangingType(false)} task={task} tasks={tickets} />}
     </div>
   );
 }
