@@ -119,7 +119,7 @@ export function ProfilePage() {
       <section className={section} aria-labelledby="profile-h">
         <h2 id="profile-h" className="text-base font-semibold">Profile</h2>
         <div className="mt-4 grid gap-4">
-          <TextField label="Display name" value={displayName} maxLength={80} onChange={(e) => setDisplayName(e.target.value)} error={nameError} autoComplete="name" />
+          <TextField label="Display name" required value={displayName} maxLength={80} onChange={(e) => setDisplayName(e.target.value)} error={nameError} autoComplete="name" />
           <div>
             <p className="mb-1.5 block text-sm font-medium text-slate-700">Photo</p>
             <div className="flex flex-wrap items-center gap-3">
@@ -134,7 +134,7 @@ export function ProfilePage() {
                 </Button>
               )}
             </div>
-            <p className="mt-1.5 text-sm text-slate-500">Optional. Without a photo, your initials are shown.</p>
+            <p className="mt-1.5 text-sm text-slate-500">Without a photo, your initials are shown.</p>
           </div>
         </div>
         <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">

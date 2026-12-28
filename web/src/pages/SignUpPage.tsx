@@ -61,6 +61,7 @@ export function SignUpPage() {
           label="Password"
           type="password"
           autoComplete="new-password"
+          required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           hint={`At least ${MIN_LENGTH} characters.`}
@@ -70,6 +71,7 @@ export function SignUpPage() {
           label="Confirm password"
           type="password"
           autoComplete="new-password"
+          required
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           error={mismatch ? "Passwords don't match." : null}

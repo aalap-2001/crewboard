@@ -346,7 +346,7 @@ function InviteModal({ open, onClose, users, adminUid }: { open: boolean; onClos
           onChange={(e) => setEmail(e.target.value)}
           error={exists ? "This person already has a OneDesk account." : email.includes("@") && email.includes(".") && !valid ? "Enter a valid email address." : null}
         />
-        <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} hint="Optional. They can change it later." />
+        <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} hint="They can change it later." />
         <SelectField label="Role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
           {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
         </SelectField>
