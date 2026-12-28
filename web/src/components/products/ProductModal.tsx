@@ -58,7 +58,7 @@ export function ProductModal({ open, onClose, product }: { open: boolean; onClos
         {error && <Alert>{error}</Alert>}
         <TextField label="Product name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus />
         <div>
-          <label htmlFor="p-desc" className="mb-1.5 block text-sm font-medium text-slate-700">Description (optional)</label>
+          <label htmlFor="p-desc" className="mb-1.5 block text-sm font-medium text-slate-700">Description</label>
           <textarea id="p-desc" rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200" />
         </div>
         <div>

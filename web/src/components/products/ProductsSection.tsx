@@ -30,13 +30,15 @@ export function ProductsSection({ onNew, selected, onSelect }: { onNew: () => vo
     const today = todayISO();
     const out = new Map<string, { mine: number; total: number; overdue: number; epics: number }>();
     for (const t of tasks ?? []) {
+      // Tickets only: tasks aren't counted here.
+      if (itemTypeOf(t) === "task") continue;
       const pid = productIdOf(t, byId);
       if (!pid) continue;
       const c = out.get(pid) ?? { mine: 0, total: 0, overdue: 0, epics: 0 };
       if (itemTypeOf(t) === "epic") c.epics++;
       else if (!isItemDone(t, columns)) {
         c.total++;
-        if (t.assigneeIds.includes(user.uid)) c.mine++;
+        if (t.assigneeIds.includes(user.uid) || (t.ownerId ?? t.createdBy) === user.uid) c.mine++;
         if (t.dueDate && t.dueDate < today) c.overdue++;
       }
       out.set(pid, c);
