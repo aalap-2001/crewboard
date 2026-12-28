@@ -99,16 +99,24 @@ export function formatRange(start: string, end: string) {
   return `${first} – ${formatDate(end)}`;
 }
 
-/** Paid days approved this year (and still waiting) for one person. Unpaid leave is not counted. */
+/**
+ * Paid days used in one calendar year (the balance starts again on Jan 1) for one person: approved days, and days
+ * still waiting. Unpaid leave and work from home are not counted. A leave that runs across New Year counts each
+ * day in the year it falls in.
+ */
 export function leaveBalance(leaves: LeaveDoc[], uid: string, holidays: Set<string>, year = new Date().getFullYear()) {
+  const first = `${year}-01-01`;
+  const last = `${year}-12-31`;
   let used = 0;
   let pending = 0;
   for (const l of leaves) {
-    if (l.applicantId !== uid || l.type === "unpaid" || l.type === "wfh" || !l.startDate.startsWith(String(year))) continue;
-    if (l.status === "approved") used += leaveDays(l.startDate, l.endDate, l.halfDay, holidays);
-    else if (l.status === "pending") pending += leaveDays(l.startDate, l.endDate, l.halfDay, holidays);
+    if (l.applicantId !== uid || l.type === "unpaid" || l.type === "wfh") continue;
+    if (l.endDate < first || l.startDate > last) continue;
+    const days = leaveDays(l.startDate < first ? first : l.startDate, l.endDate > last ? last : l.endDate, l.halfDay, holidays);
+    if (l.status === "approved") used += days;
+    else if (l.status === "pending") pending += days;
   }
-  return { used, pending, total: LEAVE_YEARLY_DAYS, left: Math.max(0, LEAVE_YEARLY_DAYS - used) };
+  return { used, pending, total: LEAVE_YEARLY_DAYS, left: Math.max(0, LEAVE_YEARLY_DAYS - used), year };
 }
 
 // ---------- writes ----------
