@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { Link2, Maximize2, MoreHorizontal, Package, RotateCcw, SearchX, Ticket, Trash2, X } from "lucide-react";
 import { appUrl, useSignedIn } from "@/auth/AuthProvider";
-import { setTaskDeleted, type TaskPatch } from "@/lib/firestore";
+import { setTaskDeleted } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
 import { dueTone } from "@/lib/dates";
 import { formatDateTime, relativeTime } from "@/lib/format";
@@ -12,9 +12,9 @@ import { endPosition } from "@/lib/position";
 import { TaskUseCases } from "./UseCases";
 import { TaskDependencies } from "./Dependencies";
 import { blockersOf } from "@/lib/dependencies";
-import { WORKSPACE_ID, ancestorsOf, canHaveParent, canHaveProduct, childrenOf, isValidParent, itemTypeOf, itemUrl, productUrl } from "@/lib/items";
+import { WORKSPACE_ID, ancestorsOf, canHaveParent, isTicketType, itemTypeOf, itemUrl, productUrl } from "@/lib/items";
 import { useProducts } from "@/lib/products";
-import { ITEM_TYPES, ITEM_TYPE_LABELS, PRIORITIES, PRIORITY_LABELS, normalizeRole, ticketKey, type ItemType, type Priority, type TaskDoc } from "@/lib/types";
+import { PRIORITIES, PRIORITY_LABELS, ticketKey, type Priority, type TaskDoc } from "@/lib/types";
 import { TypeBadge } from "@/components/ItemType";
 import { Modal } from "@/components/Modal";
 import { Popover, menuItemCls } from "@/components/Popover";
@@ -22,26 +22,29 @@ import { DateButton } from "@/components/DateButton";
 import { useToast } from "@/components/Toast";
 import { Button, InlineSelect, StateMessage } from "@/components/ui";
 import { useBoard } from "@/components/board/BoardContext";
+import { useBoardsList } from "@/components/tickets/useBoardsList";
 import { ActivityList } from "./ActivityList";
 import { Attachments } from "./Attachments";
 import { Checklist } from "./Checklist";
 import { Comments } from "./Comments";
 import { Description } from "./Description";
 import { ItemChildren } from "./ItemChildren";
-import { parseWhere, whereOf, WhereOptions } from "./ParentSelect";
+import { MappedToOptions, WhereOptions } from "./ParentSelect";
 import { AssigneePicker } from "./Pickers";
 import { useTaskUpdate } from "./useTaskUpdate";
 
 // Every field in the details list has the same height, width and edge, so the arrows line up in one column.
 const fieldCls = "h-9 w-full justify-start rounded-lg bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500";
 
-function Row({ label, children, htmlFor }: { label: string; children: React.ReactNode; htmlFor?: string }) {
+function Row({ label, children, htmlFor, required }: { label: string; children: React.ReactNode; htmlFor?: string; required?: boolean }) {
+  // A red * marks what must be filled in; optional fields carry no extra wording.
+  const text = <>{label}{required && <span aria-hidden className="ml-0.5 text-red-600">*</span>}</>;
   return (
     <div className="grid grid-cols-[6.5rem_1fr] items-center gap-2 py-1">
       {htmlFor ? (
-        <label htmlFor={htmlFor} className="text-sm text-slate-500">{label}</label>
+        <label htmlFor={htmlFor} className="text-sm text-slate-500">{text}</label>
       ) : (
-        <span className="text-sm text-slate-500">{label}</span>
+        <span className="text-sm text-slate-500">{text}</span>
       )}
       <div className="min-w-0">{children}</div>
     </div>
@@ -79,31 +82,23 @@ function TitleEditor({ task }: { task: TaskDoc }) {
 export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   const { columns, columnsById, tasks, tasksById, itemHref, members, board } = useBoard();
   const { products, byId: productsById } = useProducts();
-  const { profile } = useSignedIn();
-  // Members work in plain tasks and pick a label (a product); admins also organise epics, features and stories.
-  const isAdmin = normalizeRole(profile.role) === "admin";
+  const boards = useBoardsList();
   const save = useTaskUpdate(task.id);
   const type = itemTypeOf(task);
+  // Everything on a board is a task. Epics, features, stories and bugs are tickets: they have a product and a board.
+  const isTicket = isTicketType(type);
   // Start date and dependencies are for plain tasks on a real board (the Gantt view shows these).
   const onBoard = type === "task" && board.id !== WORKSPACE_ID;
   const blocked = blockersOf(task, tasksById, columnsById);
   const trail = ancestorsOf(task, tasksById);
-  const hasKids = childrenOf(task.id, tasks).length > 0;
   const product = productsById.get((trail[0] ?? task).productId ?? "");
-  const changeType = (next: ItemType) => {
-    if (next === type) return;
-    const parent = task.parentId ? tasksById.get(task.parentId) : undefined;
-    // Keep the parent only if the new type may sit under it.
-    const keep = !!parent && canHaveParent(next) && isValidParent(next, parent);
-    void save({ itemType: next, ...(task.parentId && !keep ? { parentId: null } : {}), ...(task.productId && !canHaveProduct(next) ? { productId: null } : {}) });
-  };
+  // A ticket's parent (a feature's epic, a story's feature) or the ticket a task is mapped to.
   const moveUnder = (v: string) => {
-    const w = parseWhere(v);
-    const patch: TaskPatch = {};
-    if (w.parentId !== (task.parentId ?? null)) patch.parentId = w.parentId;
-    if (w.productId !== (task.productId ?? null)) patch.productId = w.productId;
-    if (Object.keys(patch).length) void save(patch, { parentTitle: w.parentId ? tasksById.get(w.parentId)?.title : undefined });
+    const parentId = v || null;
+    if (parentId === (task.parentId ?? null)) return;
+    void save({ parentId }, { parentTitle: parentId ? tasksById.get(parentId)?.title : undefined });
   };
+  const tickets = [...tasksById.values()];
   const name = useUserName();
   const [tab, setTab] = useState<"comments" | "activity">("comments");
   const tone = dueTone(task.dueDate, task.done);
@@ -141,7 +136,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
             {trail.map((a, i) => (
               <span key={a.id} className="inline-flex items-center gap-1.5">
                 {(i > 0 || product) && <span aria-hidden>›</span>}
-                <Link to={itemHref(a.id)} className="inline-flex items-center gap-1 hover:text-brand-700">
+                <Link to={isTicketType(itemTypeOf(a)) ? itemUrl(a.id) : itemHref(a.id)} className="inline-flex items-center gap-1 hover:text-brand-700">
                   <TypeBadge type={itemTypeOf(a)} small />
                   <span className="max-w-[12rem] truncate font-medium">{a.title}</span>
                 </Link>
@@ -157,14 +152,27 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   );
   const fields = (
       <div className="px-2">
-        {isAdmin && (
-        <Row label="Type" htmlFor="t-type">
-          <InlineSelect id="t-type" value={type} disabled={hasKids} onChange={(e) => changeType(e.target.value as ItemType)} title={hasKids ? "Move or remove what's inside it before changing its type" : undefined}>
-            {ITEM_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_LABELS[t]}</option>)}
-          </InlineSelect>
-        </Row>
-        )}
-        {!isAdmin && (
+        {isTicket ? (
+          <>
+            <Row label="Product" htmlFor="t-product" required>
+              {task.parentId ? (
+                <span className="px-1 text-sm text-slate-700">{product?.name ?? "None"}</span>
+              ) : (
+                <InlineSelect id="t-product" value={task.productId ?? ""} onChange={(e) => void save({ productId: e.target.value || null })}>
+                  <option value="" disabled>Choose a product</option>
+                  {(products ?? []).filter((p) => !p.archived || p.id === task.productId).map((p) => <option key={p.id} value={p.id}>{p.name}{p.archived ? " (archived)" : ""}</option>)}
+                </InlineSelect>
+              )}
+            </Row>
+            <Row label="Board" htmlFor="t-board" required>
+              <InlineSelect id="t-board" value={task.forBoardId ?? ""} onChange={(e) => void save({ forBoardId: e.target.value || null })}>
+                <option value="" disabled>Choose a board</option>
+                {task.forBoardId && !boards.some((b) => b.id === task.forBoardId) && <option value={task.forBoardId}>Another board</option>}
+                {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </InlineSelect>
+            </Row>
+          </>
+        ) : (
           <Row label="Label" htmlFor="t-label">
             {task.parentId ? (
               <span className="px-1 text-sm text-slate-700">{product?.name ?? "None"}</span>
@@ -174,13 +182,6 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
                 {(products ?? []).filter((p) => !p.archived || p.id === task.productId).map((p) => <option key={p.id} value={p.id}>{p.name}{p.archived ? " (archived)" : ""}</option>)}
               </InlineSelect>
             )}
-          </Row>
-        )}
-        {isAdmin && (canHaveParent(type) || (canHaveProduct(type) && !!products?.length)) && (
-          <Row label="Goes under" htmlFor="t-parent">
-            <InlineSelect id="t-parent" value={whereOf(task)} onChange={(e) => moveUnder(e.target.value)}>
-              <WhereOptions type={type} tasks={tasks} selfId={task.id} current={task.productId} />
-            </InlineSelect>
           </Row>
         )}
         <Row label="Status" htmlFor="t-status">
@@ -244,6 +245,20 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
             {members.map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
           </InlineSelect>
         </Row>
+        {!isTicket && (
+          <Row label="Mapped to" htmlFor="t-mapped">
+            <InlineSelect id="t-mapped" value={task.parentId ?? ""} onChange={(e) => moveUnder(e.target.value)}>
+              <MappedToOptions tasks={tickets} boardId={board.id} currentId={task.parentId} />
+            </InlineSelect>
+          </Row>
+        )}
+        {isTicket && canHaveParent(type) && (
+          <Row label="Goes under" htmlFor="t-parent" required={type === "feature" || type === "story"}>
+            <InlineSelect id="t-parent" value={task.parentId ?? ""} onChange={(e) => moveUnder(e.target.value)}>
+              <WhereOptions type={type} tasks={tickets} selfId={task.id} />
+            </InlineSelect>
+          </Row>
+        )}
         <Row label="Assignees"><AssigneePicker task={task} /></Row>
         <Row label="Last updated">
           <p className="text-sm text-slate-700 dark:text-slate-300">
@@ -255,7 +270,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   );
   const content = (
       <div className="space-y-7 px-2">
-        {isAdmin && <ItemChildren task={task} expand={page} />}
+        {isTicket && <ItemChildren task={task} expand={page} />}
         <Description task={task} />
         {itemTypeOf(task) === "story" && <TaskUseCases task={task} />}
         <Checklist task={task} />

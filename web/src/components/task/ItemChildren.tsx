@@ -20,7 +20,7 @@ export function ItemChildren({ task, expand }: { task: TaskDoc; expand?: boolean
   const options = CHILD_TYPES[type];
   const index = useMemo(() => childrenIndex(tasks), [tasks]);
   const kids = index.get(task.id) ?? [];
-  const [childType, setChildType] = useState<ItemType>(options[0] ?? "task");
+  const [childType, setChildType] = useState<ItemType>(options[0] ?? "bug");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   if (!options.length && !kids.length) return null;
@@ -45,6 +45,9 @@ export function ItemChildren({ task, expand }: { task: TaskDoc; expand?: boolean
         itemType: childType,
         parentId: task.id,
         parentTitle: task.title,
+        // Inside a ticket: the same product and board.
+        productId: task.productId ?? null,
+        forBoardId: task.forBoardId ?? null,
       });
       setTitle("");
     } catch (err) {
