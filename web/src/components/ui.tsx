@@ -54,6 +54,11 @@ interface FieldProps {
   error?: string | null;
 }
 
+/** The red * after a field's label: shown on every field that must be filled in, and nowhere else. */
+export function RequiredMark() {
+  return <span aria-hidden className="ml-0.5 text-red-600">*</span>;
+}
+
 export const TextField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & FieldProps>(
   function TextField({ label, hint, error, className, id, ...rest }, ref) {
     const autoId = useId();
@@ -62,7 +67,7 @@ export const TextField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLIn
     return (
       <div className={className}>
         <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
-          {label}
+          {label}{rest.required && <RequiredMark />}
         </label>
         <input
           ref={ref}
@@ -96,7 +101,7 @@ export function SelectField({
   return (
     <div className={className}>
       <label htmlFor={id} className={clsx("mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300", hideLabel && "sr-only")}>
-        {label}
+        {label}{rest.required && <RequiredMark />}
       </label>
       {/* Custom chevron: the browser's own arrow sits cramped against the edge on some systems. */}
       <div className="group relative">
