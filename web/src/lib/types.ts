@@ -39,6 +39,12 @@ export interface UserDoc {
   employeeId?: string;
   department?: string;
   managerName?: string;
+  /** Job title, set by an admin (or from the invite). People can't edit their own. */
+  designation?: string;
+  /** What an admin lets this person create. Tasks and bugs are open to everyone. */
+  canCreate?: { epic?: boolean; feature?: boolean; story?: boolean };
+  /** An admin lets this person post announcements (admins always can). */
+  canAnnounce?: boolean;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
@@ -244,6 +250,7 @@ export interface TaskFileDoc extends WithId {
 export interface InviteDoc extends WithId {
   email: string;
   displayName: string;
+  designation?: string;
   role: Role;
   invitedBy: string;
   createdAt: Timestamp | null;
@@ -342,6 +349,16 @@ export interface LeaveDoc extends WithId {
 export interface LeaveDetails {
   reason: string;
   decisionComment: string;
+}
+
+/** A short announcement that disappears by itself at expiresAt (24 hours after posting unless the author chose a time). */
+export interface NoticeDoc extends WithId {
+  title: string;
+  body: string;
+  authorId: string;
+  authorName: string;
+  createdAt: Timestamp | null;
+  expiresAt: Timestamp;
 }
 
 /** A holiday closes the office; a festival is only celebrated (a banner on sign-in), so it is not counted as a day off. */

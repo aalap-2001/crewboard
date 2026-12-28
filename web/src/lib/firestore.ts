@@ -94,7 +94,7 @@ export interface ProfilePatch {
  */
 export async function createMyProfile(uid: string, email: string, displayName: string) {
   const lower = email.toLowerCase();
-  type Invite = { role?: string; invitedBy?: string; displayName?: string };
+  type Invite = { role?: string; invitedBy?: string; displayName?: string; designation?: string };
   let invite: Invite | null = null;
   try {
     const s = await getDoc(doc(db, "invites", lower));
@@ -111,6 +111,7 @@ export async function createMyProfile(uid: string, email: string, displayName: s
     avatarUrl: null,
     notificationPrefs: { emailOnAssignment: true, emailOnMention: true, dailyDigest: true },
     invitedBy: invite?.invitedBy ?? null,
+    ...(invite?.designation?.trim() ? { designation: invite.designation.trim().slice(0, 80) } : {}),
     lastInviteSentAt: null,
     claimsUpdatedAt: null,
     createdAt: serverTimestamp(),
@@ -143,14 +144,27 @@ export function setUserAccess(uid: string, patch: Partial<{ role: Role; active: 
 }
 
 /** Admin only: fix a person's name and the details used on the attendance sheet. */
-export function updateUserDetails(uid: string, d: { displayName: string; employeeId: string; department: string; managerName: string }) {
+export function updateUserDetails(
+  uid: string,
+  d: {
+    displayName: string; employeeId: string; department: string; managerName: string;
+    designation: string; canCreate: { epic: boolean; feature: boolean; story: boolean };
+  }
+) {
   return updateDoc(doc(db, "users", uid), {
     displayName: d.displayName.trim(),
     employeeId: d.employeeId.trim(),
     department: d.department.trim(),
     managerName: d.managerName.trim(),
+    designation: d.designation.trim().slice(0, 80),
+    canCreate: { epic: d.canCreate.epic, feature: d.canCreate.feature, story: d.canCreate.story },
     updatedAt: serverTimestamp(),
   });
+}
+
+/** Admin only: sets just a person's designation (the team seeding uses this). */
+export function setUserDesignation(uid: string, designation: string) {
+  return updateDoc(doc(db, "users", uid), { designation: designation.trim().slice(0, 80), updatedAt: serverTimestamp() });
 }
 
 export function watchMyBoards(uid: string, onNext: (boards: BoardDoc[]) => void, onError: OnError): Unsubscribe {

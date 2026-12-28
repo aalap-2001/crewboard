@@ -25,13 +25,13 @@ export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const CHUNK_BYTES = 900_000;
 
 const ALLOWED_EXT = [
-  "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "odt", "ods", "odp",
+  "pdf", "doc", "docx", "xls", "xlsx", "xlsm", "ppt", "pptx", "txt", "md", "markdown", "csv", "tsv", "json", "log", "rtf", "odt", "ods", "odp",
   "png", "jpg", "jpeg", "gif", "webp", "zip",
 ];
 export const ACCEPT_ATTR = ALLOWED_EXT.map((e) => "." + e).join(",");
 
 /** Types safe to open in a browser tab; everything else is downloaded. */
-export const VIEWABLE = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"]);
+export const VIEWABLE = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain", "text/markdown"]);
 
 export function formatBytes(n: number) {
   if (n < 1024) return `${n} B`;
@@ -41,9 +41,12 @@ export function formatBytes(n: number) {
 
 const ext = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
 
+/** Browsers often report no type for Markdown, so it is set from the extension (it then opens in a tab). */
+const mimeOf = (file: File) => (file.type || (["md", "markdown"].includes(ext(file.name)) ? "text/markdown" : "application/octet-stream")).slice(0, 200);
+
 /** Returns a message if the file can't be uploaded, otherwise null. */
 export function checkFile(file: File): string | null {
-  if (!ALLOWED_EXT.includes(ext(file.name))) return `“${file.name}” isn't a supported type. Upload PDF, Word, Excel, PowerPoint, text, CSV, image or ZIP files.`;
+  if (!ALLOWED_EXT.includes(ext(file.name))) return `“${file.name}” isn't a supported type. Upload PDF, Word, Excel, PowerPoint, Markdown, text, CSV, JSON, image or ZIP files.`;
   if (file.size === 0) return `“${file.name}” is empty.`;
   if (file.size > MAX_FILE_BYTES) return `“${file.name}” is ${formatBytes(file.size)}. Files can be up to ${formatBytes(MAX_FILE_BYTES)}.`;
   return null;
@@ -74,7 +77,7 @@ export async function addFileWrites(batch: WriteBatch, uid: string, parent: File
   batch.set(ref, {
     name,
     size: bytes.length,
-    contentType: (file.type || "application/octet-stream").slice(0, 200),
+    contentType: mimeOf(file),
     chunkCount,
     uploadedBy: uid,
     createdAt: serverTimestamp(),
@@ -104,7 +107,7 @@ export async function uploadFile(uid: string, taskId: string, file: File) {
   batch.set(ref, {
     name,
     size: bytes.length,
-    contentType: (file.type || "application/octet-stream").slice(0, 200),
+    contentType: mimeOf(file),
     chunkCount,
     uploadedBy: uid,
     createdAt: serverTimestamp(),

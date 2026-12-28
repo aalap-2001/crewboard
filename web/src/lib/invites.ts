@@ -28,11 +28,12 @@ async function sendSetPasswordEmail(email: string) {
  * admin stays signed in, then emails them a link to choose their own password.
  * Returns "sent", or "resent" when the address already had a sign-in account but no profile.
  */
-export async function inviteUser(adminUid: string, emailRaw: string, displayName: string, role: Role): Promise<"sent" | "resent"> {
+export async function inviteUser(adminUid: string, emailRaw: string, displayName: string, role: Role, designation = ""): Promise<"sent" | "resent"> {
   const email = emailRaw.trim().toLowerCase();
   await setDoc(doc(db, "invites", email), {
     email,
     displayName: displayName.trim().slice(0, 80),
+    designation: designation.trim().slice(0, 80),
     role,
     invitedBy: adminUid,
     createdAt: serverTimestamp(),
