@@ -155,10 +155,10 @@ export function TicketPage() {
 
         {/* Details */}
         <aside className="h-fit space-y-4 rounded-2xl bg-white p-5 ring-1 ring-slate-200">
-          <SelectField label="Status" value={ticket.status} onChange={(e) => void save({ status: e.target.value as TicketStatus })}>
+          <SelectField label="Status" required value={ticket.status} onChange={(e) => void save({ status: e.target.value as TicketStatus })}>
             {TICKET_STATUSES.map((s) => <option key={s} value={s}>{TICKET_STATUS_LABELS[s]}</option>)}
           </SelectField>
-          <SelectField label="Owner" value={ticket.ownerId ?? ticket.reporterId} onChange={(e) => void save({ ownerId: e.target.value })}>
+          <SelectField label="Owner" required value={ticket.ownerId ?? ticket.reporterId} onChange={(e) => void save({ ownerId: e.target.value })}>
             {!people.some((p) => p.uid === (ticket.ownerId ?? ticket.reporterId)) && <option value={ticket.ownerId ?? ticket.reporterId}>{name(ticket.ownerId ?? ticket.reporterId)}</option>}
             {people.map((p) => <option key={p.uid} value={p.uid}>{p.displayName}</option>)}
           </SelectField>
@@ -180,7 +180,7 @@ export function TicketPage() {
           <SelectField label="Type" value={ticket.type} onChange={(e) => void save({ type: e.target.value as TicketType })}>
             {TICKET_TYPES.map((t) => <option key={t} value={t}>{TICKET_TYPE_LABELS[t]}</option>)}
           </SelectField>
-          <SelectField label="Priority" value={ticket.priority} onChange={(e) => void save({ priority: e.target.value as Priority })}>
+          <SelectField label="Priority" required value={ticket.priority} onChange={(e) => void save({ priority: e.target.value as Priority })}>
             {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
           </SelectField>
           <SelectField label="Board" value={ticket.boardId ?? ""} onChange={(e) => void save({ boardId: e.target.value || null })}>
