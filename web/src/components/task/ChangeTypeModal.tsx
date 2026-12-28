@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { errorMessage } from "@/lib/api";
 import { boardOfTicket, changeItemType, convertTicketToTask } from "@/lib/firestore";
-import { descendantsOf, isValidParent, itemTypeOf, itemUrl, parentCandidates, parentRequired, childrenIndex } from "@/lib/items";
+import { canHaveParent, descendantsOf, isValidParent, itemTypeOf, itemUrl, parentCandidates, parentRequired, childrenIndex } from "@/lib/items";
 import { ITEM_TYPES, ITEM_TYPE_LABELS, type ItemType, type TaskDoc } from "@/lib/types";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { Modal } from "../Modal";
 import { useToast } from "../Toast";
 import { Alert, Button, SelectField } from "../ui";
-import { WhereOptions } from "./ParentSelect";
+import { PickerField } from "../ItemPicker";
 import { useBoardsList } from "../tickets/useBoardsList";
 
 /** Admin only: turn an epic, feature, story or bug into another of those. It gets a new ID of its new type. */
@@ -98,9 +98,7 @@ export function ChangeTypeModal({ open, onClose, task, tasks }: { open: boolean;
           </Alert>
         )}
         {needsPick && misfits.length === 0 && !toTask && (
-          <SelectField label="Goes under" required value={parentId} onChange={(e) => setParentId(e.target.value)}>
-            <WhereOptions type={to} tasks={candidates} selfId={task.id} />
-          </SelectField>
+          <PickerField label="Goes under" required items={canHaveParent(to) ? candidates : []} value={parentId} onChange={setParentId} placeholder="Choose one" showType />
         )}
         {to === "epic" && current && <p className="text-sm text-slate-600">It will no longer sit under {current.title}.</p>}
       </div>

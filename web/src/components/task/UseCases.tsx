@@ -5,7 +5,8 @@ import { newId, watchMemberTasks } from "@/lib/firestore";
 import { MAX_USE_CASES, itemTypeOf } from "@/lib/items";
 import type { TaskDoc, UseCase } from "@/lib/types";
 import { Modal } from "@/components/Modal";
-import { Button, InlineSelect, TextField } from "@/components/ui";
+import { Button, TextField } from "@/components/ui";
+import { ItemPicker } from "@/components/ItemPicker";
 import { useBoardsList } from "@/components/tickets/useBoardsList";
 import { useTaskUpdate } from "./useTaskUpdate";
 
@@ -194,16 +195,14 @@ function UseCasePicker({ open, onClose, onPick, excludeTaskId, room }: {
         <div className="space-y-4">
           <div>
             <label htmlFor="uc-story" className="mb-1.5 block text-sm font-medium text-slate-700">Copy from story</label>
-            <InlineSelect
+            <ItemPicker
               id="uc-story"
+              items={stories}
               value={storyId}
-              onChange={(e) => { setStoryId(e.target.value); setPicked(new Set()); }}
-            >
-              <option value="">Choose a story</option>
-              {stories.map((s) => (
-                <option key={s.id} value={s.id}>{s.title} · {boardName.get(s.boardId) ?? "Board"} ({s.useCases?.length})</option>
-              ))}
-            </InlineSelect>
+              onChange={(id) => { setStoryId(id); setPicked(new Set()); }}
+              placeholder="Choose a story"
+              suffixOf={(s) => `${boardName.get(s.boardId) ?? "Board"} (${s.useCases?.length ?? 0})`}
+            />
           </div>
           {story && (
             <div>

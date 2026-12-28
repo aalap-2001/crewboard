@@ -4,7 +4,7 @@ import { Check, Lock, X } from "lucide-react";
 import { MAX_DEPENDENCIES, dependentsOf, wouldLoop } from "@/lib/dependencies";
 import { isItemDone } from "@/lib/items";
 import type { TaskDoc } from "@/lib/types";
-import { InlineSelect } from "@/components/ui";
+import { ItemPicker } from "@/components/ItemPicker";
 import { useBoard } from "@/components/board/BoardContext";
 import { useTaskUpdate } from "./useTaskUpdate";
 
@@ -44,10 +44,7 @@ export function TaskDependencies({ task }: { task: TaskDoc }) {
       {full ? (
         <p className="text-xs text-slate-500">At most {MAX_DEPENDENCIES} dependencies.</p>
       ) : (
-        <InlineSelect aria-label="Add a dependency" value="" onChange={(e) => e.target.value && set([...current, e.target.value])}>
-          <option value="">{current.length ? "Add another…" : "Add a task this waits on…"}</option>
-          {options.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-        </InlineSelect>
+        <ItemPicker aria-label="Add a dependency" items={options} value="" onChange={(id) => id && set([...current, id])} placeholder={current.length ? "Add another…" : "Add a task this waits on…"} />
       )}
       {blocks.length > 0 && (
         <p className="text-xs text-slate-500">

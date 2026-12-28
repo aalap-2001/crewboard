@@ -30,7 +30,7 @@ import { Checklist } from "./Checklist";
 import { Comments } from "./Comments";
 import { Description } from "./Description";
 import { ItemChildren } from "./ItemChildren";
-import { MappedToOptions, WhereOptions } from "./ParentSelect";
+import { MappedToPicker, WherePicker } from "./ParentSelect";
 import { AssigneePicker } from "./Pickers";
 import { useTaskUpdate } from "./useTaskUpdate";
 
@@ -262,9 +262,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
         </Row>
         {!isTicket && (
           <Row label="Mapped to" htmlFor="t-mapped">
-            <InlineSelect id="t-mapped" value={task.parentId ?? ""} onChange={(e) => moveUnder(e.target.value)}>
-              <MappedToOptions tasks={tickets} boardId={board.id} currentId={task.parentId} />
-            </InlineSelect>
+            <MappedToPicker id="t-mapped" tasks={tickets} boardId={board.id} currentId={task.parentId} onChange={moveUnder} />
           </Row>
         )}
         {isTicket && role === "admin" && !task.deleted && (
@@ -277,9 +275,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
         )}
         {isTicket && canHaveParent(type) && (
           <Row label="Goes under" htmlFor="t-parent" required={type === "feature" || type === "story"}>
-            <InlineSelect id="t-parent" value={task.parentId ?? ""} onChange={(e) => moveUnder(e.target.value)}>
-              <WhereOptions type={type} tasks={tickets} selfId={task.id} />
-            </InlineSelect>
+            <WherePicker id="t-parent" type={type} tasks={tickets} selfId={task.id} value={task.parentId ?? ""} onChange={moveUnder} />
           </Row>
         )}
         <Row label="Assignees"><AssigneePicker task={task} /></Row>
