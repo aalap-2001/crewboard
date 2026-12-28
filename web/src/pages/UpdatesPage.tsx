@@ -106,7 +106,8 @@ export function UpdatesPage() {
     [leaves, today]
   );
   const downloadHolidays = () => void downloadAnnouncementsXlsx(announcements ?? [], { holidaysOnly: true }).catch((e) => toast(errorMessage(e), "error"));
-  const balance = useMemo(() => leaveBalance(leaves ?? [], user.uid, holidays), [leaves, user.uid, holidays]);
+  const thisYear = new Date().getFullYear();
+  const balance = useMemo(() => leaveBalance(leaves ?? [], user.uid, holidays, thisYear), [leaves, user.uid, holidays, thisYear]);
 
   return (
     <>
@@ -140,7 +141,7 @@ export function UpdatesPage() {
         <div className="space-y-4">
           {/* Row 1: four small cards about today. Each one scrolls inside itself, so the row stays short. */}
           <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-            <Card title="Your leave this year">
+            <Card title={`Your leave in ${balance.year}`}>
               <div className="px-4 py-3">
                 <p className="text-xl font-bold tracking-tight text-slate-900">
                   {balance.left} <span className="text-sm font-medium text-slate-500">of {balance.total} paid days left</span>
@@ -149,7 +150,7 @@ export function UpdatesPage() {
                   <div className="h-full rounded-full bg-brand-600" style={{ width: `${Math.min(100, (balance.used / balance.total) * 100)}%` }} />
                 </div>
                 <p className="mt-1.5 text-xs text-slate-500">
-                  {balance.used} used{balance.pending ? `, ${balance.pending} waiting` : ""}. Unpaid leave and work from home aren't counted.
+                  {balance.used} used{balance.pending ? `, ${balance.pending} waiting` : ""}. Starts again every Jan 1. Unpaid leave and work from home aren't counted.
                 </p>
               </div>
             </Card>
