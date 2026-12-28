@@ -17,7 +17,7 @@ export function DayNav({ value, max, onChange, label = "Day" }: { value: string;
         max={max}
         label={label}
         onChange={(iso) => iso && onChange(iso > max ? max : iso)}
-        className={clsx("h-8 rounded-lg px-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500")}
+        className={clsx("h-8 whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500")}
       >
         <span className="min-w-[4.5rem] text-center">{name}</span>
       </DateButton>
