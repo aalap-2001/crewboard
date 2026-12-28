@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { createTask, newId, watchBoard, watchColumns, watchMemberTasks } from "@/lib/firestore";
 import { ensureWorkspace } from "@/lib/workspace";
+import { ACCEPT_ATTR, checkFile, formatBytes, uploadFile } from "@/lib/files";
+import { Paperclip, X } from "lucide-react";
 import { CHILD_TYPES, WORKSPACE_ID, canHaveParent, isTicketType, itemUrl, parentCandidates, parentRequired } from "@/lib/items";
 import { useProducts } from "@/lib/products";
 import { endPosition } from "@/lib/position";
@@ -56,7 +58,9 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
   const allBoards = useBoardsList();
   const boards = useMemo(() => allBoards.filter((b) => b.id !== WORKSPACE_ID), [allBoards]);
 
-  const startType: TicketType = isTicketType(defaultType) ? defaultType : "epic";
+  // Bugs are open to everyone. Epics, features and stories only where an admin allows it (admins can make all).
+  const allowedTypes = TICKET_TYPES.filter((t) => t === "bug" || isAdmin || !!profile.canCreate?.[t]);
+  const startType: TicketType = isTicketType(defaultType) && allowedTypes.includes(defaultType) ? defaultType : allowedTypes[0] ?? "bug";
   const [type, setType] = useState<TicketType>(startType);
   const [title, setTitle] = useState("");
   const [product, setProduct] = useState("");
@@ -77,11 +81,13 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
   // Tickets have no board of their own: they go to the shared workspace.
   const [wsBoard, setWsBoard] = useState<BoardDoc | null | undefined>(undefined);
   const [columnId, setColumnId] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setType(startType); setTitle(""); setProduct(productId ?? ""); setParentId(""); setOwnerId(user.uid); setAssigneeId(""); setPriority("medium");
-    setDueDate(null); setDescription(""); setUseCases([]); setLinkUrl(""); setLinkName("");
+    setDueDate(null); setDescription(""); setUseCases([]); setLinkUrl(""); setLinkName(""); setFiles([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -151,7 +157,12 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
         ...(isStory && useCases.length ? { useCases } : {}),
         attachments: link ? [{ id: newId(), url: link.toString(), title: (linkName.trim() || link.hostname).slice(0, 200) }] : [],
       });
-      toast(`${ITEM_TYPE_LABELS[type]} created`);
+      // Documents are attached once the ticket exists. One that fails doesn't undo the ticket.
+      const failed: string[] = [];
+      for (const f of files) {
+        try { await uploadFile(user.uid, id, f); } catch { failed.push(f.name); }
+      }
+      toast(failed.length ? `${ITEM_TYPE_LABELS[type]} created, but ${failed.join(", ")} couldn't be attached. Add ${failed.length === 1 ? "it" : "them"} from the ticket.` : `${ITEM_TYPE_LABELS[type]} created`, failed.length ? "error" : undefined);
       onClose();
       navigate(itemUrl(id));
     } catch (err) {
@@ -162,7 +173,7 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
   };
 
   return (
-    <Modal open={open} onClose={() => !busy && onClose()} size="lg" title="New ticket" description="Pick the type, the product and the board it is for, and who owns it. It gets an ID like EP-1, and you can attach documents once it's created. Fields marked * are required.">
+    <Modal open={open} onClose={() => !busy && onClose()} size="lg" title="New ticket" description="Pick the type, the product and the board it is for, and who owns it. It gets an ID like EP-1, and you can attach documents right here. Fields marked * are required.">
       {products && !hasProducts ? (
         <p className="text-sm text-slate-600">There are no products yet. {isAdmin ? "Use “New product” on this page to create one, then add the ticket." : "Ask an admin to create a product, then you can add tickets."}</p>
       ) : wsBoard === null && !isAdmin ? (
@@ -173,8 +184,8 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
         <form onSubmit={submit} className="space-y-4">
           <div>
             <p className="mb-1.5 text-sm font-medium text-slate-700">Type</p>
-            <div role="radiogroup" aria-label="Type" className="grid grid-cols-4 gap-1.5">
-              {TICKET_TYPES.map((t) => {
+            <div role="radiogroup" aria-label="Type" className={clsx("grid gap-1.5", allowedTypes.length >= 4 ? "grid-cols-4" : allowedTypes.length === 3 ? "grid-cols-3" : allowedTypes.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+              {allowedTypes.map((t) => {
                 const { icon: Icon, cls } = ITEM_TYPE_STYLES[t];
                 return (
                   <button
@@ -191,7 +202,7 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
                 );
               })}
             </div>
-            <p className="mt-1.5 text-xs text-slate-500">{HINTS[type]}</p>
+            <p className="mt-1.5 text-xs text-slate-500">{HINTS[type]}{allowedTypes.length === 1 && !isAdmin ? " An admin can let you create epics, features and stories too." : ""}</p>
           </div>
 
           <TextField label="Title" autoFocus required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`e.g. ${type === "bug" ? "Login button does nothing on Safari" : type === "epic" ? "Customer onboarding" : "Short, clear name"}`} />
@@ -251,6 +262,45 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
               error={linkBad ? "Enter a full link starting with https://" : null}
             />
             <TextField label="Link name" value={linkName} onChange={(e) => setLinkName(e.target.value)} placeholder="Spec" />
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-sm font-medium text-slate-700">Documents</p>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              accept={ACCEPT_ATTR}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden
+              onChange={(e) => {
+                const picked = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                const next = [...files];
+                for (const f of picked) {
+                  const problem = checkFile(f);
+                  if (problem) { toast(problem, "error"); continue; }
+                  if (next.length >= 5) { toast("You can attach up to 5 documents here. Add more from the ticket.", "error"); break; }
+                  next.push(f);
+                }
+                setFiles(next);
+              }}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" size="sm" icon={Paperclip} onClick={() => picker.current?.click()} disabled={busy || files.length >= 5}>Attach files</Button>
+              <span className="text-xs text-slate-500">PDF, Word, Excel, Markdown, text, CSV and more. Up to 5 MB each.</span>
+            </div>
+            {files.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {files.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-slate-100 py-1 pl-2.5 pr-1 text-xs text-slate-700">
+                    <span className="truncate">{f.name}</span><span className="text-slate-500">{formatBytes(f.size)}</span>
+                    <button type="button" aria-label={`Remove ${f.name}`} disabled={busy} onClick={() => setFiles(files.filter((_, j) => j !== i))} className="rounded p-0.5 text-slate-500 hover:bg-slate-200"><X className="h-3.5 w-3.5" aria-hidden /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-3">

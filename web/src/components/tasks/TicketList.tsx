@@ -15,6 +15,7 @@ import { DueChip, PriorityIcon } from "@/components/chips";
 import { TypeBadge } from "@/components/ItemType";
 import { useBoardsList } from "@/components/tickets/useBoardsList";
 import { Badge, InlineSelect, Spinner, StateMessage } from "@/components/ui";
+import { NO_FILTERS, TicketFilters, filtersActive, matchesFilters, type TicketFilterState } from "./TicketFilters";
 
 type Scope = "all" | "assigned" | "mentioned" | "done" | "everyone";
 const ORDER: DueGroup[] = ["overdue", "today", "tomorrow", "week", "later", "none"];
@@ -38,6 +39,8 @@ interface Row {
   priority: Priority;
   dueDate: string | null;
   ownerIds: string[];
+  assignees: string[];
+  owner: string;
   done: boolean;
   assigned: boolean;
   mentioned: boolean;
@@ -58,7 +61,7 @@ function RowType({ type }: { type: Row["type"] }) {
 /** The Tickets tab: everything to work on, in one list grouped by due date. */
 export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]; productId?: string | null }) {
   const { user, role } = useSignedIn();
-  const { byId } = useUsers();
+  const { byId, users } = useUsers();
   const { byId: productsById } = useProducts();
   const isAdmin = role === "admin";
   const { tasks, error: tasksError } = useMemberTasks();
@@ -68,6 +71,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
   const [scope, setScope] = useState<Scope>(isAdmin && params.get("show") === "everyone" ? "everyone" : "all");
   const [type, setType] = useState<Row["type"] | "any">("any");
   const [q, setQ] = useState("");
+  const [filters, setFilters] = useState<TicketFilterState>(NO_FILTERS);
   const allBoards = useBoardsList();
   const boardName = useMemo(() => new Map([...allBoards, ...myBoards].map((b) => [b.id, b.name])), [allBoards, myBoards]);
   useEffect(() => watchTickets(setTickets, (e) => setTicketsError(errorMessage(e))), []);
@@ -85,7 +89,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
         product: productsById.get(productIdOf(t, tasksById) ?? "")?.name, productId: productIdOf(t, tasksById),
         key: t.key,
         number: t.ticketNumber != null ? ticketKey(t.ticketNumber) : undefined,
-        status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, ownerIds: ownersOf(t),
+        status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, ownerIds: ownersOf(t), assignees: t.assigneeIds, owner: t.ownerId ?? t.createdBy,
         done: t.done || !!columns.get(t.columnId)?.isDone, assigned, mentioned, mine: assigned || mentioned || owned, updated: t.updatedAt?.toMillis() ?? 0,
       };
     });
@@ -94,7 +98,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
       const assigned = t.assigneeId === user.uid;
       return {
         id: t.id, href: `/tickets/${t.id}`, number: ticketKey(t.number), type: t.type, title: t.title, boardId: t.boardId,
-        status: TICKET_STATUS_LABELS[t.status], priority: t.priority, dueDate: null, ownerIds: t.assigneeId ? [t.assigneeId] : [],
+        status: TICKET_STATUS_LABELS[t.status], priority: t.priority, dueDate: null, ownerIds: t.assigneeId ? [t.assigneeId] : [], assignees: t.assigneeId ? [t.assigneeId] : [], owner: t.reporterId,
         done: !OPEN_TICKET_STATUSES.includes(t.status), assigned, mentioned: false, mine: assigned || t.reporterId === user.uid || t.fixedById === user.uid, updated: t.updatedAt?.toMillis() ?? 0,
       };
     });
@@ -106,8 +110,10 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
     })];
   }, [tasks, tickets, columns, productsById, user.uid]);
 
+  // Picking a person (or any filter) looks across everyone's tickets, not only mine.
+  const narrowed = filtersActive(filters);
   const inScope = (r: Row, s: Scope) =>
-    s === "everyone" ? true : s === "assigned" ? r.assigned : s === "mentioned" ? r.mentioned : r.mine;
+    s === "everyone" || (narrowed && s !== "done") ? true : s === "assigned" ? r.assigned : s === "mentioned" ? r.mentioned : r.mine;
   const needle = q.trim().toLowerCase();
   const visible = rows.filter(
     (r) =>
@@ -115,6 +121,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
       // Searching looks through finished tickets too.
       (needle ? `${r.key ?? ""} ${r.number ?? ""} ${r.title}`.toLowerCase().includes(needle) : r.done === (scope === "done")) &&
       (type === "any" || r.type === type) &&
+      matchesFilters(r, filters) &&
       (!productId || r.productId === productId)
   );
 
@@ -159,13 +166,17 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
         </div>
       </div>
 
+      <div className="mt-3">
+        <TicketFilters value={filters} onChange={setFilters} people={users ?? []} statuses={[...new Set(rows.map((r) => r.status).filter(Boolean))].sort()} meId={user.uid} />
+      </div>
+
       <div className="mt-4 space-y-6">
         {groups.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300">
             <StateMessage
               icon={CircleCheckBig}
-              title={needle || type !== "any" ? "No tickets match" : scope === "done" ? "Nothing done yet" : "Nothing open here"}
-              body={needle || type !== "any" ? "Try another search or type." : scope === "done" ? "Tickets you finish show up here." : "Tickets you're assigned to or @mentioned in show up here."}
+              title={needle || type !== "any" || narrowed ? "No tickets match" : scope === "done" ? "Nothing done yet" : "Nothing open here"}
+              body={needle || type !== "any" || narrowed ? "Try another search, type or filter." : scope === "done" ? "Tickets you finish show up here." : "Tickets you're assigned to or @mentioned in show up here."}
             />
           </div>
         ) : (
@@ -183,8 +194,11 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
                         <PriorityIcon priority={r.priority} />
                         <RowType type={r.type} />
                         <span className="min-w-0 flex-1 basis-56">
-                          <span className={clsx("block truncate text-sm font-semibold", r.done ? "text-slate-500 line-through" : "text-slate-900")}>{r.title}</span>
-                          <span className="block truncate text-xs text-slate-600">{[r.key, r.number, r.product, r.boardId ? boardName.get(r.boardId) : null, r.status].filter(Boolean).join(" · ")}</span>
+                          <span className="flex min-w-0 items-baseline gap-2">
+                            {(r.key ?? r.number) && <span className="shrink-0 font-mono text-xs font-semibold text-slate-500">{r.key ?? r.number}</span>}
+                            <span className={clsx("truncate text-sm font-semibold", r.done ? "text-slate-500 line-through" : "text-slate-900")}>{r.title}</span>
+                          </span>
+                          <span className="block truncate text-xs text-slate-600">{[r.product, r.boardId ? boardName.get(r.boardId) : null, r.status].filter(Boolean).join(" · ")}</span>
                         </span>
                         {r.mentioned && !r.assigned && <Badge><AtSign className="mr-1 h-3 w-3" aria-hidden />Mentioned</Badge>}
                         {r.dueDate && <DueChip dueDate={r.dueDate} done={r.done} />}

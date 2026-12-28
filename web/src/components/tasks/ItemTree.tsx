@@ -37,6 +37,7 @@ export function ItemRowBody({ task, data, path }: { task: TaskDoc; data: TreeDat
   return (
     <>
       <TypeBadge type={itemTypeOf(task)} small />
+      {task.key && <span className="shrink-0 font-mono text-xs font-semibold text-slate-500">{task.key}</span>}
       <span className="min-w-0 flex-1 basis-40">
         <span className={clsx("block truncate text-sm font-medium", done ? "text-slate-500 line-through" : "text-slate-900")} title={task.title}>{task.title}</span>
         {path && <span className="block truncate text-xs text-slate-500">{path}</span>}
