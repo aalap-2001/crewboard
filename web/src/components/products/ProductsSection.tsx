@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, ArrowUpRight, Package, Sparkles, X } from "lucide-react";
+import { AlertTriangle, Package, Sparkles } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { todayISO } from "@/lib/dates";
@@ -15,9 +15,9 @@ import { Alert, Badge, Button, Spinner, StateMessage } from "@/components/ui";
 
 /**
  * Every product as a card at the top of the Tickets page: my open tickets and everyone's, per product.
- * Click a card to show only that product in the list below.
+ * Click a card to open that product.
  */
-export function ProductsSection({ onNew, selected, onSelect }: { onNew: () => void; selected: string | null; onSelect: (id: string | null) => void }) {
+export function ProductsSection({ onNew }: { onNew: () => void }) {
   const { user, role } = useSignedIn();
   const { products, error: productsError } = useProducts();
   const { tasks, error: tasksError } = useMemberTasks();
@@ -52,18 +52,12 @@ export function ProductsSection({ onNew, selected, onSelect }: { onNew: () => vo
 
   const archivedCount = products.filter((p) => p.archived).length;
   const shown = products.filter((p) => !p.archived || (isAdmin && showArchived));
-  const picked = products.find((p) => p.id === selected);
   if (!products.length && !isAdmin) return null;
 
   return (
     <section aria-labelledby="products-h" className="mb-8 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="products-h" className="text-sm font-semibold text-slate-900">Products</h2>
-        {picked && (
-          <button onClick={() => onSelect(null)} className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700 ring-1 ring-brand-200 hover:bg-brand-100">
-            Showing {picked.name} <X className="h-3.5 w-3.5" aria-hidden /> <span className="sr-only">Show all products</span>
-          </button>
-        )}
       </div>
       {isAdmin && <LabelsToProducts />}
       {shown.length === 0 ? (
@@ -77,15 +71,13 @@ export function ProductsSection({ onNew, selected, onSelect }: { onNew: () => vo
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((p) => {
             const c = counts.get(p.id) ?? { mine: 0, total: 0, overdue: 0, epics: 0 };
-            const on = selected === p.id;
             return (
-              <li key={p.id} className="relative">
-                <button
-                  onClick={() => onSelect(on ? null : p.id)}
-                  aria-pressed={on}
-                  className={clsx("flex h-full w-full flex-col rounded-2xl border-t-[4px] p-4 text-left surface transition hover:shadow-md", BOARD_COLOR_CLASSES[p.color]?.top, on && "ring-2 ring-brand-500", p.archived && "opacity-60")}
+              <li key={p.id}>
+                <Link
+                  to={productUrl(p.id)}
+                  className={clsx("flex h-full w-full flex-col rounded-2xl border-t-[4px] p-4 text-left surface transition hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand-500", BOARD_COLOR_CLASSES[p.color]?.top, p.archived && "opacity-60")}
                 >
-                  <span className="flex items-center gap-2 pr-7 text-base font-semibold text-slate-900">
+                  <span className="flex items-center gap-2 text-base font-semibold text-slate-900">
                     <span className="truncate">{p.name}</span>
                     {p.archived && <Badge tone="muted">Archived</Badge>}
                   </span>
@@ -104,9 +96,6 @@ export function ProductsSection({ onNew, selected, onSelect }: { onNew: () => vo
                       <span className="block">{c.epics} {c.epics === 1 ? "epic" : "epics"}</span>
                     </span>
                   </span>
-                </button>
-                <Link to={productUrl(p.id)} aria-label={`Open ${p.name}`} title="Open product" className="absolute right-3 top-3 rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900">
-                  <ArrowUpRight className="h-4 w-4" aria-hidden />
                 </Link>
               </li>
             );
