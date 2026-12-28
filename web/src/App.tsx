@@ -1,5 +1,5 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { AuthProvider } from "@/auth/AuthProvider";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider, useSignedIn } from "@/auth/AuthProvider";
 import { RequireAuth, RequireRole } from "@/auth/guards";
 import { ToastProvider } from "@/components/Toast";
 import { AppShell } from "@/components/AppShell";
@@ -21,6 +21,12 @@ import { ProfilePage } from "@/pages/ProfilePage";
 import { AdminUsersPage } from "@/pages/AdminUsersPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 
+/** Where "/" goes: admins see their boards as before; everyone else lands on Updates. */
+function HomeRoute() {
+  const { role } = useSignedIn();
+  return role === "admin" ? <BoardsPage /> : <Navigate to="/updates" replace />;
+}
+
 export default function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || undefined}>
@@ -38,7 +44,8 @@ export default function App() {
                 </RequireAuth>
               }
             >
-              <Route index element={<BoardsPage />} />
+              <Route index element={<HomeRoute />} />
+              <Route path="boards" element={<BoardsPage />} />
               <Route path="boards/:boardId/*" element={<BoardPage />} />
               <Route path="my-tasks" element={<MyTasksPage />} />
               <Route path="products/:productId" element={<ProductPage />} />
