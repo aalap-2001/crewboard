@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, ChevronLeft, Columns3, List, Lock, LogIn, Settings } from "lucide-react";
+import { AlertTriangle, ChevronLeft, Columns3, GanttChartSquare, List, Lock, LogIn, Settings } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { setBoardMembers } from "@/lib/firestore";
 import { errorMessage } from "@/lib/api";
@@ -12,6 +12,7 @@ import { useBoardData } from "@/components/board/useBoardData";
 import { BoardSettingsModal } from "@/components/board/BoardSettingsModal";
 import { KanbanBoard } from "@/components/board/KanbanBoard";
 import { ListView } from "@/components/board/ListView";
+import { GanttView } from "@/components/board/GanttView";
 import { TaskPanel } from "@/components/task/TaskPanel";
 import { Button, FullPageSpinner, StateMessage } from "@/components/ui";
 
@@ -20,7 +21,7 @@ export function BoardPage() {
   const { boardId = "", "*": rest = "" } = useParams();
   const taskId = /^tasks\/([^/]+)/.exec(rest)?.[1];
   const [search, setSearch] = useSearchParams();
-  const view = search.get("view") === "list" ? "list" : "board";
+  const view = search.get("view") === "list" ? "list" : search.get("view") === "gantt" ? "gantt" : "board";
   const { user, role } = useSignedIn();
   const { board, data, error, setError } = useBoardData(boardId);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -86,11 +87,11 @@ export function BoardPage() {
           <AvatarStack people={data.members} max={5} size="md" />
         </button>
         <div role="group" aria-label="View" className="inline-flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-          {([["board", "Board", Columns3], ["list", "List", List]] as const).map(([v, label, Icon]) => (
+          {([["board", "Board", Columns3], ["list", "List", List], ["gantt", "Gantt", GanttChartSquare]] as const).map(([v, label, Icon]) => (
             <button
               key={v}
               aria-pressed={view === v}
-              onClick={() => setSearch(v === "list" ? { view: "list" } : {}, { replace: true })}
+              onClick={() => setSearch(v === "board" ? {} : { view: v }, { replace: true })}
               className={clsx(
                 "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold",
                 view === v ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
@@ -105,7 +106,7 @@ export function BoardPage() {
         </Button>
       </div>
 
-      {view === "list" ? <ListView /> : <KanbanBoard />}
+      {view === "list" ? <ListView /> : view === "gantt" ? <GanttView /> : <KanbanBoard />}
 
       {taskId && <TaskPanel taskId={taskId} loaded />}
       <BoardSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
