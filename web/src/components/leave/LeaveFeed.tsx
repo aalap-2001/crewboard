@@ -104,7 +104,7 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
         {!actions ? null : deciding ? (
           <div className="mt-3 rounded-lg bg-slate-50/80 p-3 ring-1 ring-slate-200">
             <label className="mb-1 block text-xs font-semibold text-slate-600" htmlFor={`c-${leave.id}`}>
-              Comment for {name} (optional)
+              Comment for {name}
             </label>
             <textarea
               id={`c-${leave.id}`}

@@ -10,7 +10,7 @@ import { DateButton } from "../DateButton";
 import { Modal } from "../Modal";
 import { useToast } from "../Toast";
 import { Avatar } from "../Avatar";
-import { Alert, Button, SelectField, Switch } from "../ui";
+import { Alert, Button, RequiredMark, SelectField, Switch } from "../ui";
 
 const dateCls =
   "h-10 rounded-lg bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400";
@@ -110,7 +110,7 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
         </div>
         <fieldset>
           <legend className="mb-1.5 flex w-full items-baseline justify-between text-sm font-medium text-slate-700">
-            <span>Approvers</span>
+            <span>Approvers<RequiredMark /></span>
             <span className="text-xs font-normal text-slate-500">
               {approverIds.length ? `${approverIds.length} chosen` : "Choose one or more"} · any one can approve
             </span>
@@ -146,7 +146,7 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
         )}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <span className="mb-1.5 block text-sm font-medium text-slate-700">First day</span>
+            <span className="mb-1.5 block text-sm font-medium text-slate-700">First day<RequiredMark /></span>
             <DateButton
               label="First day"
               value={start}
@@ -159,7 +159,7 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
             />
           </div>
           <div>
-            <span className="mb-1.5 block text-sm font-medium text-slate-700">Last day</span>
+            <span className="mb-1.5 block text-sm font-medium text-slate-700">Last day<RequiredMark /></span>
             <DateButton label="Last day" value={end} min={start ?? undefined} placeholder="Choose date" onChange={setEnd} className={dateCls} />
           </div>
         </div>
@@ -180,7 +180,7 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
         )}
         <div>
           <label htmlFor="leave-reason" className="mb-1.5 block text-sm font-medium text-slate-700">
-            Reason{wfh && <span className="font-normal text-slate-500"> (optional)</span>}
+            Reason{!wfh && <RequiredMark />}
           </label>
           <textarea
             id="leave-reason"

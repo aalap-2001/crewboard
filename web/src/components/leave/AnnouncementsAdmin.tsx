@@ -15,7 +15,7 @@ import type { AnnouncementDoc, AnnouncementKind } from "@/lib/types";
 import { DateButton } from "../DateButton";
 import { Modal } from "../Modal";
 import { useToast } from "../Toast";
-import { Alert, Button, SelectField, TextField } from "../ui";
+import { Alert, Button, RequiredMark, SelectField, TextField } from "../ui";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dateCls =
@@ -131,12 +131,12 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
               <option value="holiday">Holiday (office closed)</option>
               <option value="birthday">Birthday</option>
             </SelectField>
-            <TextField label={kind === "birthday" ? "Person" : kind === "festival" ? "Festival name" : "Holiday name"} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+            <TextField label={kind === "birthday" ? "Person" : kind === "festival" ? "Festival name" : "Holiday name"} required value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
             <div>
-              <span className="mb-1.5 block text-sm font-medium text-slate-700">{kind === "birthday" ? "Birthday (the year is ignored)" : "Date"}</span>
+              <span className="mb-1.5 block text-sm font-medium text-slate-700">{kind === "birthday" ? "Birthday (the year is ignored)" : "Date"}<RequiredMark /></span>
               <DateButton label="Date" value={date} placeholder="Choose date" onChange={setDate} className={dateCls} />
             </div>
-            <TextField label="Note (optional)" value={note} maxLength={200} placeholder={kind === "holiday" ? "Office closed" : kind === "festival" ? "Region, if any" : ""} onChange={(e) => setNote(e.target.value)} />
+            <TextField label="Note" value={note} maxLength={200} placeholder={kind === "holiday" ? "Office closed" : kind === "festival" ? "Region, if any" : ""} onChange={(e) => setNote(e.target.value)} />
           </div>
           <div className="mt-3 flex justify-end">
             <Button loading={busy && !plan} onClick={() => void add()}>Add</Button>
