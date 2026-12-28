@@ -122,6 +122,15 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
           through; an admin can reopen it.
         </div>
       );
+  // A finished item can be re-opened: it goes back to the first status that isn't "done".
+  const doneNow = !task.deleted && (task.done || !!columnsById.get(task.columnId)?.isDone);
+  const reopenTo = columns.find((c) => !c.isDone);
+  const doneNote = doneNow && reopenTo && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900 ring-1 ring-inset ring-emerald-200">
+          <span><strong>Completed.</strong> Work on it again by re-opening it.</span>
+          <Button size="sm" variant="secondary" icon={RotateCcw} onClick={() => moveTo(reopenTo.id)}>Re-open</Button>
+        </div>
+      );
   const blockedNote = onBoard && !task.deleted && !task.done && !columnsById.get(task.columnId)?.isDone && blocked.length > 0 && (
         <div role="status" className="rounded-lg bg-amber-50 px-3.5 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
           <strong>Blocked</strong> by {blocked.map((b) => b.title).join(", ")}. It can start once {blocked.length === 1 ? "that task is" : "those tasks are"} done.
@@ -307,6 +316,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
     return (
       <div className="space-y-5">
         {deletedNote}
+        {doneNote}
         {blockedNote}
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
           <div className="min-w-0 space-y-7 rounded-2xl p-4 surface sm:p-6">{heading}{content}{discussion}</div>
@@ -319,6 +329,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
   return (
     <div className="space-y-7">
       {deletedNote}
+      {doneNote}
       {blockedNote}
       {heading}
       {fields}
