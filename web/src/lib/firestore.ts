@@ -405,6 +405,26 @@ async function commitNewTask(uid: string, t: NewTask, prefix: string, number: nu
 }
 
 /**
+ * Admin only: turns a ticket into another type (epic, feature, story or bug). It takes the next ID of its new type
+ * (the old number is simply retired), and `parentId` is what it sits under afterwards (null for an epic).
+ */
+export async function changeItemType(uid: string, task: TaskDoc, to: ItemType, parentId: string | null, parentTitle?: string) {
+  const from = itemTypeOf(task);
+  const prefix = ITEM_PREFIX[to];
+  const counter = doc(db, "counters", prefix);
+  const ref = doc(db, "tasks", task.id);
+  await runTransaction(db, async (tx) => {
+    const c = await tx.get(counter);
+    const number = c.exists() ? (c.data().next as number) : 1;
+    tx.update(ref, { itemType: to, parentId, key: `${prefix}-${number}`, number, updatedBy: uid, updatedAt: serverTimestamp() });
+    tx.set(counter, { next: number + 1 });
+    const changes: ActivityChange[] = [{ field: "itemType", from, to }];
+    if ((task.parentId ?? null) !== parentId) changes.push({ field: "parent", from: task.parentId ?? null, to: parentId, ...(parentId && parentTitle ? { text: parentTitle.slice(0, 200) } : {}) });
+    tx.set(doc(collection(db, "tasks", task.id, "activity")), { type: "updated", actorId: uid, changes, createdAt: serverTimestamp() });
+  });
+}
+
+/**
  * Admin-only, one time: gives every older item without an ID the next number of its type, oldest first.
  * One item at a time, so numbers never clash. Returns how many it numbered.
  */
