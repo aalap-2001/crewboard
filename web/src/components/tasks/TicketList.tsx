@@ -5,7 +5,7 @@ import { AlertTriangle, AtSign, CircleCheckBig, Lightbulb, Search } from "lucide
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { DUE_GROUP_LABELS, dueGroup, type DueGroup } from "@/lib/dates";
-import { itemTypeOf, itemUrl, ownersOf, productIdOf } from "@/lib/items";
+import { WORKSPACE_ID, isTicketType, itemTypeOf, itemUrl, ownersOf, productIdOf } from "@/lib/items";
 import { useColumns, useMemberTasks, useProducts } from "@/lib/products";
 import { watchTickets } from "@/lib/tickets";
 import { useUsers } from "@/lib/users";
@@ -75,16 +75,18 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
 
   const rows = useMemo<Row[]>(() => {
     const tasksById = new Map((tasks ?? []).map((t) => [t.id, t]));
-    const items: Row[] = (tasks ?? []).map((t) => {
+    // Only tickets (epics, features, stories, bugs): tasks are worked on, and found, on their boards.
+    const items: Row[] = (tasks ?? []).filter((t) => isTicketType(itemTypeOf(t))).map((t) => {
       const assigned = t.assigneeIds.includes(user.uid);
       const mentioned = t.mentionedUserIds.includes(user.uid);
+      const owned = (t.ownerId ?? t.createdBy) === user.uid;
       return {
-        id: t.id, href: `${itemUrl(t.id)}?from=my-tasks`, type: itemTypeOf(t), title: t.title, boardId: t.boardId,
+        id: t.id, href: `${itemUrl(t.id)}?from=my-tasks`, type: itemTypeOf(t), title: t.title, boardId: t.forBoardId ?? (t.boardId === WORKSPACE_ID ? null : t.boardId),
         product: productsById.get(productIdOf(t, tasksById) ?? "")?.name, productId: productIdOf(t, tasksById),
         key: t.key,
         number: t.ticketNumber != null ? ticketKey(t.ticketNumber) : undefined,
         status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, ownerIds: ownersOf(t),
-        done: t.done || !!columns.get(t.columnId)?.isDone, assigned, mentioned, mine: assigned || mentioned, updated: t.updatedAt?.toMillis() ?? 0,
+        done: t.done || !!columns.get(t.columnId)?.isDone, assigned, mentioned, mine: assigned || mentioned || owned, updated: t.updatedAt?.toMillis() ?? 0,
       };
     });
     const itemById = new Map(items.map((r) => [r.id, r]));
@@ -151,7 +153,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
           </div>
           <InlineSelect aria-label="Show type" className="w-40 shrink-0" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
             <option value="any">All types</option>
-            {ITEM_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_PLURALS[t]}</option>)}
+            {ITEM_TYPES.filter(isTicketType).map((t) => <option key={t} value={t}>{ITEM_TYPE_PLURALS[t]}</option>)}
             {rows.some((r) => r.type === "improvement") && <option value="improvement">Improvements</option>}
           </InlineSelect>
         </div>
