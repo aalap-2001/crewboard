@@ -5,7 +5,7 @@ import { Button } from "../ui";
 
 const dot = "inline-grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[11px] font-bold leading-none text-white";
 
-/** The Request button: a menu with "New request" and "Requests & decisions". A red count shows what needs a look. */
+/** The Leaves button: a menu with "New request" and "Requests & decisions". A red count shows what needs a look. */
 export function RequestMenu({ count, onNew, onList }: { count: number; onNew: () => void; onList: () => void }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -23,8 +23,8 @@ export function RequestMenu({ count, onNew, onList }: { count: number; onNew: ()
 
   return (
     <div ref={wrap} className="relative">
-      <Button icon={CalendarPlus} aria-haspopup="menu" aria-expanded={open} aria-label={count ? `Request, ${count} need a look` : "Request"} onClick={() => setOpen((o) => !o)}>
-        Request
+      <Button icon={CalendarPlus} aria-haspopup="menu" aria-expanded={open} aria-label={count ? `Leaves, ${count} need a look` : "Leaves"} onClick={() => setOpen((o) => !o)}>
+        Leaves
         <ChevronDown className={clsx("h-4 w-4 transition-transform", open && "rotate-180")} aria-hidden />
       </Button>
       {count > 0 && <span className={clsx(dot, "pointer-events-none absolute -right-1.5 -top-1.5 ring-2 ring-white")} aria-hidden>{count > 9 ? "9+" : count}</span>}

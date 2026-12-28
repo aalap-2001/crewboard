@@ -137,7 +137,7 @@ function PostModal({ open, onClose }: { open: boolean; onClose: () => void }) {
       open={open}
       onClose={onClose}
       title="Post an announcement"
-      description="Everyone sees it on the Updates page until it expires."
+      description="Everyone sees it on the Home page until it expires."
       footer={<><Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void submit()} loading={busy}>Post</Button></>}
     >
       <div className="space-y-4">

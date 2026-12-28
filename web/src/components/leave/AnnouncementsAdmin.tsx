@@ -117,7 +117,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
       onClose={onClose}
       size="lg"
       title="Birthdays, holidays and festivals"
-      description="Everyone sees these in Updates and on the Boards page. Only admins can change them. Festivals and birthdays also show a celebration banner on the day."
+      description="Everyone sees these on Home and on the Boards page. Only admins can change them. Festivals and birthdays also show a celebration banner on the day."
       footer={<Button variant="secondary" onClick={onClose}>Done</Button>}
     >
       <div className="space-y-5">

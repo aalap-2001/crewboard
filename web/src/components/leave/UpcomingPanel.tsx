@@ -64,7 +64,7 @@ export function BoardsUpcoming() {
     <section aria-label="Upcoming birthdays and holidays" className="surface mb-6 overflow-hidden rounded-2xl">
       <div className="flex items-center justify-between border-b border-slate-200/70 px-4 py-2.5">
         <h2 className="text-sm font-semibold text-slate-900">Upcoming</h2>
-        <Link to="/updates" className="text-sm font-semibold text-brand-700 hover:underline">See all in Updates</Link>
+        <Link to="/updates" className="text-sm font-semibold text-brand-700 hover:underline">See all on Home</Link>
       </div>
       <UpcomingPanel items={items} max={3} />
     </section>
