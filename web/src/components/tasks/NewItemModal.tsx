@@ -218,7 +218,7 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
                 {candidates.map((c) => <option key={c.id} value={c.id}>{needsParent ? "" : `${ITEM_TYPE_LABELS[c.itemType ?? "task"]}: `}{c.title}</option>)}
               </SelectField>
             )}
-            <SelectField label="Owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+            <SelectField label="Owner" required value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
               {!people.some((p) => p.uid === ownerId) && <option value={ownerId}>You</option>}
               {people.map((p) => <option key={p.uid} value={p.uid}>{p.displayName}{p.uid === user.uid ? " (you)" : ""}</option>)}
             </SelectField>
@@ -226,7 +226,7 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
               <option value="">Unassigned</option>
               {people.map((p) => <option key={p.uid} value={p.uid}>{p.displayName}{p.uid === user.uid ? " (you)" : ""}</option>)}
             </SelectField>
-            <SelectField label="Priority" value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
+            <SelectField label="Priority" required value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
               {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
             </SelectField>
             <div>
