@@ -13,8 +13,8 @@ import {
   type DayCell,
   type EmployeeSheet,
 } from "./attendanceXlsx";
-import { workdayISO } from "./dates";
-import { sessionsOf, type PunchDoc } from "./punches";
+import { todayISO } from "./dates";
+import { dayRecord, sessionsOf, type PunchDoc } from "./punches";
 import type { AnnouncementDoc, LeaveDoc, LeaveType, UserDoc } from "./types";
 
 export { cycleLabel };
@@ -23,7 +23,7 @@ const TEMPLATE_URL = `${import.meta.env.BASE_URL}templates/attendance-template.x
 
 /** The cycles an admin can pick: the one we are in now and the eleven before it (each runs 26th to 25th). */
 export function recentCycles(count = 12): Cycle[] {
-  const now = cycleContaining(workdayISO());
+  const now = cycleContaining(todayISO());
   let [y, m] = now.end.split("-").map(Number);
   const out: Cycle[] = [];
   for (let i = 0; i < count; i++) {
@@ -85,12 +85,12 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
     if (saved) return { ...saved };
     const cell = emptyDay();
     const punches = mine.filter((p) => p.day === date);
-    // One line per session, in order: office times plain, work-from-home times followed by [WFH].
+    // The day's first sign-in and last sign-out, with [WFH] after a time that was from home.
     // A sign-in left open for 9 hours counts as auto signed out at that time; a still-open one shows "-".
-    const sess = sessionsOf(punches);
-    const tagged = (t: Date, place: string) => `${clock(t)}${place === "home" ? "[WFH]" : ""}`;
-    cell.checkIn = sess.map((s) => tagged(s.start, s.place)).join("\n");
-    cell.checkOut = sess.map((s) => (s.end ? tagged(s.end, s.place) : "-")).join("\n");
+    const rec = dayRecord(sessionsOf(punches));
+    const tagged = (t: Date, place: string | null) => `${clock(t)}${place === "home" ? "[WFH]" : ""}`;
+    cell.checkIn = rec.firstIn ? tagged(rec.firstIn, rec.firstInPlace) : "";
+    cell.checkOut = rec.firstIn ? (rec.lastOut ? tagged(rec.lastOut, rec.lastOutPlace) : "-") : "";
     const ins = punches.filter((p) => p.kind === "in");
     const allHome = ins.length > 0 && ins.every((p) => p.place === "home");
     const leave = myLeaves.find((l) => l.startDate <= date && l.endDate >= date);
