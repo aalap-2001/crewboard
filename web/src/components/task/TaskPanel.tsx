@@ -184,12 +184,12 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
             )}
           </Row>
         )}
-        <Row label="Status" htmlFor="t-status">
+        <Row label="Status" htmlFor="t-status" required>
           <InlineSelect id="t-status" value={task.columnId} onChange={(e) => moveTo(e.target.value)}>
             {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </InlineSelect>
         </Row>
-        <Row label="Priority" htmlFor="t-priority">
+        <Row label="Priority" htmlFor="t-priority" required>
           <InlineSelect id="t-priority" value={task.priority} onChange={(e) => void save({ priority: e.target.value as Priority })}>
             {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
           </InlineSelect>
@@ -239,7 +239,7 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
           </div>
         </Row>
         {onBoard && <Row label="Depends on"><TaskDependencies task={task} /></Row>}
-        <Row label="Owner" htmlFor="t-owner">
+        <Row label="Owner" htmlFor="t-owner" required>
           <InlineSelect id="t-owner" value={task.ownerId ?? task.createdBy} onChange={(e) => void save({ ownerId: e.target.value })}>
             {!members.some((m) => m.uid === (task.ownerId ?? task.createdBy)) && <option value={task.ownerId ?? task.createdBy}>{name(task.ownerId ?? task.createdBy)}</option>}
             {members.map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
