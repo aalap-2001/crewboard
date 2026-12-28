@@ -26,6 +26,8 @@ export function BoardPage() {
   const { board, data, error, setError } = useBoardData(boardId);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [joining, setJoining] = useState(false);
+  // Board view only: all tasks, or just the ones assigned to me.
+  const [onlyMine, setOnlyMine] = useState(false);
   const isAdmin = role === "admin";
 
   useEffect(() => {
@@ -101,12 +103,26 @@ export function BoardPage() {
             </button>
           ))}
         </div>
+        {view === "board" && (
+          <div role="group" aria-label="Which tasks" className="inline-flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+            {([[false, "All tasks"], [true, "My tasks"]] as const).map(([mine, label]) => (
+              <button
+                key={label}
+                aria-pressed={onlyMine === mine}
+                onClick={() => setOnlyMine(mine)}
+                className={clsx("rounded-md px-3 py-1.5 text-sm font-semibold", onlyMine === mine ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <Button variant="secondary" icon={Settings} onClick={() => setSettingsOpen(true)}>
           <span className="hidden sm:inline">Board settings</span><span className="sm:hidden">Settings</span>
         </Button>
       </div>
 
-      {view === "list" ? <ListView /> : view === "gantt" ? <GanttView /> : <KanbanBoard />}
+      {view === "list" ? <ListView /> : view === "gantt" ? <GanttView /> : <KanbanBoard onlyMine={onlyMine} />}
 
       {taskId && <TaskPanel taskId={taskId} loaded />}
       <BoardSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { AlertTriangle, Package, Plus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { watchMyBoards, watchTasksFor } from "@/lib/firestore";
+import { itemTypeOf } from "@/lib/items";
 import { errorMessage } from "@/lib/api";
 import { useColumns } from "@/lib/products";
 import { WORKSPACE_STUB } from "@/lib/workspace";
@@ -20,7 +21,7 @@ import { PageHeader } from "@/components/PageHeader";
 const TABS = [["tickets", "Overview"], ["activity", "Activity"]] as const;
 type View = (typeof TABS)[number][0];
 const SUBTITLES: Record<View, string> = {
-  tickets: "Products, and the epics, features, tasks, stories and bugs inside them.",
+  tickets: "Products, and the epics, features, stories and bugs inside them.",
   activity: "What happened on your tickets.",
 };
 
@@ -99,7 +100,8 @@ function ActivityTab({ boards }: { boards: BoardDoc[] }) {
   const boardName = useMemo(() => new Map([...boards.map((b) => [b.id, b.name] as const), [WORKSPACE_STUB.id, WORKSPACE_STUB.name] as const]), [boards]);
   // Each once, and only from boards I can still open.
   const tasks = useMemo(
-    () => [...new Map([...(assigned ?? []), ...(mentioned ?? [])].map((t) => [t.id, t])).values()].filter((t) => boardName.has(t.boardId) && !t.deleted),
+    // Tickets only: tasks are worked on, and followed, on their boards.
+    () => [...new Map([...(assigned ?? []), ...(mentioned ?? [])].map((t) => [t.id, t])).values()].filter((t) => boardName.has(t.boardId) && !t.deleted && itemTypeOf(t) !== "task"),
     [assigned, mentioned, boardName]
   );
   const columns = useColumns(tasks.map((t) => t.boardId));

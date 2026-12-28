@@ -5,7 +5,7 @@ import { AlertTriangle, Archive, ArchiveRestore, Layers, Pencil, Plus, SearchX }
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { updateProduct } from "@/lib/firestore";
-import { ancestorsOf, byTypeThenTitle, childrenIndex, descendantsOf, isItemDone, itemTypeOf, itemUrl } from "@/lib/items";
+import { ancestorsOf, byTypeThenTitle, childrenIndex, descendantsOf, isItemDone, isTicketType, itemTypeOf, itemUrl } from "@/lib/items";
 import { useColumns, useMemberTasks, useProducts } from "@/lib/products";
 import { useUsers } from "@/lib/users";
 import { ITEM_TYPES, ITEM_TYPE_PLURALS } from "@/lib/types";
@@ -32,11 +32,15 @@ export function ProductPage() {
   const [editing, setEditing] = useState(false);
   const product = byId.get(productId);
   const isAdmin = role === "admin";
-  const show = ITEM_TYPES.find((t) => t === params.get("show")) ?? null;
+  const TICKET_TYPES = ITEM_TYPES.filter(isTicketType);
+  const show = TICKET_TYPES.find((t) => t === params.get("show")) ?? null;
 
-  const index = useMemo(() => childrenIndex(tasks ?? []), [tasks]);
-  const tasksById = useMemo(() => new Map((tasks ?? []).map((t) => [t.id, t])), [tasks]);
-  const top = useMemo(() => (tasks ?? []).filter((t) => t.productId === productId).sort(byTypeThenTitle), [tasks, productId]);
+  // Tickets only (epics, features, stories, bugs): tasks are worked on, and found, on their boards.
+  const tickets = useMemo(() => (tasks ?? []).filter((t) => isTicketType(itemTypeOf(t))), [tasks]);
+  const index = useMemo(() => childrenIndex(tickets), [tickets]);
+  const tasksById = useMemo(() => new Map(tickets.map((t) => [t.id, t])), [tickets]);
+  // The top of the tree: tickets in this product that aren't under another ticket (every ticket carries its product).
+  const top = useMemo(() => tickets.filter((t) => t.productId === productId && !(t.parentId && tasksById.has(t.parentId))).sort(byTypeThenTitle), [tickets, productId, tasksById]);
   const all = useMemo(() => [...top, ...descendantsOf(top.map((t) => t.id), index)], [top, index]);
   const columns = useColumns(all.map((t) => t.boardId));
 
@@ -82,7 +86,7 @@ export function ProductPage() {
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Show" className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1">
-          {[null, ...ITEM_TYPES].map((t) => (
+          {[null, ...TICKET_TYPES].map((t) => (
             <button
               key={t ?? "all"}
               aria-pressed={show === t}
@@ -98,7 +102,7 @@ export function ProductPage() {
 
       {all.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300">
-          <StateMessage icon={Layers} title="Nothing here yet" body="Add an epic, feature, task, story or bug. You'll see items on the boards you're a member of." action={product.archived ? undefined : <Button icon={Plus} onClick={() => setCreating(true)}>New ticket</Button>} />
+          <StateMessage icon={Layers} title="Nothing here yet" body="Add an epic, feature, story or bug." action={product.archived ? undefined : <Button icon={Plus} onClick={() => setCreating(true)}>New ticket</Button>} />
         </div>
       ) : show ? (
         flat.length === 0 ? (
