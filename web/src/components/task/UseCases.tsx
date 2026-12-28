@@ -5,7 +5,7 @@ import { newId, watchMemberTasks } from "@/lib/firestore";
 import { MAX_USE_CASES, itemTypeOf } from "@/lib/items";
 import type { TaskDoc, UseCase } from "@/lib/types";
 import { Modal } from "@/components/Modal";
-import { Button, TextField } from "@/components/ui";
+import { Button, InlineSelect, TextField } from "@/components/ui";
 import { useBoardsList } from "@/components/tickets/useBoardsList";
 import { useTaskUpdate } from "./useTaskUpdate";
 
@@ -194,17 +194,16 @@ function UseCasePicker({ open, onClose, onPick, excludeTaskId, room }: {
         <div className="space-y-4">
           <div>
             <label htmlFor="uc-story" className="mb-1.5 block text-sm font-medium text-slate-700">Copy from story</label>
-            <select
+            <InlineSelect
               id="uc-story"
               value={storyId}
               onChange={(e) => { setStoryId(e.target.value); setPicked(new Set()); }}
-              className="block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200"
             >
               <option value="">Choose a story</option>
               {stories.map((s) => (
                 <option key={s.id} value={s.id}>{s.title} · {boardName.get(s.boardId) ?? "Board"} ({s.useCases?.length})</option>
               ))}
-            </select>
+            </InlineSelect>
           </div>
           {story && (
             <div>
