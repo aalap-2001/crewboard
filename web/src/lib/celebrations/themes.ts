@@ -4,7 +4,7 @@ import type { Particle, Theme, ThemeGroup } from "./types";
  * Every look the banner can show. A look is a name, the other spellings that should find it, a colour scheme
  * and a few pictures from the motif library, so no two festivals end up with the same generic confetti.
  * This file holds no dates: Hindu festivals move every year, so the dates live in the admin's festival
- * calendar (Updates, "Add +"), and only the Christian and American holidays are worked out in code (us.ts).
+ * calendar (Home, "Add +"), and only the Christian and American holidays are worked out in code (us.ts).
  */
 const DEFAULT_TAGLINE = "Wishing you and your loved ones joy, health and happiness.";
 
