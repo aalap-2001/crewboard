@@ -46,8 +46,8 @@ export function NewChannelModal({ open, onClose, onCreated }: { open: boolean; o
   return (
     <Modal open={open} onClose={onClose} title="New channel" description="Channels keep a topic or team's conversation in one place.">
       <form onSubmit={submit} className="space-y-4">
-        <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="e.g. product-team" autoFocus hint={slug ? `It will appear as #${slug}` : undefined} />
-        <TextField label="Topic (optional)" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={200} placeholder="What is this channel for?" />
+        <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="e.g. product-team" autoFocus hint={slug ? `It will appear as #${slug}` : undefined} />
+        <TextField label="Topic" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={200} placeholder="What is this channel for?" />
         <label className="flex items-start gap-3 rounded-lg bg-slate-50 p-3 text-sm">
           <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600" />
           <span>

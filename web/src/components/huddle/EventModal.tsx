@@ -7,7 +7,7 @@ import { newRoom, saveEvent, type EventDoc } from "@/lib/huddle";
 import { useUsers } from "@/lib/users";
 import { DateButton } from "@/components/DateButton";
 import { Modal } from "@/components/Modal";
-import { Alert, Button, TextField } from "@/components/ui";
+import { Alert, Button, RequiredMark, TextField } from "@/components/ui";
 import { PeoplePicker } from "./PeoplePicker";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -89,10 +89,10 @@ export function EventModal({ open, onClose, day, event }: { open: boolean; onClo
   return (
     <Modal open={open} onClose={onClose} title={event ? "Edit event" : "New event"} description="Everyone you invite sees it on their calendar." size="lg">
       <form onSubmit={submit} className="space-y-4">
-        <TextField label="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} autoFocus placeholder="e.g. Sprint planning" />
+        <TextField label="Title" required value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} autoFocus placeholder="e.g. Sprint planning" />
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
-            <p className="mb-1.5 text-sm font-medium text-slate-700">Date</p>
+            <p className="mb-1.5 text-sm font-medium text-slate-700">Date<RequiredMark /></p>
             <DateButton
               value={date}
               onChange={(iso) => iso && setDate(iso)}
@@ -102,11 +102,11 @@ export function EventModal({ open, onClose, day, event }: { open: boolean; onClo
             />
           </div>
           <div>
-            <label htmlFor="ev-from" className="mb-1.5 block text-sm font-medium text-slate-700">From</label>
+            <label htmlFor="ev-from" className="mb-1.5 block text-sm font-medium text-slate-700">From{!allDay && <RequiredMark />}</label>
             <input id="ev-from" type="time" className={field} value={from} disabled={allDay} onChange={(e) => setFrom(e.target.value)} required={!allDay} />
           </div>
           <div>
-            <label htmlFor="ev-to" className="mb-1.5 block text-sm font-medium text-slate-700">To</label>
+            <label htmlFor="ev-to" className="mb-1.5 block text-sm font-medium text-slate-700">To{!allDay && <RequiredMark />}</label>
             <input id="ev-to" type="time" className={field} value={to} disabled={allDay} onChange={(e) => setTo(e.target.value)} required={!allDay} />
           </div>
         </div>
@@ -126,7 +126,7 @@ export function EventModal({ open, onClose, day, event }: { open: boolean; onClo
           </span>
         </label>
         <div>
-          <label htmlFor="ev-desc" className="mb-1.5 block text-sm font-medium text-slate-700">Notes (optional)</label>
+          <label htmlFor="ev-desc" className="mb-1.5 block text-sm font-medium text-slate-700">Notes</label>
           <textarea id="ev-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} rows={3} className="block w-full rounded-lg border-0 bg-white px-3 py-2 text-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-brand-500" />
         </div>
         {error && <Alert>{error}</Alert>}
