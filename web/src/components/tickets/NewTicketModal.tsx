@@ -130,7 +130,7 @@ export function NewTicketModal({
           <SelectField label="Type" value={type} onChange={(e) => setType(e.target.value as TicketType)}>
             {TICKET_TYPES.map((t) => <option key={t} value={t}>{TICKET_TYPE_LABELS[t]}</option>)}
           </SelectField>
-          <SelectField label="Priority" value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
+          <SelectField label="Priority" required value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
             {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
           </SelectField>
           <SelectField label="Assign to" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
