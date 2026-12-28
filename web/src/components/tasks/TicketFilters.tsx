@@ -85,7 +85,7 @@ export function TicketFilters({ value, onChange, people, statuses, meId }: { val
         </InlineSelect>
       </label>
       {filtersActive(value) && (
-        <button type="button" onClick={() => onChange(NO_FILTERS)} className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+        <button type="button" onClick={() => onChange(NO_FILTERS)} className="inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
           <X className="h-4 w-4" aria-hidden />Clear filters
         </button>
       )}
