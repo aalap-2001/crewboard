@@ -3,9 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { AlertCircle, CalendarDays, CheckSquare, ExternalLink, Link2, MessageSquare, MoreHorizontal, Paperclip, Ticket } from "lucide-react";
+import { AlertCircle, CalendarDays, CheckSquare, ExternalLink, Link2, Lock, MessageSquare, MoreHorizontal, Paperclip, Ticket } from "lucide-react";
 import { ticketKey } from "@/lib/types";
 import { childrenOf, itemTypeOf, productIdOf } from "@/lib/items";
+import { blockersOf } from "@/lib/dependencies";
 import { TypeBadge } from "@/components/ItemType";
 import { cleanTag } from "@/lib/tickets";
 import { dueTone, formatDue } from "@/lib/dates";
@@ -39,6 +40,7 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
   const tone = dueTone(task.dueDate, isDone);
   const overdue = tone === "red";
   const doneItems = task.checklist.filter((c) => c.done).length;
+  const blockedBy = isDone || task.deleted ? [] : blockersOf(task, tasksById, columnsById);
   const showMenu = !overlay && !task.deleted;
 
   return (
@@ -73,6 +75,11 @@ export function TaskCardBody({ task, overlay }: { task: TaskDoc; overlay?: boole
       </Link>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600">
         <PriorityIcon priority={task.priority} />
+        {blockedBy.length > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900" title={`Waiting on ${blockedBy.map((b) => b.title).join(", ")}`}>
+            <Lock className="h-3 w-3" aria-hidden />Blocked
+          </span>
+        )}
         {task.key && <span className="font-mono text-[11px] font-semibold text-slate-500">{task.key}</span>}
         {task.ticketId && task.ticketNumber != null && (
           <Link
