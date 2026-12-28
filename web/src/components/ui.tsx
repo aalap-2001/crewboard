@@ -1,6 +1,6 @@
-import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import clsx from "clsx";
-import { ChevronDown, Loader2, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Loader2, type LucideIcon } from "lucide-react";
 
 // ---------- Button ----------
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "success";
@@ -87,6 +87,180 @@ export const TextField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLIn
   }
 );
 
+// ---------- Dropdown (solid, same everywhere) ----------
+interface SolidOption { value: string; text: string; disabled: boolean; group?: string }
+
+/**
+ * The menu behind every dropdown in the app. The browser's own menu can't be styled (on a Mac it is see-through grey),
+ * so this draws a solid one. The <option>s you pass are rendered into a hidden native <select>, which stays the source of
+ * truth: the visible button shows its choice, and picking an item sets that select and fires its normal onChange.
+ * So `value`, `onChange`, <option>, <optgroup> and components that return options all work as before.
+ */
+function SolidSelect({ children, id, className, buttonClassName, "aria-label": ariaLabel, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { buttonClassName: string }) {
+  const sel = useRef<HTMLSelectElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState("");
+  const [opts, setOpts] = useState<SolidOption[]>([]);
+  const [active, setActive] = useState(0);
+  const [box, setBox] = useState<{ left: number; width: number; top?: number; bottom?: number; maxH: number } | null>(null);
+  const disabled = !!rest.disabled;
+
+  // After every render, show whatever the hidden select currently has chosen.
+  useLayoutEffect(() => {
+    const t = sel.current?.selectedOptions[0]?.text ?? "";
+    setLabel((p) => (p === t ? p : t));
+  });
+
+  const read = (): SolidOption[] => {
+    const out: SolidOption[] = [];
+    for (const n of Array.from(sel.current?.children ?? [])) {
+      if (n instanceof HTMLOptGroupElement) {
+        for (const o of Array.from(n.children) as HTMLOptionElement[]) out.push({ value: o.value, text: o.text, disabled: o.disabled || n.disabled, group: n.label });
+      } else if (n instanceof HTMLOptionElement) out.push({ value: n.value, text: n.text, disabled: n.disabled });
+    }
+    return out;
+  };
+
+  const show = () => {
+    if (disabled || !btn.current) return;
+    const list = read();
+    const cur = list.findIndex((o) => o.value === sel.current?.value);
+    setOpts(list);
+    setActive(cur >= 0 ? cur : Math.max(0, list.findIndex((o) => !o.disabled)));
+    const r = btn.current.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 12;
+    const above = r.top - 12;
+    const up = below < 200 && above > below;
+    setBox({ left: r.left, width: Math.max(r.width, 160), maxH: Math.min(320, up ? above : below), ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+    setOpen(true);
+  };
+
+  const choose = (o: SolidOption | undefined) => {
+    if (!o || o.disabled) return;
+    setOpen(false);
+    const s = sel.current;
+    if (s && s.value !== o.value) {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(s, o.value);
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    btn.current?.focus();
+  };
+
+  const step = (dir: 1 | -1, from = active) => {
+    for (let i = from + dir; i >= 0 && i < opts.length; i += dir) if (!opts[i].disabled) return setActive(i);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!panel.current?.contains(t) && !btn.current?.contains(t)) setOpen(false);
+    };
+    const moved = (e: Event) => { if (!panel.current?.contains(e.target as Node)) setOpen(false); };
+    // Esc closes only this menu, not the window or panel it sits in.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      btn.current?.focus();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("scroll", moved, true);
+    window.addEventListener("resize", moved);
+    document.addEventListener("keydown", esc, true);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("scroll", moved, true);
+      window.removeEventListener("resize", moved);
+      document.removeEventListener("keydown", esc, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (open) panel.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [open, active]);
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") { e.preventDefault(); show(); }
+      return;
+    }
+    if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
+    else if (e.key === "Home") { e.preventDefault(); step(1, -1); }
+    else if (e.key === "End") { e.preventDefault(); step(-1, opts.length); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(opts[active]); }
+    else if (e.key === "Tab") setOpen(false);
+  };
+
+  let lastGroup: string | undefined;
+  return (
+    <div className={clsx("group relative min-w-0", className)}>
+      <select ref={sel} {...rest} required={false} tabIndex={-1} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-0">
+        {children}
+      </select>
+      <button
+        ref={btn}
+        id={id}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={onKey}
+        className={buttonClassName}
+      >
+        <span className="block min-w-0 flex-1 truncate">{label || "\u00a0"}</span>
+      </button>
+      {open && box && (
+        <div
+          ref={panel}
+          id={listId}
+          role="listbox"
+          aria-activedescendant={`${listId}-${active}`}
+          style={{ position: "fixed", left: box.left, width: box.width, top: box.top, bottom: box.bottom, maxHeight: box.maxH }}
+          className="z-[70] overflow-y-auto rounded-xl bg-white p-1 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+        >
+          {opts.map((o, i) => {
+            const header = o.group && o.group !== lastGroup ? o.group : null;
+            lastGroup = o.group;
+            const picked = o.value === sel.current?.value;
+            return (
+              <div key={`${o.value}-${i}`}>
+                {header && <p className="px-3 pb-1 pt-2 text-xs font-semibold text-slate-500">{header}</p>}
+                <div
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={picked}
+                  aria-disabled={o.disabled || undefined}
+                  data-active={i === active}
+                  onMouseEnter={() => !o.disabled && setActive(i)}
+                  onClick={() => choose(o)}
+                  className={clsx(
+                    "flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm",
+                    o.disabled ? "cursor-not-allowed text-slate-400" : i === active ? "bg-slate-100 text-slate-900 dark:bg-slate-800" : "text-slate-800",
+                    picked && "font-semibold text-brand-700"
+                  )}
+                >
+                  <span className="min-w-0 flex-1 break-words">{o.text || "\u00a0"}</span>
+                  {picked && <Check className="h-4 w-4 shrink-0 text-brand-600" aria-hidden />}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SelectField({
   label,
   hint,
@@ -99,24 +273,23 @@ export function SelectField({
 }: SelectHTMLAttributes<HTMLSelectElement> & FieldProps & { hideLabel?: boolean; icon?: LucideIcon }) {
   const id = useId();
   return (
-    <div className={className}>
+    <div className={clsx("group", className)}>
       <label htmlFor={id} className={clsx("mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300", hideLabel && "sr-only")}>
         {label}{rest.required && <RequiredMark />}
       </label>
-      {/* Custom chevron: the browser's own arrow sits cramped against the edge on some systems. */}
-      <div className="group relative">
-        {Icon && <Icon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-600" aria-hidden />}
-        <select
+      <div className="relative">
+        {Icon && <Icon className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-600" aria-hidden />}
+        <SolidSelect
           id={id}
-          className={clsx(
-            "block h-10 w-full cursor-pointer appearance-none rounded-lg border-0 bg-white pr-10 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 transition",
-            "hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 disabled:shadow-none",
+          buttonClassName={clsx(
+            "flex h-10 w-full cursor-pointer items-center rounded-lg border-0 bg-white pr-10 text-left text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 transition",
+            "hover:ring-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 disabled:shadow-none",
             Icon ? "pl-9" : "pl-3.5"
           )}
           {...rest}
         >
           {children}
-        </select>
+        </SolidSelect>
         <span className="pointer-events-none absolute inset-y-1.5 right-1.5 grid w-7 place-items-center rounded-md bg-slate-50 text-slate-500 ring-1 ring-inset ring-slate-200 transition group-hover:bg-slate-100 group-focus-within:bg-brand-50 group-focus-within:text-brand-600 group-focus-within:ring-brand-200">
           <ChevronDown className="h-4 w-4" aria-hidden />
         </span>
@@ -135,12 +308,12 @@ export function SelectField({
 export function InlineSelect({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <div className={clsx("group relative min-w-0", className)}>
-      <select
+      <SolidSelect
         {...rest}
-        className="block h-9 w-full cursor-pointer appearance-none truncate rounded-lg border-0 bg-white pl-3 pr-9 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 disabled:shadow-none"
+        buttonClassName="flex h-9 w-full cursor-pointer items-center rounded-lg border-0 bg-white pl-3 pr-9 text-left text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:ring-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 disabled:shadow-none"
       >
         {children}
-      </select>
+      </SolidSelect>
       <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500 group-focus-within:text-brand-600" aria-hidden />
     </div>
   );
