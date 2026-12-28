@@ -137,7 +137,7 @@ export function NewTicketModal({
             <option value="">No one yet</option>
             {people.map((p) => <option key={p.uid} value={p.uid}>{p.displayName}</option>)}
           </SelectField>
-          <SelectField label="Board (optional)" value={boardId} onChange={(e) => setBoardId(e.target.value)}>
+          <SelectField label="Board" value={boardId} onChange={(e) => setBoardId(e.target.value)}>
             <option value="">Not linked to a board</option>
             {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </SelectField>
