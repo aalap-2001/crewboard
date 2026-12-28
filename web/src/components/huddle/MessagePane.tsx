@@ -261,6 +261,7 @@ export function MessagePane({
                             <div className="flex gap-2"><Button size="sm" type="submit">Save</Button><Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button></div>
                           </form>
                         ) : (
+                          <div className={clsx("flex max-w-full min-w-0 items-center gap-1.5", mine && "flex-row-reverse")}>
                           <div className={clsx("min-w-0 max-w-full rounded-2xl px-3.5 py-2 shadow-sm", mine ? "rounded-tr-md bg-brand-600 text-white" : "rounded-tl-md bg-white text-slate-800 ring-1 ring-slate-200")}>{m.body && <Body text={m.body} mine={mine} />}
                             {Array.isArray(m.attachments) && m.attachments.length > 0 && (
                               <ul className={clsx("space-y-1.5", m.body && "mt-2")}>
@@ -278,10 +279,8 @@ export function MessagePane({
                                 ))}
                               </ul>
                             )}{m.edited && <span className={clsx("text-[11px]", mine ? "text-white/70" : "text-slate-400")}> (edited)</span>}</div>
-                        )}
-                      </div>
-                      {editing?.id !== m.id && (mine || (role === "admin" && channel.kind === "channel" && !channel.private)) && (
-                        <div className={clsx("absolute -top-3 flex gap-0.5 rounded-lg bg-white p-0.5 opacity-100 shadow ring-1 ring-slate-200 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100", mine ? "left-2" : "right-2")}>
+                          {(mine || (role === "admin" && channel.kind === "channel" && !channel.private)) && (
+                        <div className="flex shrink-0 gap-0.5 rounded-lg bg-white p-0.5 opacity-100 shadow ring-1 ring-slate-200 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
                           {mine && <button type="button" aria-label="Edit message" onClick={() => setEditing({ id: m.id, body: m.body })} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Pencil className="h-3.5 w-3.5" aria-hidden /></button>}
                           <button
                             type="button"
@@ -290,7 +289,10 @@ export function MessagePane({
                             className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600"
                           ><Trash2 className="h-3.5 w-3.5" aria-hidden /></button>
                         </div>
-                      )}
+                          )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
