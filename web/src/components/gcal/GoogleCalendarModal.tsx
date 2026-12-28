@@ -58,7 +58,7 @@ function SetupSteps({ onSave }: { onSave: (id: string) => Promise<void> }) {
         <li>Copy the <b>Client ID</b> (the long value ending in {CLIENT_SUFFIX}) and paste it below. It is not a secret, and you never need the client secret.</li>
       </ol>
       {error && <Alert>{error}</Alert>}
-      <TextField label="Client ID" value={id} placeholder={`1234567890-abc${CLIENT_SUFFIX}`} onChange={(e) => setId(e.target.value)} />
+      <TextField label="Client ID" required value={id} placeholder={`1234567890-abc${CLIENT_SUFFIX}`} onChange={(e) => setId(e.target.value)} />
       <div className="flex justify-end"><Button loading={busy} onClick={() => void save()}>Save</Button></div>
     </div>
   );
