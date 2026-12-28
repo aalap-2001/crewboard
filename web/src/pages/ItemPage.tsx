@@ -92,7 +92,7 @@ function Item({ task, data }: { task: TaskDoc; data: BoardData }) {
       <div className="flex flex-wrap items-start justify-between gap-x-4">
         <div className="min-w-0 flex-1 basis-80"><CrumbBar back={back} crumbs={crumbs} /></div>
         <div className="mb-4 flex items-center gap-1">
-          <Link to={taskUrl(data.board.id, task.id)} className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-white/70">
+          <Link to={taskUrl(data.board.id, task.id)} className="inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-white/70">
             <Columns3 className="h-4 w-4" aria-hidden /> Open on board
           </Link>
           <TaskActions task={task} />
