@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import clsx from "clsx";
-import { ArrowLeft, Download, FileText, Link2, MessageSquare, SearchX, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Download, FileText, Link2, MessageSquare, RotateCcw, SearchX, Trash2, Upload } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { ACCEPT_ATTR, checkFile, downloadFile, formatBytes, openFile, watchFiles } from "@/lib/files";
@@ -25,6 +25,7 @@ import { useUserName, useUsers } from "@/lib/users";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
+  OPEN_TICKET_STATUSES,
   TICKET_STATUSES,
   TICKET_STATUS_LABELS,
   TICKET_TYPES,
@@ -122,6 +123,9 @@ export function TicketPage() {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <TypeIcon type={ticket.type} withLabel />
               <StatusBadge status={ticket.status} />
+              {!OPEN_TICKET_STATUSES.includes(ticket.status) && (
+                <Button size="sm" variant="secondary" icon={RotateCcw} onClick={() => void save({ status: "open" })}>Re-open</Button>
+              )}
             </div>
             <div className="flex items-start gap-2">
               <span className="mt-1.5 shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-sm font-semibold text-slate-700" title="ID">{ticketKey(ticket.number)}</span>
