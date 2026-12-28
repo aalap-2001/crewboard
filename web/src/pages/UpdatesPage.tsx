@@ -3,8 +3,8 @@ import { AlertTriangle, Download, Home, LogIn, LogOut, Clock } from "lucide-reac
 import { useSignedIn } from "@/auth/AuthProvider";
 import { downloadAnnouncementsXlsx, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
-import { todayISO, workdayISO } from "@/lib/dates";
-import { PLACE_LABELS, formatWorked, isSignedIn, punch, sessionsOf, watchPunches, workedMs, type PunchDoc, type PunchPlace } from "@/lib/punches";
+import { addDaysISO, todayISO } from "@/lib/dates";
+import { PLACE_LABELS, dayRecord, formatWorked, openSession, punch, sessionsOf, watchPunches, type PunchDoc, type PunchPlace } from "@/lib/punches";
 import { approversOf, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
@@ -78,32 +78,40 @@ export function UpdatesPage() {
   const [punches, setPunches] = useState<PunchDoc[]>([]);
   const [punching, setPunching] = useState(false);
   const [place, setPlace] = useState<PunchPlace>("office");
-  const [workday, setWorkday] = useState(workdayISO());
+  const [calDay, setCalDay] = useState(todayISO());
   const [tick, setTick] = useState(Date.now());
   const toast = useToast();
   const isAdmin = role === "admin";
 
-  // The working day resets at 9:15 AM; keep the page in step if it stays open across that moment.
+  // Keep the clock and the date moving if the page stays open past midnight.
   useEffect(() => {
-    const t = setInterval(() => { setTick(Date.now()); setWorkday(workdayISO()); }, 30000);
+    const t = setInterval(() => { setTick(Date.now()); setCalDay(todayISO()); }, 30000);
     return () => clearInterval(t);
   }, []);
-  useEffect(() => watchPunches(workday, isAdmin ? null : user.uid, setPunches, () => setPunches([])), [workday, isAdmin, user.uid]);
+  // Today and yesterday: signing in and out is a session that no day change can close, and today's record is kept apart from it.
+  useEffect(() => watchPunches([calDay, addDaysISO(calDay, -1)], isAdmin ? null : user.uid, setPunches, () => setPunches([])), [calDay, isAdmin, user.uid]);
 
   const today = todayISO();
   const mine = useMemo(() => punches.filter((p) => p.userId === user.uid), [punches, user.uid]);
-  const signedIn = isSignedIn(mine, tick);
+  const mySession = openSession(mine, tick);
+  const signedIn = !!mySession;
   const timeOf = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const byPerson = useMemo(() => {
     const m = new Map<string, PunchDoc[]>();
     for (const p of punches) m.set(p.userId, [...(m.get(p.userId) ?? []), p]);
-    return [...m.entries()].map(([uid, list]) => ({ uid, sessions: sessionsOf(list, tick), open: isSignedIn(list, tick) }));
-  }, [punches, tick]);
+    return [...m.entries()]
+      .map(([uid, list]) => {
+        // Today's sessions, plus one still open from before midnight.
+        const sessions = sessionsOf(list, tick).filter((s) => s.day === calDay || s.end === null);
+        return { uid, sessions, rec: dayRecord(sessions, tick) };
+      })
+      .filter((x) => x.sessions.length > 0);
+  }, [punches, tick, calDay]);
   async function doPunch() {
     setPunching(true);
     try {
-      const lastPlace = mine.length ? mine[mine.length - 1].place : place;
-      await punch(user.uid, workday, signedIn ? "out" : "in", signedIn ? lastPlace : place);
+      // A sign-out is filed on the day of the sign-in it ends; a new sign-in goes on today.
+      await (mySession ? punch(user.uid, mySession.day, "out", mySession.place) : punch(user.uid, calDay, "in", place));
     } catch (e) { toast(errorMessage(e), "error"); } finally { setPunching(false); }
   }
 
@@ -165,17 +173,17 @@ export function UpdatesPage() {
         <div className="space-y-4">
           {/* Row 1: four small cards about today. Each one scrolls inside itself, so the row stays short. */}
           <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
-            <Card title={isAdmin ? "Attendance today" : "Your attendance today"} subtitle={isAdmin ? `${byPerson.filter((x) => x.open).length} signed in now \u00b7 resets at 9:15 AM` : "Resets at 9:15 AM"} scroll="max-h-[8.5rem]">
+            <Card title={isAdmin ? "Attendance today" : "Your attendance today"} subtitle={isAdmin ? `${byPerson.filter((x) => x.rec.open).length} signed in now \u00b7 first sign-in to last sign-out` : "First sign-in to last sign-out"} scroll="max-h-[8.5rem]">
               {byPerson.length ? (
                 <ul className="divide-y divide-slate-200/70 px-4 text-sm text-slate-800">
-                  {byPerson.map(({ uid, sessions, open }) => (
+                  {byPerson.map(({ uid, sessions, rec }) => (
                     <li key={uid} className="py-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex min-w-0 items-center gap-2 font-medium">
-                          <span className={`h-2 w-2 shrink-0 rounded-full ${open ? "bg-emerald-500" : "bg-slate-300"}`} aria-hidden />
+                          <span className={`h-2 w-2 shrink-0 rounded-full ${rec.open ? "bg-emerald-500" : "bg-slate-300"}`} aria-hidden />
                           <span className="truncate">{uid === user.uid ? "You" : byId.get(uid)?.displayName ?? "Someone"}</span>
                         </span>
-                        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{formatWorked(workedMs(sessions, tick))}</span>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{formatWorked(rec.spanMs)}</span>
                       </div>
                       <ul className="mt-0.5 space-y-0.5 pl-4 text-xs text-slate-500">
                         {sessions.map((s, k) => (
