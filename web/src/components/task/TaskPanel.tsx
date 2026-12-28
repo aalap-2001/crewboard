@@ -267,9 +267,9 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
         )}
         {isTicket && role === "admin" && !task.deleted && (
           <Row label="Type">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <TypeBadge type={type} small />
-              <Button variant="secondary" size="sm" onClick={() => setChangingType(true)}>Change type</Button>
+              <Button variant="secondary" size="sm" className="shrink-0" onClick={() => setChangingType(true)}>Change type</Button>
             </div>
           </Row>
         )}
@@ -464,7 +464,7 @@ export function TaskPanel({ taskId, loaded }: { taskId: string; loaded: boolean 
         <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
           <p className="min-w-0 flex-1 truncate text-sm text-slate-500">{task?.key && <span className="mr-2 font-mono font-semibold text-slate-700">{task.key}</span>}{board.name}</p>
           {task && (
-            <Link to={itemUrl(task.id)} className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100">
+            <Link to={itemUrl(task.id)} className="inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100">
               <Maximize2 className="h-4 w-4" aria-hidden /> Full page
             </Link>
           )}
