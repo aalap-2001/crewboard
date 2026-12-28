@@ -102,6 +102,10 @@ export interface TaskDoc extends WithId {
   priority: Priority;
   labelIds: string[];
   dueDate: string | null;
+  /** When work starts (optional). The Gantt bar runs from here to the due date. */
+  startDate?: string | null;
+  /** Tasks on the same board that must be finished before this one. */
+  dependsOn?: string[];
   assigneeIds: string[];
   mentionedUserIds: string[];
   memberIds: string[];
@@ -159,7 +163,7 @@ export interface CommentDoc extends WithId {
 }
 
 export type ActivityField =
-  | "title" | "column" | "priority" | "dueDate" | "description"
+  | "title" | "column" | "priority" | "dueDate" | "startDate" | "dependsOn" | "description"
   | "assignees" | "labels" | "checklist" | "attachments" | "comment" | "files"
   // ticket fields
   | "status" | "type" | "assignee" | "owner" | "fixedBy" | "board" | "tags"

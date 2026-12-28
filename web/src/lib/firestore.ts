@@ -519,7 +519,7 @@ export async function copyBoard(uid: string, source: BoardDoc, name: string) {
 export type TaskPatch = Partial<
   Pick<
     TaskDoc,
-    | "columnId" | "position" | "title" | "description" | "priority" | "labelIds" | "dueDate"
+    | "columnId" | "position" | "title" | "description" | "priority" | "labelIds" | "dueDate" | "startDate" | "dependsOn"
     | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId" | "productId" | "useCases" | "ownerId"
   >
 >;

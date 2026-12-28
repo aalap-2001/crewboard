@@ -26,6 +26,9 @@ export function diffTask(b: TaskDoc, a: TaskDoc): ActivityChange[] {
   if ((b.productId ?? null) !== (a.productId ?? null)) out.push({ field: "product", from: b.productId ?? null, to: a.productId ?? null });
   if (b.priority !== a.priority) out.push({ field: "priority", from: b.priority, to: a.priority });
   if ((b.dueDate ?? null) !== (a.dueDate ?? null)) out.push({ field: "dueDate", from: b.dueDate ?? null, to: a.dueDate ?? null });
+  if ((b.startDate ?? null) !== (a.startDate ?? null)) out.push({ field: "startDate", from: b.startDate ?? null, to: a.startDate ?? null });
+  const deps = setDiff(b.dependsOn ?? [], a.dependsOn ?? []);
+  if (deps.added.length || deps.removed.length) out.push({ field: "dependsOn", ...deps });
   if ((b.description ?? "") !== (a.description ?? "")) {
     out.push({ field: "description", action: !b.description?.trim() ? "added" : !a.description?.trim() ? "removed" : undefined });
   }
