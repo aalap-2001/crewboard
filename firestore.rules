@@ -200,7 +200,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'boardId', 'columnId', 'position', 'title', 'description', 'priority', 'labelIds', 'dueDate',
           'assigneeIds', 'mentionedUserIds', 'memberIds', 'checklist', 'attachments', 'done',
-          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId', 'useCases', 'key', 'number', 'ownerId', 'startDate', 'dependsOn',
+          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId', 'useCases', 'key', 'number', 'ownerId', 'startDate', 'dependsOn', 'forBoardId',
           'commentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && d.get('deleted', false) is bool
         && d.get('itemType', 'task') in ['epic', 'feature', 'task', 'story', 'bug']
@@ -220,6 +220,7 @@ service cloud.firestore {
         && (d.get('startDate', null) == null || (d.startDate is string && d.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
         && d.get('dependsOn', []) is list && d.get('dependsOn', []).size() <= 20
         && (!('ownerId' in d) || (d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128))
+        && (d.get('forBoardId', null) == null || (d.forBoardId is string && d.forBoardId.size() >= 1 && d.forBoardId.size() <= 128 && d.forBoardId.matches('^[A-Za-z0-9]+$')))
         && (!('key' in d) || (d.key is string && d.key.matches('^[A-Z]{2}-[0-9]{1,9}$') && d.get('number', 0) is int && d.get('number', 0) >= 1))
         && d.attachments is list && d.attachments.size() <= 50
         && d.position is number
@@ -228,9 +229,10 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
-    // An item sits under one item: features under epics, tasks under features, stories under tasks.
-    // Bugs can sit under anything. Epics have no parent. Both on the same board, unless one of them is in
-    // the shared workspace (epics, features, stories and bugs have no board of their own).
+    // An item sits under one item: features under epics, stories under features, and a task (the work on a board)
+    // can be mapped to any ticket (epic, feature, story or bug). Bugs can sit under anything. Epics have no parent.
+    // (Tasks under features and stories under tasks, from before, stay valid.) Both on the same board, unless one of
+    // them is in the shared workspace (epics, features, stories and bugs have no board of their own).
     //
     // The ID (EP-3, FT-7, TK-12, ST-4, BG-9): the next number of its type, taken from a counter in the same write.
     function kindOf(d) {
@@ -258,17 +260,15 @@ service cloud.firestore {
         && (p.boardId == d.boardId || d.boardId == 'workspace' || p.boardId == 'workspace')
         && (t == 'bug'
             || (t == 'feature' && pt == 'epic')
-            || (t == 'task' && pt == 'feature')
-            || (t == 'story' && pt == 'task'));
+            || (t == 'task' && pt in ['epic', 'feature', 'story', 'bug'])
+            || (t == 'story' && pt in ['feature', 'task']));
     }
 
-    // Epics sit in a product; a bug can too, when it isn't already under an item.
-    // Features, tasks and stories belong to a product through the item they're under.
+    // Every ticket belongs to a product; a task can carry one as its label (the product of what it is mapped to wins).
     function productOk(d) {
       return d.get('productId', null) == null
         || (d.productId is string
             && d.productId.matches('^[A-Za-z0-9]+$')
-            && d.get('parentId', null) == null
             && exists(/databases/$(database)/documents/products/$(d.productId)));
     }
 
@@ -296,7 +296,7 @@ service cloud.firestore {
         && parentOk(request.resource.data)
         && productOk(request.resource.data)
         && (!('key' in request.resource.data) || keyOk(request.resource.data))
-        && (!('ownerId' in request.resource.data) || request.resource.data.ownerId == request.auth.uid)
+        && (!('ownerId' in request.resource.data) || request.resource.data.ownerId in request.resource.data.memberIds)
         && validTask(request.resource.data, request.resource.data.memberIds);
 
       // memberIds may only change to match the board's members after the same batch
