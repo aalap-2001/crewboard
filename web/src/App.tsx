@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { AuthProvider, useSignedIn } from "@/auth/AuthProvider";
+import { AuthProvider } from "@/auth/AuthProvider";
 import { RequireAuth, RequireRole } from "@/auth/guards";
 import { ToastProvider } from "@/components/Toast";
 import { AppShell } from "@/components/AppShell";
@@ -21,10 +21,9 @@ import { ProfilePage } from "@/pages/ProfilePage";
 import { AdminUsersPage } from "@/pages/AdminUsersPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 
-/** Where "/" goes: admins see their boards as before; everyone else lands on Updates. */
+/** Where "/" goes: Home, for everyone. (Its address stays /updates so saved links keep working.) */
 function HomeRoute() {
-  const { role } = useSignedIn();
-  return role === "admin" ? <BoardsPage /> : <Navigate to="/updates" replace />;
+  return <Navigate to="/updates" replace />;
 }
 
 export default function App() {
