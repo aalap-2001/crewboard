@@ -47,7 +47,7 @@ import {
   type TaskDoc,
   type UserDoc,
 } from "./types";
-import { STEP } from "./position";
+import { STEP, endPosition } from "./position";
 
 type OnError = (err: FirestoreError) => void;
 
@@ -422,6 +422,56 @@ export async function changeItemType(uid: string, task: TaskDoc, to: ItemType, p
     if ((task.parentId ?? null) !== parentId) changes.push({ field: "parent", from: task.parentId ?? null, to: parentId, ...(parentId && parentTitle ? { text: parentTitle.slice(0, 200) } : {}) });
     tx.set(doc(collection(db, "tasks", task.id, "activity")), { type: "updated", actorId: uid, changes, createdAt: serverTimestamp() });
   });
+}
+
+/** The board a ticket is for (or sits on), if it has one. */
+export const boardOfTicket = (t: TaskDoc) => t.forBoardId ?? (t.boardId !== WORKSPACE_ID ? t.boardId : null);
+
+/**
+ * Admin only: turns a ticket into a task. A task lives on a board and a ticket in the shared workspace, so this makes a
+ * new task on the ticket's board (first status, next TK ID) carrying its details, then archives the ticket (an admin can
+ * reopen it). Returns the new task's id.
+ */
+export async function convertTicketToTask(uid: string, ticket: TaskDoc, parentTitle?: string): Promise<string> {
+  const boardId = boardOfTicket(ticket);
+  if (!boardId) throw new Error("This ticket has no board, so there is nowhere to put the task.");
+  const bs = await getDoc(boardRef(boardId));
+  if (!bs.exists()) throw new Error("The board for this ticket no longer exists.");
+  const board = bs.data();
+  const cols = (await getDocs(query(columnsCol(boardId), orderBy("position")))).docs.map((d) => d.data());
+  const col = cols.find((c) => !c.isDone) ?? cols[0];
+  if (!col) throw new Error("The board has no statuses yet.");
+  const there = await getDocs(query(collection(db, "tasks"), where("boardId", "==", boardId), where("columnId", "==", col.id)));
+  const members = new Set(board.memberIds);
+  const owner = ticket.ownerId ?? ticket.createdBy;
+  let id: string;
+  try {
+    id = await createTask(uid, {
+      board,
+      columnId: col.id,
+      columnIsDone: col.isDone,
+      position: endPosition(there.docs.map((d) => d.data().position as number)),
+      title: ticket.title,
+      priority: ticket.priority,
+      itemType: "task",
+      parentId: ticket.parentId ?? null,
+      parentTitle,
+      productId: ticket.productId ?? null,
+      ownerId: members.has(owner) ? owner : uid,
+      assigneeIds: ticket.assigneeIds,
+      dueDate: ticket.dueDate,
+      description: ticket.description,
+      attachments: ticket.attachments,
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === "permission-denied") throw new Error(`You need to be a member of ${board.name} to turn this into a task on it. Add yourself to the board first.`);
+    throw e;
+  }
+  if (ticket.checklist.length) {
+    await updateTask(uid, id, { checklist: ticket.checklist.map((i) => ({ ...i, assigneeId: i.assigneeId && members.has(i.assigneeId) ? i.assigneeId : null })) });
+  }
+  await setTaskDeleted(uid, ticket.id, true);
+  return id;
 }
 
 /**
