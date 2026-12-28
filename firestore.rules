@@ -200,7 +200,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'boardId', 'columnId', 'position', 'title', 'description', 'priority', 'labelIds', 'dueDate',
           'assigneeIds', 'mentionedUserIds', 'memberIds', 'checklist', 'attachments', 'done',
-          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId', 'useCases', 'key', 'number', 'ownerId',
+          'deleted', 'deletedBy', 'deletedAt', 'fileCount', 'ticketId', 'ticketNumber', 'itemType', 'parentId', 'productId', 'useCases', 'key', 'number', 'ownerId', 'startDate', 'dependsOn',
           'commentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && d.get('deleted', false) is bool
         && d.get('itemType', 'task') in ['epic', 'feature', 'task', 'story', 'bug']
@@ -217,6 +217,8 @@ service cloud.firestore {
         && d.mentionedUserIds.size() <= 100 && subsetOf(d.mentionedUserIds, members)
         && d.checklist is list && d.checklist.size() <= 100
         && d.get('useCases', []) is list && d.get('useCases', []).size() <= 30
+        && (d.get('startDate', null) == null || (d.startDate is string && d.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && d.get('dependsOn', []) is list && d.get('dependsOn', []).size() <= 20
         && (!('ownerId' in d) || (d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128))
         && (!('key' in d) || (d.key is string && d.key.matches('^[A-Z]{2}-[0-9]{1,9}$') && d.get('number', 0) is int && d.get('number', 0) >= 1))
         && d.attachments is list && d.attachments.size() <= 50
@@ -307,6 +309,8 @@ service cloud.firestore {
         && (!changedKeys().hasAny(['columnId']) || columnExists(resource.data.boardId, request.resource.data.columnId))
         && (!changedKeys().hasAny(['itemType', 'parentId']) || parentOk(request.resource.data))
         && (!changedKeys().hasAny(['itemType', 'parentId', 'productId']) || productOk(request.resource.data))
+        // A task never depends on itself.
+        && (!changedKeys().hasAny(['dependsOn']) || !(taskId in request.resource.data.get('dependsOn', [])))
         // An older item gets its ID once, from an admin, with the counter bumped in the same write.
         && (!changedKeys().hasAny(['key', 'number'])
             || (isAdmin() && !('key' in resource.data)
