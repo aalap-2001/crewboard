@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarPlus, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { downloadAnnouncementsXlsx, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
@@ -12,6 +12,8 @@ import { AnnouncementsAdmin } from "@/components/leave/AnnouncementsAdmin";
 import { GoogleCalendarButton } from "@/components/gcal/GoogleCalendarModal";
 import { AttendanceModal } from "@/components/leave/AttendanceModal";
 import { ApplyLeaveModal } from "@/components/leave/ApplyLeaveModal";
+import { NoticeBoard } from "@/components/leave/NoticeBoard";
+import { RequestMenu } from "@/components/leave/RequestMenu";
 import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
 import { LeaveFeed, LeaveRow } from "@/components/leave/LeaveFeed";
 import { UpcomingPanel } from "@/components/leave/UpcomingPanel";
@@ -58,6 +60,18 @@ export function UpdatesPage() {
   const [announcements, setAnnouncements] = useState<AnnouncementDoc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
+  // "main" is the calendar page; "requests" is the full Requests & decisions page.
+  const [view, setView] = useState<"main" | "requests">("main");
+  // When this person last opened Requests & decisions, kept on this device. Decisions after it count as news.
+  const seenKey = `onedesk.requestsSeen.${user.uid}`;
+  const [seenAt, setSeenAt] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem(seenKey));
+      if (v > 0) return v;
+      localStorage.setItem(seenKey, String(Date.now()));
+    } catch { /* storage unavailable: nothing is ever "new" */ }
+    return Date.now();
+  });
   const [managing, setManaging] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [punches, setPunches] = useState<PunchDoc[]>([]);
@@ -101,6 +115,17 @@ export function UpdatesPage() {
     () => (leaves ?? []).filter((l) => approversOf(l).includes(user.uid) && (l.status === "pending" || (l.status === "approved" && l.cancelRequested && l.endDate >= today))),
     [leaves, user.uid, today]
   );
+  const decidedForMe = useMemo(
+    () => (leaves ?? []).filter((l) => l.applicantId === user.uid && !!l.decidedAt && l.decidedAt.toMillis() > seenAt).length,
+    [leaves, user.uid, seenAt]
+  );
+  const requestBadge = waiting.length + (view === "requests" ? 0 : decidedForMe);
+  const openRequests = () => {
+    setView("requests");
+    const t = Date.now();
+    setSeenAt(t);
+    try { localStorage.setItem(seenKey, String(t)); } catch { /* ignore */ }
+  };
   const awayToday = useMemo(
     () => (leaves ?? []).filter((l) => l.status === "approved" && l.startDate <= today && today <= l.endDate),
     [leaves, today]
@@ -116,7 +141,7 @@ export function UpdatesPage() {
         subtitle={isAdmin ? "Leave, birthdays and holidays for the whole team." : "Your leave, birthdays and holidays."}
         actions={
           <>
-            <Button icon={CalendarPlus} onClick={() => setApplying(true)}>Request</Button>
+            <RequestMenu count={requestBadge} onNew={() => setApplying(true)} onList={openRequests} />
             {isAdmin && <Button variant="secondary" icon={Download} onClick={() => setAttendanceOpen(true)}>Attendance</Button>}
             {signedIn ? (
               <Button variant="danger" icon={LogOut} onClick={doPunch} disabled={punching}>Sign out</Button>
@@ -137,8 +162,23 @@ export function UpdatesPage() {
         <StateMessage icon={AlertTriangle} tone="error" title="Updates couldn't load" body={error} />
       ) : !leaves || !announcements ? (
         <div className="grid place-items-center py-16"><Spinner /></div>
+      ) : view === "requests" ? (
+        <div className="space-y-4">
+          <Button variant="secondary" size="sm" icon={ArrowLeft} onClick={() => setView("main")}>Back to Updates</Button>
+          {waiting.length > 0 && (
+            <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Requests that name you as an approver.">
+              <ul className="divide-y divide-slate-200/70">
+                {waiting.map((l) => <LeaveRow key={l.id} leave={l} holidays={holidays} />)}
+              </ul>
+            </Card>
+          )}
+          <Card title="Requests and decisions" subtitle={isAdmin ? "Newest first." : "Your requests, and requests that name you. Newest first."}>
+            <LeaveFeed leaves={leaves} holidays={holidays} actionsElsewhere={new Set(waiting.map((l) => l.id))} />
+          </Card>
+        </div>
       ) : (
         <div className="space-y-4">
+          <NoticeBoard />
           {/* Row 1: four small cards about today. Each one scrolls inside itself, so the row stays short. */}
           <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
             <Card title={`Your leave in ${balance.year}`}>

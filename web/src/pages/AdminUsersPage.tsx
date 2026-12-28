@@ -11,7 +11,8 @@ import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
 import { PageHeader } from "@/components/PageHeader";
 import { TodayTable } from "@/components/people/TodayTable";
-import { Badge, Button, SelectField, Spinner, StateMessage, TextField } from "@/components/ui";
+import { Badge, Button, SelectField, Spinner, StateMessage, Switch, TextField } from "@/components/ui";
+import { DesignationSeed } from "@/components/people/DesignationSeed";
 
 type StatusFilter = "all" | "active" | "deactivated";
 type Tab = "today" | "manage";
@@ -122,6 +123,8 @@ export function AdminUsersPage() {
         </p>
       </div>
 
+      {users && <DesignationSeed users={users} />}
+
       <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_auto_auto]">
         <div className="relative">
           <label htmlFor="user-search" className="sr-only">Search people</label>
@@ -172,6 +175,7 @@ export function AdminUsersPage() {
                         {isMe && <Badge tone="brand">You</Badge>}
                         {!u.active && <Badge tone="muted">Deactivated</Badge>}
                       </p>
+                      {u.designation && <p className="truncate text-sm font-medium text-slate-700">{u.designation}</p>}
                       <p className="truncate text-sm text-slate-500">{u.email}</p>
                       <p className="truncate text-xs text-slate-400">
                         Joined {relativeTime(u.createdAt)}
@@ -251,10 +255,14 @@ function EditPersonModal({ person, onClose }: { person: UserDoc | null; onClose:
   const [employeeId, setEmployeeId] = useState("");
   const [department, setDepartment] = useState("");
   const [manager, setManager] = useState("");
+  const [designation, setDesignation] = useState("");
+  const [can, setCan] = useState({ epic: false, feature: false, story: false });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!person) return;
+    setDesignation(person.designation ?? "");
+    setCan({ epic: !!person.canCreate?.epic, feature: !!person.canCreate?.feature, story: !!person.canCreate?.story });
     setName(person.displayName);
     setEmployeeId(person.employeeId ?? "");
     setDepartment(person.department ?? "");
@@ -267,7 +275,7 @@ function EditPersonModal({ person, onClose }: { person: UserDoc | null; onClose:
     if (!person || !valid) return;
     setBusy(true);
     try {
-      await updateUserDetails(person.uid, { displayName: name, employeeId, department, managerName: manager });
+      await updateUserDetails(person.uid, { displayName: name, employeeId, department, managerName: manager, designation, canCreate: can });
       toast("Details saved");
       onClose();
     } catch (err) {
@@ -282,15 +290,25 @@ function EditPersonModal({ person, onClose }: { person: UserDoc | null; onClose:
       open={!!person}
       onClose={busy ? () => undefined : onClose}
       title={`Edit ${person?.displayName ?? "person"}`}
-      description="Fix a name that was entered wrongly and add the details used on the attendance sheet. The email and role are changed elsewhere."
+      description="Fix a name, set the designation, choose what this person can create, and add the details used on the attendance sheet. The email and role are changed elsewhere."
     >
       <form onSubmit={submit} className="space-y-4">
         <TextField label="Name" autoFocus required value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+        <TextField label="Designation" value={designation} onChange={(e) => setDesignation(e.target.value)} maxLength={80} placeholder="e.g. AI Engineer" hint="Only admins can change this." />
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label="Employee ID" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} maxLength={60} />
           <TextField label="Department" value={department} onChange={(e) => setDepartment(e.target.value)} maxLength={80} />
         </div>
         <TextField label="Manager" value={manager} onChange={(e) => setManager(e.target.value)} maxLength={80} hint="Shown on this person's attendance sheet." />
+        <fieldset className="rounded-xl bg-slate-50 px-4 py-2 ring-1 ring-slate-200">
+          <legend className="px-1 text-sm font-medium text-slate-700">What this person can create</legend>
+          <p className="text-xs text-slate-500">Everyone can always create tasks and bugs. Admins can create everything.</p>
+          <div className="divide-y divide-slate-200">
+            <Switch label="Epics" checked={can.epic} onChange={(v) => setCan({ ...can, epic: v })} />
+            <Switch label="Features" checked={can.feature} onChange={(v) => setCan({ ...can, feature: v })} />
+            <Switch label="Stories" checked={can.story} onChange={(v) => setCan({ ...can, story: v })} />
+          </div>
+        </fieldset>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={busy} disabled={!valid}>Save</Button>
@@ -305,13 +323,14 @@ function InviteModal({ open, onClose, users, adminUid }: { open: boolean; onClos
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("member");
+  const [designation, setDesignation] = useState("");
   const [busy, setBusy] = useState(false);
   const clean = email.trim().toLowerCase();
   const exists = users.some((u) => u.email.toLowerCase() === clean);
   const valid = isAllowedEmail(clean);
 
   useEffect(() => {
-    if (open) { setEmail(""); setName(""); setRole("member"); }
+    if (open) { setEmail(""); setName(""); setRole("member"); setDesignation(""); }
   }, [open]);
 
   const submit = async (e: FormEvent) => {
@@ -319,7 +338,7 @@ function InviteModal({ open, onClose, users, adminUid }: { open: boolean; onClos
     if (!valid || exists) return;
     setBusy(true);
     try {
-      const r = await inviteUser(adminUid, clean, name, role);
+      const r = await inviteUser(adminUid, clean, name, role, designation);
       toast(r === "sent" ? `Invite sent to ${clean}` : `${clean} already started signing up, so we sent them a new link`);
       onClose();
     } catch (err) {
@@ -347,6 +366,7 @@ function InviteModal({ open, onClose, users, adminUid }: { open: boolean; onClos
           error={exists ? "This person already has a OneDesk account." : email.includes("@") && email.includes(".") && !valid ? "Enter a valid email address." : null}
         />
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} hint="They can change it later." />
+        <TextField label="Designation" value={designation} onChange={(e) => setDesignation(e.target.value)} maxLength={80} placeholder="e.g. AI Engineer" hint="Shown next to their name. Only admins can change it." />
         <SelectField label="Role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
           {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
         </SelectField>

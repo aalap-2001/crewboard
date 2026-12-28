@@ -120,11 +120,13 @@ export function TicketPage() {
         <div className="min-w-0 space-y-6">
           <div className="rounded-2xl bg-white p-5 ring-1 ring-slate-200">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-mono font-semibold text-slate-500">{ticketKey(ticket.number)}</span>
               <TypeIcon type={ticket.type} withLabel />
               <StatusBadge status={ticket.status} />
             </div>
-            <TitleEditor ticket={ticket} onSave={(title) => void save({ title })} />
+            <div className="flex items-start gap-2">
+              <span className="mt-1.5 shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-sm font-semibold text-slate-700" title="ID">{ticketKey(ticket.number)}</span>
+              <div className="min-w-0 flex-1"><TitleEditor ticket={ticket} onSave={(title) => void save({ title })} /></div>
+            </div>
             <p className="mt-1 text-xs text-slate-600">
               Created by {name(ticket.reporterId)} {relativeTime(ticket.createdAt)} · updated {relativeTime(ticket.updatedAt)}
             </p>

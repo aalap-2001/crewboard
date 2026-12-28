@@ -8,9 +8,11 @@ import { updateProduct } from "@/lib/firestore";
 import { ancestorsOf, byTypeThenTitle, childrenIndex, descendantsOf, isItemDone, isTicketType, itemTypeOf, itemUrl } from "@/lib/items";
 import { useColumns, useMemberTasks, useProducts } from "@/lib/products";
 import { useUsers } from "@/lib/users";
-import { ITEM_TYPES, ITEM_TYPE_PLURALS } from "@/lib/types";
+import { ITEM_TYPES, ITEM_TYPE_PLURALS, type ItemType } from "@/lib/types";
 import { PageHeader } from "@/components/PageHeader";
 import { ProductModal } from "@/components/products/ProductModal";
+import { NO_FILTERS, TicketFilters, filtersActive, matchesFilters, type TicketFilterState } from "@/components/tasks/TicketFilters";
+import { ProductOverview } from "@/components/products/ProductOverview";
 import { CrumbBar } from "@/components/tasks/Crumbs";
 import { ItemRowBody, ItemTree, Progress, type TreeData } from "@/components/tasks/ItemTree";
 import { NewItemModal } from "@/components/tasks/NewItemModal";
@@ -22,18 +24,22 @@ const TICKETS = "/my-tasks";
 /** One product: its epics with everything nested inside, or a flat list of one type. */
 export function ProductPage() {
   const { productId = "" } = useParams();
-  const { role } = useSignedIn();
+  const { user, role } = useSignedIn();
   const toast = useToast();
   const { products, byId, error: productsError } = useProducts();
-  const { byId: usersById } = useUsers();
+  const { byId: usersById, users } = useUsers();
   const { tasks, error: tasksError } = useMemberTasks();
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [filters, setFilters] = useState<TicketFilterState>(NO_FILTERS);
   const product = byId.get(productId);
   const isAdmin = role === "admin";
   const TICKET_TYPES = ITEM_TYPES.filter(isTicketType);
-  const show = TICKET_TYPES.find((t) => t === params.get("show")) ?? null;
+  // No filter picked yet = the Overview landing page. "all" = Everything (the full tree). A type = a flat list of that type.
+  const showParam = params.get("show");
+  const view: "overview" | "all" | ItemType = showParam === "all" ? "all" : (TICKET_TYPES.find((t) => t === showParam) ?? "overview");
+  const show = view === "overview" || view === "all" ? null : view;
 
   // Tickets only (epics, features, stories, bugs): tasks are worked on, and found, on their boards.
   const tickets = useMemo(() => (tasks ?? []).filter((t) => isTicketType(itemTypeOf(t))), [tasks]);
@@ -57,7 +63,12 @@ export function ProductPage() {
   }
 
   const data: TreeData = { index, columns, usersById, href: (t) => itemUrl(t.id) };
-  const flat = show ? all.filter((t) => itemTypeOf(t) === show).sort(byTypeThenTitle) : [];
+  // Any filter turns Everything and the type tabs into a flat list of what matches, whatever its type.
+  const narrowed = filtersActive(filters);
+  const passes = (t: (typeof all)[number]) =>
+    matchesFilters({ assignees: t.assigneeIds, owner: t.ownerId ?? t.createdBy, status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, done: isItemDone(t, columns) }, filters);
+  const flat = view !== "overview" && (show || narrowed) ? all.filter((t) => (!show || itemTypeOf(t) === show) && passes(t)).sort(byTypeThenTitle) : [];
+  const statuses = [...new Set(all.map((t) => columns.get(t.columnId)?.name ?? "").filter(Boolean))].sort();
   const setArchived = async (archived: boolean) => {
     try {
       await updateProduct(product.id, { archived });
@@ -86,27 +97,36 @@ export function ProductPage() {
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Show" className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1">
-          {[null, ...TICKET_TYPES].map((t) => (
+          {(["overview", "all", ...TICKET_TYPES] as const).map((t) => (
             <button
-              key={t ?? "all"}
-              aria-pressed={show === t}
-              onClick={() => setParams(t ? { show: t } : {}, { replace: true })}
-              className={clsx("rounded-md px-3 py-1.5 text-sm font-semibold", show === t ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800")}
+              key={t}
+              aria-pressed={view === t}
+              onClick={() => setParams(t === "overview" ? {} : { show: t }, { replace: true })}
+              className={clsx("rounded-md px-3 py-1.5 text-sm font-semibold", view === t ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800")}
             >
-              {t ? ITEM_TYPE_PLURALS[t] : "Everything"} <span className="ml-1 text-xs text-slate-500">{t ? all.filter((x) => itemTypeOf(x) === t).length : all.length}</span>
+              {t === "overview" ? "Overview" : t === "all" ? "Everything" : ITEM_TYPE_PLURALS[t]}
+              {t !== "overview" && <span className="ml-1 text-xs text-slate-500">{t === "all" ? all.length : all.filter((x) => itemTypeOf(x) === t).length}</span>}
             </button>
           ))}
         </div>
-        {all.length > 0 && <Progress done={all.filter((t) => isItemDone(t, columns)).length} total={all.length} />}
+        {all.length > 0 && view !== "overview" && <Progress done={all.filter((t) => isItemDone(t, columns)).length} total={all.length} />}
       </div>
+
+      {all.length > 0 && view !== "overview" && (
+        <div className="mb-4">
+          <TicketFilters value={filters} onChange={setFilters} people={users ?? []} statuses={statuses} meId={user.uid} />
+        </div>
+      )}
 
       {all.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300">
           <StateMessage icon={Layers} title="Nothing here yet" body="Add an epic, feature, story or bug." action={product.archived ? undefined : <Button icon={Plus} onClick={() => setCreating(true)}>New ticket</Button>} />
         </div>
-      ) : show ? (
+      ) : view === "overview" ? (
+        <ProductOverview epics={top.filter((t) => itemTypeOf(t) === "epic")} all={all} data={data} columns={columns} usersById={usersById} />
+      ) : show || narrowed ? (
         flat.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">No {ITEM_TYPE_PLURALS[show].toLowerCase()} in this product yet.</p>
+          <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">{narrowed ? "Nothing matches these filters." : `No ${ITEM_TYPE_PLURALS[show!].toLowerCase()} in this product yet.`}</p>
         ) : (
           <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl surface">
             {flat.map((t) => (
@@ -119,7 +139,7 @@ export function ProductPage() {
           </ul>
         )
       ) : (
-        <ItemTree key={product.id} label={`Everything in ${product.name}`} roots={top} data={data} openTo={1} />
+        <ItemTree key={product.id} label={`Everything in ${product.name}`} roots={top} data={data} openTo={0} />
       )}
 
       <NewItemModal open={creating} onClose={() => setCreating(false)} defaultType="epic" productId={product.id} defaultBoardId={top[0]?.boardId} />

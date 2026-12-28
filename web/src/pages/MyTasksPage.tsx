@@ -30,7 +30,6 @@ export function MyTasksPage() {
   const [boards, setBoards] = useState<BoardDoc[]>([]);
   const [creating, setCreating] = useState(false);
   const [creatingProduct, setCreatingProduct] = useState(false);
-  const [productId, setProductId] = useState<string | null>(null);
   // The tab is in the address (?view=activity), so links and the browser's back button return to it.
   const [params, setParams] = useSearchParams();
   const v = params.get("view");
@@ -76,8 +75,8 @@ export function MyTasksPage() {
           <ActivityTab boards={boards} />
         ) : (
           <>
-            <ProductsSection onNew={() => setCreatingProduct(true)} selected={productId} onSelect={setProductId} />
-            <TicketList boards={boards} productId={productId} />
+            <ProductsSection onNew={() => setCreatingProduct(true)} />
+            <TicketList boards={boards} />
           </>
         )}
       </div>

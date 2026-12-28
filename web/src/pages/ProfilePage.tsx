@@ -109,6 +109,7 @@ export function ProfilePage() {
         <Avatar name={displayName || profile.displayName} url={avatarUrl.trim() || null} seed={profile.uid} size="lg" />
         <div className="min-w-0">
           <h1 className="truncate text-2xl font-bold">{profile.displayName}</h1>
+          {profile.designation && <p className="mt-0.5 text-sm font-medium text-slate-700">{profile.designation}</p>}
           <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-slate-500">
             <span className="truncate">{profile.email}</span>
             <Badge tone="brand">{ROLE_LABELS[role]}</Badge>
