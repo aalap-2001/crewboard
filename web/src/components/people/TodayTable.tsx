@@ -3,9 +3,9 @@ import clsx from "clsx";
 import { AlertTriangle, Search } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { holidaySet, watchAnnouncements } from "@/lib/announcements";
-import { formatDate, workdayISO } from "@/lib/dates";
+import { addDaysISO, formatDate } from "@/lib/dates";
 import { formatRange, isSunday, watchLeaves } from "@/lib/leave";
-import { PLACE_LABELS, formatWorked, isSignedIn, sessionsOf, watchPunches, workedMs, type PunchDoc } from "@/lib/punches";
+import { PLACE_LABELS, dayRecord, formatWorked, sessionsOf, watchPunches, type PunchDoc } from "@/lib/punches";
 import { LEAVE_TYPE_LABELS, type AnnouncementDoc, type LeaveDoc, type UserDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { DayNav } from "@/components/DayNav";
@@ -64,13 +64,13 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
   const [now, setNow] = useState(() => Date.now());
   const [picked, setPicked] = useState<string | null>(null);
 
-  // The working day resets at 9:15 AM, so look it up again every minute.
+  // Look the date up again every minute, so the table moves to the new day at midnight.
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
   }, []);
-  const workday = useMemo(() => workdayISO(now), [now]);
-  // The day being looked at: today's working day unless an earlier one was picked.
+  const workday = useMemo(() => new Date(now).toLocaleDateString("en-CA"), [now]);
+  // The day being looked at: today unless an earlier one was picked.
   const day = picked && picked < workday ? picked : workday;
   const isToday = day === workday;
   const changeDay = (iso: string) => {
@@ -78,7 +78,8 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
     setPicked(iso >= workday ? null : iso);
   };
 
-  useEffect(() => watchPunches(day, null, setPunches, (e) => setError(errorMessage(e))), [day]);
+  // For today, yesterday too: someone still signed in from before midnight is still signed in. An earlier day uses only its own events.
+  useEffect(() => watchPunches(isToday ? [day, addDaysISO(day, -1)] : day, null, setPunches, (e) => setError(errorMessage(e))), [day, isToday]);
   useEffect(() => watchLeaves(true, "", setLeaves, (e) => setError(errorMessage(e))), []);
   useEffect(() => watchAnnouncements(setAnnouncements, () => setAnnouncements([])), []);
 
@@ -97,17 +98,20 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         const leave = mine.find((l) => l.type !== "wfh");
         const wfh = mine.find((l) => l.type === "wfh");
         const list = byPerson.get(user.uid) ?? [];
-        const sessions = sessionsOf(list, now);
-        const open = isSignedIn(list, now);
-        const worked = sessions.length ? ` · ${formatWorked(workedMs(sessions, now))} worked` : "";
+        // The day's own sessions, plus (for today) one that is still open from before midnight.
+        const sessions = sessionsOf(list, now).filter((s) => s.day === day || (isToday && s.end === null));
+        const rec = dayRecord(sessions, now);
+        const open = rec.open;
+        const worked = sessions.length ? ` · ${formatWorked(rec.spanMs)} worked` : "";
 
         if (!isToday && sessions.length) {
-          // An earlier day: show what actually happened, session by session.
-          const times = sessions
-            .map((s) => `${time(s.start)}\u2013${s.end ? time(s.end) : "?"}${s.place === "home" ? " [WFH]" : ""}`)
-            .join(", ");
-          const auto = sessions.some((s) => s.auto) ? " \u00b7 auto signed out" : "";
-          return { user, status: sessions.every((s) => s.place === "home") ? "home" : "office", detail: `${times} \u00b7 ${formatWorked(workedMs(sessions, now))} worked${auto}` };
+          // An earlier day: the first sign-in, the last sign-out and the hours between them.
+          const wfh = (p: string | null) => (p === "home" ? " [WFH]" : "");
+          const first = `${time(rec.firstIn!)}${wfh(rec.firstInPlace)}`;
+          const last = rec.lastOut ? `${time(rec.lastOut)}${wfh(rec.lastOutPlace)}` : "no sign-out";
+          const auto = rec.auto ? " \u00b7 auto signed out" : "";
+          const count = sessions.length > 1 ? ` \u00b7 ${sessions.length} sign-ins` : "";
+          return { user, status: sessions.every((s) => s.place === "home") ? "home" : "office", detail: `${first} \u2013 ${last} \u00b7 ${formatWorked(rec.spanMs)} worked${count}${auto}` };
         }
         if (leave) {
           const half = leave.halfDay ? "Half day · " : "";
