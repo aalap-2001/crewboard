@@ -5,7 +5,9 @@ import { setUserAccess, updateUserDetails, watchUsers } from "@/lib/firestore";
 import { cancelInvite, inviteUser, resendInvite, watchInvites } from "@/lib/invites";
 import { errorMessage } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
-import { ROLES, ROLE_LABELS, normalizeRole, type InviteDoc, type Role, type UserDoc } from "@/lib/types";
+import { holidaySet, watchAnnouncements } from "@/lib/announcements";
+import { leaveBalance, watchLeaves } from "@/lib/leave";
+import { ROLES, ROLE_LABELS, normalizeRole, type AnnouncementDoc, type InviteDoc, type LeaveDoc, type Role, type UserDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
@@ -35,6 +37,12 @@ export function AdminUsersPage() {
 
   useEffect(() => watchUsers(setUsers, (err) => setLoadError(errorMessage(err))), []);
   useEffect(() => watchInvites(setInvites, () => setInvites([])), []);
+  // Paid leave left for each person this year (admins see everyone's leave).
+  const [leaves, setLeaves] = useState<LeaveDoc[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementDoc[]>([]);
+  useEffect(() => watchLeaves(true, me.uid, setLeaves, () => setLeaves([])), [me.uid]);
+  useEffect(() => watchAnnouncements(setAnnouncements, () => setAnnouncements([])), []);
+  const holidays = useMemo(() => holidaySet(announcements), [announcements]);
 
   // Invites whose person hasn't joined yet.
   const pendingInvites = useMemo(() => {
@@ -165,6 +173,7 @@ export function AdminUsersPage() {
             {filtered.map((u) => {
               const isMe = u.uid === me.uid;
               const busy = pending[u.uid];
+              const bal = leaveBalance(leaves, u.uid, holidays);
               return (
                 <li key={u.uid} className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-center sm:gap-4 sm:px-5">
                   <div className="flex min-w-0 items-center gap-3">
@@ -181,6 +190,9 @@ export function AdminUsersPage() {
                         Joined {relativeTime(u.createdAt)}
                         {u.employeeId ? ` \u00b7 ID ${u.employeeId}` : ""}
                         {u.department ? ` \u00b7 ${u.department}` : ""}
+                      </p>
+                      <p className="truncate text-xs font-medium text-slate-600" title="Paid leave left this year. Unpaid leave and work from home aren't counted.">
+                        Leave {bal.year}: {bal.left} of {bal.total} days left{bal.pending ? ` \u00b7 ${bal.pending} waiting` : ""}
                       </p>
                     </div>
                   </div>

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
+import { AlertTriangle, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { downloadAnnouncementsXlsx, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
 import { todayISO, workdayISO } from "@/lib/dates";
 import { PLACE_LABELS, formatWorked, isSignedIn, punch, sessionsOf, watchPunches, workedMs, type PunchDoc, type PunchPlace } from "@/lib/punches";
-import { approversOf, leaveBalance, watchLeaves } from "@/lib/leave";
+import { approversOf, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { AnnouncementsAdmin } from "@/components/leave/AnnouncementsAdmin";
@@ -21,6 +21,7 @@ import { Avatar } from "@/components/Avatar";
 import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/Toast";
 import { Button, InlineSelect, Spinner, StateMessage } from "@/components/ui";
+import { Modal } from "@/components/Modal";
 
 function Card({
   title,
@@ -60,8 +61,8 @@ export function UpdatesPage() {
   const [announcements, setAnnouncements] = useState<AnnouncementDoc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
-  // "main" is the calendar page; "requests" is the full Requests & decisions page.
-  const [view, setView] = useState<"main" | "requests">("main");
+  // The Requests & decisions popup, opened from the Leaves menu.
+  const [requestsOpen, setRequestsOpen] = useState(false);
   // When this person last opened Requests & decisions, kept on this device. Decisions after it count as news.
   const seenKey = `onedesk.requestsSeen.${user.uid}`;
   const [seenAt, setSeenAt] = useState(() => {
@@ -119,9 +120,9 @@ export function UpdatesPage() {
     () => (leaves ?? []).filter((l) => l.applicantId === user.uid && !!l.decidedAt && l.decidedAt.toMillis() > seenAt).length,
     [leaves, user.uid, seenAt]
   );
-  const requestBadge = waiting.length + (view === "requests" ? 0 : decidedForMe);
+  const requestBadge = waiting.length + (requestsOpen ? 0 : decidedForMe);
   const openRequests = () => {
-    setView("requests");
+    setRequestsOpen(true);
     const t = Date.now();
     setSeenAt(t);
     try { localStorage.setItem(seenKey, String(t)); } catch { /* ignore */ }
@@ -131,8 +132,6 @@ export function UpdatesPage() {
     [leaves, today]
   );
   const downloadHolidays = () => void downloadAnnouncementsXlsx(announcements ?? [], { holidaysOnly: true }).catch((e) => toast(errorMessage(e), "error"));
-  const thisYear = new Date().getFullYear();
-  const balance = useMemo(() => leaveBalance(leaves ?? [], user.uid, holidays, thisYear), [leaves, user.uid, holidays, thisYear]);
 
   return (
     <>
@@ -162,38 +161,10 @@ export function UpdatesPage() {
         <StateMessage icon={AlertTriangle} tone="error" title="Home couldn't load" body={error} />
       ) : !leaves || !announcements ? (
         <div className="grid place-items-center py-16"><Spinner /></div>
-      ) : view === "requests" ? (
-        <div className="space-y-4">
-          <Button variant="secondary" size="sm" icon={ArrowLeft} onClick={() => setView("main")}>Back to Home</Button>
-          {waiting.length > 0 && (
-            <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Requests that name you as an approver.">
-              <ul className="divide-y divide-slate-200/70">
-                {waiting.map((l) => <LeaveRow key={l.id} leave={l} holidays={holidays} />)}
-              </ul>
-            </Card>
-          )}
-          <Card title="Requests and decisions" subtitle={isAdmin ? "Newest first." : "Your requests, and requests that name you. Newest first."}>
-            <LeaveFeed leaves={leaves} holidays={holidays} actionsElsewhere={new Set(waiting.map((l) => l.id))} />
-          </Card>
-        </div>
       ) : (
         <div className="space-y-4">
-          <NoticeBoard />
           {/* Row 1: four small cards about today. Each one scrolls inside itself, so the row stays short. */}
-          <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-            <Card title={`Your leave in ${balance.year}`}>
-              <div className="px-4 py-3">
-                <p className="text-xl font-bold tracking-tight text-slate-900">
-                  {balance.left} <span className="text-sm font-medium text-slate-500">of {balance.total} paid days left</span>
-                </p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200/80" role="img" aria-label={`${balance.used} of ${balance.total} days used`}>
-                  <div className="h-full rounded-full bg-brand-600" style={{ width: `${Math.min(100, (balance.used / balance.total) * 100)}%` }} />
-                </div>
-                <p className="mt-1.5 text-xs text-slate-500">
-                  {balance.used} used{balance.pending ? `, ${balance.pending} waiting` : ""}. Starts again every Jan 1. Unpaid leave and work from home aren't counted.
-                </p>
-              </div>
-            </Card>
+          <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
             <Card title={isAdmin ? "Attendance today" : "Your attendance today"} subtitle={isAdmin ? `${byPerson.filter((x) => x.open).length} signed in now \u00b7 resets at 9:15 AM` : "Resets at 9:15 AM"} scroll="max-h-[8.5rem]">
               {byPerson.length ? (
                 <ul className="divide-y divide-slate-200/70 px-4 text-sm text-slate-800">
@@ -263,20 +234,34 @@ export function UpdatesPage() {
             </div>
             <div className="min-w-0 space-y-4 lg:col-span-5">
               {waiting.length > 0 && (
-                <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Requests that name you as an approver." scroll="max-h-64">
+                <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Open Leaves, then Requests & decisions, to see them all." scroll="max-h-64">
                   <ul className="divide-y divide-slate-200/70">
                     {waiting.map((l) => <LeaveRow key={l.id} leave={l} holidays={holidays} />)}
                   </ul>
                 </Card>
               )}
-              <Card title="Requests and decisions" subtitle={isAdmin ? "Newest first." : "Your requests, and requests that name you. Newest first."} scroll={waiting.length ? "max-h-64" : "max-h-[26rem]"}>
-                <LeaveFeed leaves={leaves} holidays={holidays} actionsElsewhere={new Set(waiting.map((l) => l.id))} />
-              </Card>
+              <NoticeBoard />
             </div>
           </div>
         </div>
       )}
 
+      <Modal open={requestsOpen} onClose={() => setRequestsOpen(false)} title="Requests and decisions" description={isAdmin ? "Newest first." : "Your requests, and requests that name you. Newest first."} size="lg">
+        {leaves && (
+          <div className="space-y-4">
+            {waiting.length > 0 && (
+              <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Requests that name you as an approver.">
+                <ul className="divide-y divide-slate-200/70">
+                  {waiting.map((l) => <LeaveRow key={l.id} leave={l} holidays={holidays} />)}
+                </ul>
+              </Card>
+            )}
+            <Card title="All requests">
+              <LeaveFeed leaves={leaves} holidays={holidays} actionsElsewhere={new Set(waiting.map((l) => l.id))} />
+            </Card>
+          </div>
+        )}
+      </Modal>
       <ApplyLeaveModal open={applying} onClose={() => setApplying(false)} holidays={holidays} />
       {isAdmin && <AttendanceModal open={attendanceOpen} onClose={() => setAttendanceOpen(false)} />}
       {role === "admin" && <AnnouncementsAdmin open={managing} onClose={() => setManaging(false)} announcements={announcements ?? []} />}
