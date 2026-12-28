@@ -10,7 +10,7 @@ import { isItemDone } from "@/lib/items";
 import type { TaskDoc, UserDoc } from "@/lib/types";
 import { AvatarStack } from "@/components/Avatar";
 import { LABEL_CLASSES } from "@/components/chips";
-import { StateMessage } from "@/components/ui";
+import { InlineSelect, StateMessage } from "@/components/ui";
 import { useBoard } from "./BoardContext";
 import { taskUrl } from "./TaskCard";
 
@@ -177,37 +177,41 @@ export function GanttView() {
     }
   }
 
-  const sel = "h-8 rounded-lg border-0 bg-white pl-2.5 pr-7 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500";
-
-  return (
+    return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div role="group" aria-label="Timeline scale" className="inline-flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+        <div role="group" aria-label="Timeline scale" className="inline-flex h-9 items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
           {(Object.keys(PX) as Scale[]).map((s) => (
-            <button key={s} aria-pressed={scale === s} onClick={() => setScale(s)} className={clsx("rounded-md px-3 py-1 text-sm font-semibold", scale === s ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200")}>
+            <button key={s} aria-pressed={scale === s} onClick={() => setScale(s)} className={clsx("h-7 rounded-md px-3 text-sm font-semibold", scale === s ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200")}>
               {SCALE_LABEL[s]}
             </button>
           ))}
         </div>
-        <button onClick={goToday} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400">
+        <button onClick={goToday} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500">
           <CalendarClock className="h-4 w-4" aria-hidden />Today
         </button>
-        <label className="flex items-center gap-2 text-sm text-slate-600">Group by
-          <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)} className={sel}>
+        <div className="flex items-center gap-2">
+          <label htmlFor="gantt-group" className="text-sm text-slate-600 dark:text-slate-400">Group by</label>
+          <InlineSelect id="gantt-group" className="w-36" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
             <option value="status">Status</option>
             <option value="owner">Owner</option>
             <option value="none">Nothing</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-sm text-slate-600">Assigned to
-          <select value={who} onChange={(e) => setWho(e.target.value)} className={sel}>
+          </InlineSelect>
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="gantt-who" className="text-sm text-slate-600 dark:text-slate-400">Assigned to</label>
+          <InlineSelect id="gantt-who" className="w-44" value={who} onChange={(e) => setWho(e.target.value)}>
             <option value="any">Everyone</option>
             <option value="me">Me</option>
             {members.filter((m) => m.uid !== user.uid).map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
-          </select>
+          </InlineSelect>
+        </div>
+        <label className="inline-flex h-9 cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+          <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" />Hide done
         </label>
-        <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} className="rounded border-slate-300 text-brand-600" />Hide done</label>
-        <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={links} onChange={(e) => setLinks(e.target.checked)} className="rounded border-slate-300 text-brand-600" />Show links</label>
+        <label className="inline-flex h-9 cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+          <input type="checkbox" checked={links} onChange={(e) => setLinks(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" />Show links
+        </label>
       </div>
 
       {scheduled.length === 0 ? (
@@ -243,7 +247,7 @@ export function GanttView() {
               <div className="relative border-b border-slate-200 dark:border-slate-800" style={{ height: HEADER_H }}>
                 {header.months.map((m) => (
                   <div key={m.x} className="absolute top-0 h-6 overflow-hidden border-l border-slate-200 px-2 pt-1 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:text-slate-300" style={{ left: m.x, width: m.w }}>
-                    <span className="sticky left-2">{m.label}</span>
+                    <span className="sticky left-2 whitespace-nowrap">{m.w >= 130 ? m.label : m.w >= 44 ? m.label.split(" ")[0].slice(0, 3) : ""}</span>
                   </div>
                 ))}
                 {header.ticks.map((t) => (
