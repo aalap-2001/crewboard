@@ -221,7 +221,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
                         <Avatar name={r.user.displayName} url={r.user.avatarUrl} seed={r.user.uid} />
                         <div className="min-w-0">
                           <p className="truncate font-medium text-slate-900">{r.user.displayName}</p>
-                          <p className="truncate text-xs text-slate-500">{r.user.department || r.user.email}</p>
+                          <p className="truncate text-xs text-slate-500">{r.user.designation || r.user.department || r.user.email}</p>
                         </div>
                       </div>
                     </td>
