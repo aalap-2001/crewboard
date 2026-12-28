@@ -165,7 +165,7 @@ export function BoardCardMenu({ board }: { board: BoardDoc }) {
         }
       >
         <form onSubmit={submitName} className="space-y-4">
-          <TextField label="Board name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus />
+          <TextField label="Board name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" disabled={busy} onClick={() => setDialog(null)}>Cancel</Button>
             <Button type="submit" loading={busy} disabled={!name.trim()}>{dialog === "copy" ? "Copy board" : "Save"}</Button>

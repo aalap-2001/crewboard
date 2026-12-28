@@ -50,7 +50,7 @@ export function NewBoardModal({ open, onClose }: { open: boolean; onClose: () =>
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         {error && <Alert>{error}</Alert>}
         <TextField label="Board name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus />
-        <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} hint="Optional. What this board is for." />
+        <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} hint="What this board is for." />
         <MemberChecklist
           label="Members"
           people={(users ?? []).filter((u) => u.active)}

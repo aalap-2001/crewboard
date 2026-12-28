@@ -156,7 +156,7 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
       <div className="space-y-6" role="tabpanel">
         {canManage && tab === "general" && (
           <form onSubmit={saveDetails} className="space-y-4">
-            <TextField label="Board name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+            <TextField label="Board name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
             <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
             <div className="flex justify-end">
               <Button
