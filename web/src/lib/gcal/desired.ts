@@ -9,7 +9,7 @@ export type GcalCategory = "meetings" | "leave" | "holidays" | "tasks";
 export const CATEGORIES: { id: GcalCategory; label: string; hint: string }[] = [
   { id: "meetings", label: "Huddle meetings", hint: "Events you are invited to in the Huddle calendar, with the call link." },
   { id: "leave", label: "My approved leave and work from home", hint: "Added as all-day events once approved." },
-  { id: "holidays", label: "Holidays and festivals", hint: "From the Updates calendar." },
+  { id: "holidays", label: "Holidays and festivals", hint: "From the Home calendar." },
   { id: "tasks", label: "My task due dates", hint: "Open tasks assigned to you that have a due date." },
 ];
 
