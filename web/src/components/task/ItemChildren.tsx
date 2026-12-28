@@ -13,11 +13,12 @@ import { useBoard } from "@/components/board/BoardContext";
 
 /** What sits inside this item (features in an epic, tasks in a feature, ...), with a quick way to add more. */
 export function ItemChildren({ task, expand }: { task: TaskDoc; expand?: boolean }) {
-  const { user } = useSignedIn();
+  const { user, profile, role } = useSignedIn();
   const { board, tasks, columns, columnsById, usersById, itemHref } = useBoard();
   const toast = useToast();
   const type = itemTypeOf(task);
-  const options = CHILD_TYPES[type];
+  // Epics, features and stories only where an admin allows it. Tasks and bugs are open to everyone.
+  const options = CHILD_TYPES[type].filter((t) => t === "task" || t === "bug" || role === "admin" || !!profile.canCreate?.[t as "epic" | "feature" | "story"]);
   const index = useMemo(() => childrenIndex(tasks), [tasks]);
   const kids = index.get(task.id) ?? [];
   const [childType, setChildType] = useState<ItemType>(options[0] ?? "bug");

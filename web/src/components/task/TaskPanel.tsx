@@ -144,9 +144,12 @@ export function TaskBody({ task, page }: { task: TaskDoc; page?: boolean }) {
             ))}
           </nav>
         )}
-        <TitleEditor task={task} />
+        <div className="flex items-start gap-2">
+          {task.key && <span className="mt-2 shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-sm font-semibold text-slate-700" title="ID">{task.key}</span>}
+          <div className="min-w-0 flex-1"><TitleEditor task={task} /></div>
+        </div>
         <p className="mt-1 px-2 text-xs text-slate-500">
-          {task.key && <span className="font-mono font-semibold text-slate-700">{task.key} · </span>}Created by {name(task.createdBy)} {relativeTime(task.createdAt)} · updated {relativeTime(task.updatedAt)}
+          Created by {name(task.createdBy)} {relativeTime(task.createdAt)} · updated {relativeTime(task.updatedAt)}
         </p>
       </div>
   );
