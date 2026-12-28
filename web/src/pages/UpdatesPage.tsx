@@ -137,7 +137,7 @@ export function UpdatesPage() {
   return (
     <>
       <PageHeader
-        title="Updates"
+        title="Home"
         subtitle={isAdmin ? "Leave, birthdays and holidays for the whole team." : "Your leave, birthdays and holidays."}
         actions={
           <>
@@ -159,12 +159,12 @@ export function UpdatesPage() {
       />
 
       {error ? (
-        <StateMessage icon={AlertTriangle} tone="error" title="Updates couldn't load" body={error} />
+        <StateMessage icon={AlertTriangle} tone="error" title="Home couldn't load" body={error} />
       ) : !leaves || !announcements ? (
         <div className="grid place-items-center py-16"><Spinner /></div>
       ) : view === "requests" ? (
         <div className="space-y-4">
-          <Button variant="secondary" size="sm" icon={ArrowLeft} onClick={() => setView("main")}>Back to Updates</Button>
+          <Button variant="secondary" size="sm" icon={ArrowLeft} onClick={() => setView("main")}>Back to Home</Button>
           {waiting.length > 0 && (
             <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Requests that name you as an approver.">
               <ul className="divide-y divide-slate-200/70">
