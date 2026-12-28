@@ -18,6 +18,7 @@ import { DateButton } from "@/components/DateButton";
 import { ITEM_TYPE_STYLES } from "@/components/ItemType";
 import { useToast } from "@/components/Toast";
 import { Button, SelectField, TextField } from "@/components/ui";
+import { PickerField } from "@/components/ItemPicker";
 import { useBoardsList } from "@/components/tickets/useBoardsList";
 
 type TicketType = Exclude<ItemType, "task">;
@@ -217,17 +218,18 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
               {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </SelectField>
             {canHaveParent(type) && (
-              <SelectField
+              <PickerField
                 className="sm:col-span-2"
                 label={needsParent ? ITEM_TYPE_LABELS[parentType] : "Goes under"}
+                items={candidates}
                 value={parentId}
-                onChange={(e) => setParentId(e.target.value)}
+                onChange={setParentId}
                 required={needsParent}
+                placeholder={needsParent ? `Choose ${parentType === "epic" ? "an epic" : `a ${parentType}`}` : "Nothing, on its own"}
+                emptyLabel={needsParent ? undefined : "Nothing, on its own"}
+                showType={!needsParent}
                 hint={blocked ? `No ${ITEM_TYPE_PLURALS[parentType].toLowerCase()} ${product ? "in this product " : ""}yet. Create ${parentType === "epic" ? "an epic" : `a ${parentType}`} first.` : undefined}
-              >
-                <option value="">{needsParent ? `Choose ${parentType === "epic" ? "an epic" : `a ${parentType}`}` : "Nothing, on its own"}</option>
-                {candidates.map((c) => <option key={c.id} value={c.id}>{needsParent ? "" : `${ITEM_TYPE_LABELS[c.itemType ?? "task"]}: `}{c.title}</option>)}
-              </SelectField>
+              />
             )}
             <SelectField label="Owner" required value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
               {!people.some((p) => p.uid === ownerId) && <option value={ownerId}>You</option>}
