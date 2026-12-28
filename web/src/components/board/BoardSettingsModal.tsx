@@ -128,7 +128,7 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
     void run(
       () => setBoardMembers(user.uid, board.id, board.memberIds.filter((m) => m !== uid)),
       uid === user.uid ? "You left the board" : "Member removed. Their assignments on this board were cleared."
-    ).then(() => uid === user.uid && navigate("/"));
+    ).then(() => uid === user.uid && navigate("/boards"));
   };
 
   const section = "border-t border-slate-200 pt-5";
@@ -270,7 +270,7 @@ export function BoardSettingsModal({ open, onClose }: { open: boolean; onClose: 
                     void run(async () => {
                       await deleteBoard(user.uid, board.id);
                       onClose();
-                      navigate("/");
+                      navigate("/boards");
                     }, `Board “${board.name}” deleted`)
                   }
                 >

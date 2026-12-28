@@ -111,8 +111,8 @@ function AddColumn() {
   );
 }
 
-/** `onlyMine` shows just the tasks assigned to me; the other tasks stay on the board, hidden. */
-export function KanbanBoard({ onlyMine = false }: { onlyMine?: boolean }) {
+/** `assigneeId` shows just that person's tasks (me, or a teammate); the other tasks stay on the board, hidden. */
+export function KanbanBoard({ assigneeId = null }: { assigneeId?: string | null }) {
   const { board, columns, boardTasks: tasks, tasksById, columnsById, canManage } = useBoard();
   const { user } = useSignedIn();
   const toast = useToast();
@@ -238,7 +238,7 @@ export function KanbanBoard({ onlyMine = false }: { onlyMine?: boolean }) {
           {colOrder.map((id) => {
             const c = columnsById.get(id);
             const all = items[id] ?? [];
-            const shown = onlyMine ? all.filter((tid) => tasksById.get(tid)?.assigneeIds.includes(user.uid)) : all;
+            const shown = assigneeId ? all.filter((tid) => tasksById.get(tid)?.assigneeIds.includes(assigneeId)) : all;
             return c ? <ColumnView key={id} column={c} taskIds={shown} allCount={all.length} /> : null;
           })}
         </SortableContext>

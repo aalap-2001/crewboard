@@ -249,7 +249,7 @@ export function ColumnView({ column, taskIds, allCount }: { column: ColumnDoc; t
           })}
           {taskIds.length === 0 && (
             <li className="rounded-xl border border-dashed border-slate-400/70 px-3 py-4 text-center text-xs text-slate-600">
-              {allCount && allCount > taskIds.length ? "None of yours here" : "Drop tasks here"}
+              {allCount && allCount > taskIds.length ? "No matching tasks here" : "Drop tasks here"}
             </li>
           )}
         </ul>
