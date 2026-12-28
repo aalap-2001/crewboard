@@ -136,7 +136,7 @@ export function CelebrationAdmin({ open, onClose, announcements }: { open: boole
           <section className="divide-y divide-slate-200/70">
             <Switch checked={draft.enabled} onChange={(v) => set({ enabled: v })} label="Festival and holiday banners" description="Switch off to stop every festival and holiday banner." />
             <Switch checked={draft.birthdays} onChange={(v) => set({ birthdays: v })} label="Birthday banners" description="Shows on a person's own birthday, with their name." />
-            <Switch checked={draft.calendars.india} onChange={(v) => set({ calendars: { ...draft.calendars, india: v } })} label="Indian festivals" description="Festivals from the festival list on the Updates page." />
+            <Switch checked={draft.calendars.india} onChange={(v) => set({ calendars: { ...draft.calendars, india: v } })} label="Indian festivals" description="Festivals from the festival list on the Home page." />
             <Switch checked={draft.calendars.us} onChange={(v) => set({ calendars: { ...draft.calendars, us: v } })} label="US holidays" description="Good Friday, Halloween, Thanksgiving and Christmas, worked out by OneDesk each year." />
           </section>
 
@@ -223,7 +223,7 @@ export function CelebrationAdmin({ open, onClose, announcements }: { open: boole
                 })}
               </ul>
             ) : (
-              <p className="mt-2 text-sm text-slate-500">No upcoming festivals yet. Add them from Updates, Add +, one by one or from an Excel sheet.</p>
+              <p className="mt-2 text-sm text-slate-500">No upcoming festivals yet. Add them from Home, Add +, one by one or from an Excel sheet.</p>
             )}
           </section>
 
