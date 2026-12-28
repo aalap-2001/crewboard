@@ -151,7 +151,7 @@ export function ChannelDetailsModal({ open, onClose, channel, onLeft }: { open: 
             className="grid gap-3 sm:grid-cols-2"
             onSubmit={(e) => { e.preventDefault(); void run(() => editChannel(channel.id, { name, topic }), () => toast("Saved.", "success")); }}
           >
-            <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
+            <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
             <TextField label="Topic" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={200} />
             <div className="sm:col-span-2"><Button type="submit" size="sm" loading={busy} disabled={!slugChannelName(name)}>Save details</Button></div>
           </form>
