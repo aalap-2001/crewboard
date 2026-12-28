@@ -215,6 +215,7 @@ export function Attachments({ task }: { task: TaskDoc }) {
           <TextField
             label="Link"
             type="url"
+            required
             autoFocus
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -222,7 +223,7 @@ export function Attachments({ task }: { task: TaskDoc }) {
             error={url && !parsed ? "Enter a full link starting with https://" : null}
             hint={source ? `${source} link` : undefined}
           />
-          <TextField label="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} hint="Optional. Defaults to where the link points (e.g. Google Drive)." />
+          <TextField label="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} hint="Defaults to where the link points (e.g. Google Drive)." />
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="secondary" onClick={() => { setAdding(false); setUrl(""); setTitle(""); }}>Cancel</Button>
             <Button size="sm" type="submit" disabled={!parsed}>Add link</Button>

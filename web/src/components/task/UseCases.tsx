@@ -28,7 +28,7 @@ function UseCaseRow({ item, editing, readOnly, onSave, onCancel, onEdit, onRemov
   if (editing) {
     return (
       <li className="space-y-2 rounded-xl border border-brand-300 bg-white p-3">
-        <TextField label="Use case" autoFocus maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. User resets a forgotten password" />
+        <TextField label="Use case" required autoFocus maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. User resets a forgotten password" />
         <div>
           <label className="mb-1.5 block text-sm font-medium text-slate-700">Steps and expected result</label>
           <textarea
