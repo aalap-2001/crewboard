@@ -187,7 +187,7 @@ export function GanttView() {
             </button>
           ))}
         </div>
-        <button onClick={goToday} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500">
+        <button onClick={goToday} className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500">
           <CalendarClock className="h-4 w-4" aria-hidden />Today
         </button>
         <div className="flex items-center gap-2">
