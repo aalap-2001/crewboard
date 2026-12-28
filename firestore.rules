@@ -344,6 +344,12 @@ service cloud.firestore {
         && (!changedKeys().hasAny(['key', 'number'])
             || (isAdmin() && !('key' in resource.data)
                 && changedKeys().hasOnly(['key', 'number', 'updatedBy', 'updatedAt'])
+                && keyOk(request.resource.data))
+            // An admin changes a ticket's type (epic, feature, story or bug): it takes the next ID of its new type.
+            || (isAdmin()
+                && resource.data.get('itemType', 'task') != 'task' && request.resource.data.get('itemType', 'task') != 'task'
+                && changedKeys().hasAll(['itemType', 'key', 'number'])
+                && changedKeys().hasOnly(['itemType', 'parentId', 'key', 'number', 'updatedBy', 'updatedAt'])
                 && keyOk(request.resource.data)))
         // Converting to a ticket: set once, and only to a ticket created from this task in the same write.
         && (!changedKeys().hasAny(['ticketId', 'ticketNumber'])
