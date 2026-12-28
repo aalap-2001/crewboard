@@ -294,9 +294,13 @@ export interface NewTask {
   itemType?: ItemType;
   parentId?: string | null;
   parentTitle?: string;
-  /** Epics, and bugs with no parent, can sit in a product. */
+  /** The product a ticket belongs to (or the label on a task). */
   productId?: string | null;
   productName?: string;
+  /** Tickets (epic, feature, story, bug): the board this is for. */
+  forBoardId?: string | null;
+  /** Who owns it (defaults to the person creating it). */
+  ownerId?: string;
   assigneeIds?: string[];
   dueDate?: string | null;
   description?: string;
@@ -360,9 +364,10 @@ async function commitNewTask(uid: string, t: NewTask, prefix: string, number: nu
     number,
     parentId: t.parentId ?? null,
     ...(t.productId ? { productId: t.productId } : {}),
+    ...(t.forBoardId ? { forBoardId: t.forBoardId } : {}),
     commentCount: 0,
     createdBy: uid,
-    ownerId: uid,
+    ownerId: t.ownerId ?? uid,
     updatedBy: uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -520,7 +525,7 @@ export type TaskPatch = Partial<
   Pick<
     TaskDoc,
     | "columnId" | "position" | "title" | "description" | "priority" | "labelIds" | "dueDate" | "startDate" | "dependsOn"
-    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId" | "productId" | "useCases" | "ownerId"
+    | "assigneeIds" | "mentionedUserIds" | "checklist" | "attachments" | "done" | "itemType" | "parentId" | "productId" | "forBoardId" | "useCases" | "ownerId"
   >
 >;
 

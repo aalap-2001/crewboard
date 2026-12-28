@@ -106,6 +106,8 @@ export interface TaskDoc extends WithId {
   startDate?: string | null;
   /** Tasks on the same board that must be finished before this one. */
   dependsOn?: string[];
+  /** Epics, features, stories and bugs: the board (team) this ticket is for. They never show on that board's lists. */
+  forBoardId?: string | null;
   assigneeIds: string[];
   mentionedUserIds: string[];
   memberIds: string[];

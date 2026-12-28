@@ -17,30 +17,36 @@ export const ITEM_PREFIX: Record<ItemType, string> = { epic: "EP", feature: "FT"
 
 export const itemTypeOf = (t: Pick<TaskDoc, "itemType">): ItemType => t.itemType ?? "task";
 
-/** What an item of this type can sit under: nothing, one type of item, or (bugs) anything. */
-const PARENT_RULE: Record<ItemType, ItemType | "any" | null> = { epic: null, feature: "epic", task: "feature", story: "task", bug: "any" };
+/**
+ * What an item of this type can sit under. Epics, features, stories and bugs are tickets: a feature goes under an
+ * epic and a story under a feature. Bugs can go under anything. A task (everything on a board) can optionally be
+ * "mapped to" any ticket.
+ */
+const PARENT_RULE: Record<ItemType, ItemType | "any" | "ticket" | null> = { epic: null, feature: "epic", task: "ticket", story: "feature", bug: "any" };
 
-/** What can be added inside an item of this type. */
+/** What can be added inside an item of this type (tasks are mapped to a ticket from the task itself). */
 export const CHILD_TYPES: Record<ItemType, ItemType[]> = {
   epic: ["feature", "bug"],
-  feature: ["task", "bug"],
-  task: ["story", "bug"],
+  feature: ["story", "bug"],
+  task: [],
   story: ["bug"],
   bug: [],
 };
 
+/** Epics, features, stories and bugs. Tasks are the work on boards. */
+export const isTicketType = (type: ItemType) => type !== "task";
+
 export const parentRuleOf = (type: ItemType) => PARENT_RULE[type];
 export const canHaveParent = (type: ItemType) => PARENT_RULE[type] !== null;
-/** New features, tasks and stories must be put under something. Epics and bugs don't have to be. */
-export const parentRequired = (type: ItemType) => type === "feature" || type === "task" || type === "story";
+/** New features and stories must be put under something. Epics, bugs and tasks don't have to be. */
+export const parentRequired = (type: ItemType) => type === "feature" || type === "story";
 
 export function isValidParent(type: ItemType, parent: Pick<TaskDoc, "itemType">) {
   const rule = PARENT_RULE[type];
-  return rule === "any" || (rule !== null && itemTypeOf(parent) === rule);
+  if (rule === "any") return true;
+  if (rule === "ticket") return itemTypeOf(parent) !== "task";
+  return rule !== null && itemTypeOf(parent) === rule;
 }
-
-/** Epics, and bugs that aren't under an item, sit straight in a product. The rest belong to one through their parent. */
-export const canHaveProduct = (type: ItemType) => type === "epic" || type === "bug";
 
 /** A story can hold this many use cases (the database rules enforce the same limit). */
 export const MAX_USE_CASES = 30;
