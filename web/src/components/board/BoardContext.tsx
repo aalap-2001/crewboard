@@ -7,7 +7,10 @@ export interface BoardData {
   tasks: TaskDoc[];
   /** What the board and list views show: plain tasks (the shared workspace shows everything). */
   boardTasks: TaskDoc[];
+  /** Includes the tickets (epics, features, stories, bugs) tasks can be mapped to, which are not on the board itself. */
   tasksById: Map<string, TaskDoc>;
+  /** The tickets in the shared workspace (empty on the workspace's own screens, where `tasks` has them all). */
+  tickets: TaskDoc[];
   columnsById: Map<string, ColumnDoc>;
   /** Board members in name order (may include deactivated people). */
   members: UserDoc[];

@@ -51,7 +51,7 @@ function useNarrow() {
 export function GanttView() {
   const { board, columns, columnsById, boardTasks, tasksById, members, usersById } = useBoard();
   const { user } = useSignedIn();
-  const [scale, setScale] = useState<Scale>("week");
+  const [scale, setScale] = useState<Scale>("day");
   const [groupBy, setGroupBy] = useState<GroupBy>("status");
   const [who, setWho] = useState("any");
   const [hideDone, setHideDone] = useState(false);

@@ -154,7 +154,8 @@ export function ColumnPreview({ column, taskIds }: { column: ColumnDoc; taskIds:
   );
 }
 
-export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: string[] }) {
+/** `taskIds` are the tasks shown; `allCount` is how many the list really holds (more when "My tasks" hides the others). */
+export function ColumnView({ column, taskIds, allCount }: { column: ColumnDoc; taskIds: string[]; allCount?: number }) {
   const { board, tasksById, canManage } = useBoard();
   const toast = useToast();
   const [renaming, setRenaming] = useState(false);
@@ -231,7 +232,7 @@ export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: st
         >
           <Plus className="h-4 w-4" />
         </button>
-        <ColumnMenu column={column} taskCount={taskIds.length} canManage={canManage} onRename={() => setRenaming(true)} />
+        <ColumnMenu column={column} taskCount={allCount ?? taskIds.length} canManage={canManage} onRename={() => setRenaming(true)} />
       </header>
 
       {adding && (
@@ -248,7 +249,7 @@ export function ColumnView({ column, taskIds }: { column: ColumnDoc; taskIds: st
           })}
           {taskIds.length === 0 && (
             <li className="rounded-xl border border-dashed border-slate-400/70 px-3 py-4 text-center text-xs text-slate-600">
-              Drop tasks here
+              {allCount && allCount > taskIds.length ? "None of yours here" : "Drop tasks here"}
             </li>
           )}
         </ul>
