@@ -8,6 +8,7 @@ import { useMemberTasks, useProducts } from "@/lib/products";
 import { watchTickets } from "@/lib/tickets";
 import { ITEM_TYPE_PLURALS, ticketKey, type ItemType, type TicketDoc } from "@/lib/types";
 import { TypeBadge } from "@/components/ItemType";
+import { rankOf } from "@/lib/itemSearch";
 
 interface Hit {
   id: string;
@@ -21,24 +22,6 @@ interface Hit {
 }
 
 const GROUP_ORDER = ["Epics", "Features", "Tasks", "Stories", "Bugs", "Tickets", "Products"];
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-
-/** 0 = best. null = no match. IDs match as typed ("EP-3", "ep3"), a bare number matches that number, names match anywhere. */
-function rankOf(needle: string, digits: boolean, key: string, title: string): number | null {
-  const k = norm(key);
-  const n = norm(needle);
-  if (key && n) {
-    if (k === n) return 0;
-    if (digits && key.endsWith(`-${n}`)) return 1;
-    if (k.startsWith(n) && n.length >= 2) return 2;
-  }
-  const t = title.toLowerCase();
-  const q = needle.trim().toLowerCase();
-  if (t.startsWith(q)) return 3;
-  if (t.includes(q)) return 4;
-  return null;
-}
-
 /** One search box for the whole app: type an ID (EP-3, CB-12) or any part of a name. */
 export function GlobalSearch({ hotkey = false, className }: { hotkey?: boolean; className?: string }) {
   const [q, setQ] = useState("");

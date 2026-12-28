@@ -26,7 +26,7 @@ function describe(n: NotificationDoc) {
   return n.source === "comment" ? "mentioned you in a comment on" : "mentioned you in";
 }
 
-/** Where a notification leads: a leave request opens Updates, a ticket its page, anything else the task. */
+/** Where a notification leads: a leave request opens Home, a ticket its page, anything else the task. */
 export function notificationPath(n: NotificationDoc) {
   return n.leaveId || n.punchId ? "/updates" : n.ticketId ? `/tickets/${n.ticketId}` : `/boards/${n.boardId}/tasks/${n.taskId}`;
 }

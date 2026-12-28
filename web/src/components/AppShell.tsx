@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { CalendarDays, CircleCheckBig, LayoutDashboard, LayoutGrid, LogOut, MessagesSquare, UserRound, Users } from "lucide-react";
+import { CircleCheckBig, House, LayoutDashboard, LayoutGrid, LogOut, MessagesSquare, UserRound, Users } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { ROLE_LABELS } from "@/lib/types";
 import { Logo } from "./Logo";
@@ -99,15 +99,12 @@ export function AppShell() {
     if (!wide) document.title = "OneDesk";
   }, [wide, pathname]);
   const nav = [
+    { to: "/updates", label: "Home", icon: House, show: true, match: (p: string) => p === "/" || p.startsWith("/updates") },
     { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, show: role === "admin", match: (p: string) => p.startsWith("/dashboard") },
-    { to: "/boards", label: "Boards", icon: LayoutGrid, show: true, match: (p: string) => p === "/" || p.startsWith("/boards") },
+    { to: "/boards", label: "Boards", icon: LayoutGrid, show: true, match: (p: string) => p.startsWith("/boards") },
     { to: "/my-tasks", label: "Tickets", icon: CircleCheckBig, show: true, match: (p: string) => ["/my-tasks", "/products", "/items", "/tickets"].some((x) => p.startsWith(x)) },
-    { to: "/updates", label: "Updates", icon: CalendarDays, show: true, match: (p: string) => p.startsWith("/updates") },
     { to: "/huddle", label: "Huddle", icon: MessagesSquare, badge: true, show: true, match: (p: string) => p.startsWith("/huddle") },
-  ]
-    .filter((n) => n.show)
-    // People who aren't admins start with Updates; admins keep Dashboard first.
-    .sort((a, b) => (role === "admin" ? 0 : Number(b.to === "/updates") - Number(a.to === "/updates")));
+  ].filter((n) => n.show);
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
     clsx(
