@@ -101,7 +101,7 @@ export function MessagePane({
     setSending(true);
     try {
       stick.current = true;
-      await sendMessage(user.uid, channel.id, body, files);
+      await sendMessage(user.uid, channel, body, files, [...byId.values()]);
       setText("");
       setFiles([]);
     } catch (e) {
