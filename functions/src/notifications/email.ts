@@ -5,16 +5,38 @@ import { appUrl, SMTP_SECRETS } from "../config";
 import { db } from "../lib/firebase";
 import type { LeaveDetails, LeaveDoc, NotificationDoc, UserDoc } from "../lib/types";
 import { sendEmail } from "../email/mailer";
+import { ChatError, chatClean, postToChat } from "./googleChat";
 import { leaveDecisionEmail, leaveRequestEmail, mentionEmail } from "../email/messages";
 import type { RenderedEmail } from "../email/render";
 
-/** The email for a notification, or null when this kind isn't emailed or the person opted out. */
-async function buildEmail(n: NotificationDoc, recipient: UserDoc, actorName: string): Promise<RenderedEmail | null> {
+interface Messages {
+  /** Null when this kind isn't emailed, or the person turned that email off. */
+  email: RenderedEmail | null;
+  /** The same news as a Google Chat message that @mentions the recipient. */
+  chat: string;
+}
+
+const dates = (l: LeaveDoc) => (l.startDate === l.endDate ? l.startDate : `${l.startDate} to ${l.endDate}`);
+
+/** The email and Chat message for a notification, or null when this kind isn't sent or the person opted out. */
+async function buildMessages(n: NotificationDoc, recipient: UserDoc, actorName: string, more = 0): Promise<Messages | null> {
   const name = recipient.displayName;
+  const at = `<users/${recipient.email}>`;
+  const who = `*${chatClean(actorName, 60)}*`;
+
+  if (n.type === "huddle") {
+    // Huddle can be private, so the alert never says what was written, and a private conversation is never named.
+    const url = appUrl("/huddle");
+    const sent = more > 0 ? `sent you ${more + 1} messages` : "sent you a message";
+    if (!n.alsoMentioned) return { email: null, chat: `${at} ${who} ${sent.replace("message", "direct message")} in OneDesk Huddle.\n${url}` };
+    const where = n.boardName === "public" && n.taskTitle ? `*#${chatClean(n.taskTitle, 40)}*` : "a private channel";
+    return { email: null, chat: `${at} ${who} mentioned you in ${where} in OneDesk Huddle.${more > 0 ? ` (${more + 1} times)` : ""}\n${url}` };
+  }
 
   if (n.type === "mentioned" || (n.type === "assigned" && n.alsoMentioned)) {
-    if (!recipient.notificationPrefs?.emailOnMention) return null;
-    return mentionEmail({
+    const url = appUrl(n.ticketId ? `/tickets/${n.ticketId}` : `/boards/${n.boardId}/tasks/${n.taskId}`);
+    // The email follows the person's email setting; Google Chat is how the team asked to be reached, so it always goes.
+    const email = !recipient.notificationPrefs?.emailOnMention ? null : mentionEmail({
       name,
       actorName,
       taskTitle: n.taskTitle,
@@ -22,8 +44,12 @@ async function buildEmail(n: NotificationDoc, recipient: UserDoc, actorName: str
       isTicket: !!n.ticketId,
       snippet: n.snippet,
       inComment: !!n.commentId,
-      url: appUrl(n.ticketId ? `/tickets/${n.ticketId}` : `/boards/${n.boardId}/tasks/${n.taskId}`),
+      url,
     });
+    const what = n.type === "assigned" ? "assigned you and mentioned you in" : n.commentId ? "mentioned you in a comment on" : "mentioned you in";
+    const where = !n.ticketId && n.boardName ? ` (${chatClean(n.boardName, 60)})` : "";
+    const quote = n.snippet ? `\n> ${chatClean(n.snippet)}` : "";
+    return { email, chat: `${at} ${who} ${what} *${chatClean(n.taskTitle, 120)}*${where}${quote}\n${url}` };
   }
 
   if ((n.type === "leave_request" || n.type === "leave_decision") && n.leaveId) {
@@ -37,12 +63,16 @@ async function buildEmail(n: NotificationDoc, recipient: UserDoc, actorName: str
 
     if (n.type === "leave_request") {
       if (leave.status !== "pending") return null; // already withdrawn or decided
-      return leaveRequestEmail({ name, applicantName: actorName, leave, reason: details?.reason ?? "", url });
+      const email = leaveRequestEmail({ name, applicantName: actorName, leave, reason: details?.reason ?? "", url });
+      const kind = `${leave.type}${leave.halfDay ? ", half day" : ""}`;
+      return { email, chat: `${at} ${who} asked for leave: ${dates(leave)} (${chatClean(kind, 40)}). It is waiting for your decision.\n${url}` };
     }
     if (leave.status === "pending") return null;
     // The saved comment belongs to the approve/decline reply, not to a later cancellation.
     const comment = leave.status === "cancelled" ? "" : (details?.decisionComment ?? "");
-    return leaveDecisionEmail({ name, approverName: actorName, leave, decision: leave.status, comment, url });
+    const email = leaveDecisionEmail({ name, approverName: actorName, leave, decision: leave.status, comment, url });
+    const said = comment ? ` > ${chatClean(comment)}` : "";
+    return { email, chat: `${at} ${who} ${chatClean(leave.status, 20)} your leave request for ${dates(leave)}.${said}\n${url}` };
   }
 
   return null;
@@ -56,12 +86,25 @@ export function errorCodes(err: unknown) {
 
 export type DeliveryResult = "sent" | "skipped" | "failed";
 
+/** Which ways to deliver: the email, the Google Chat post, or both. */
+export interface Channels {
+  email: boolean;
+  chat: boolean;
+}
+
 /**
- * Emails one "pending" notification and records the result: @mentions, leave requests (to each
- * approver) and the approver's reply (to the applicant). An address the mail server refuses for good
- * is marked "failed"; any other error is thrown and the notification stays "pending".
+ * Sends one "pending" notification and records the result: @mentions, leave requests (to each
+ * approver) and the approver's reply (to the applicant). It goes by email and, when a Google Chat
+ * space is connected, as an @mention there. Each way is recorded on its own, so a retry never sends
+ * the same thing twice. An address the mail server refuses for good is marked "failed"; any other
+ * error is thrown and the notification stays "pending".
  */
-export async function deliverNotification(ref: DocumentReference): Promise<DeliveryResult> {
+export async function deliverNotification(
+  ref: DocumentReference,
+  via: Channels = { email: true, chat: false },
+  /** For a burst of Huddle messages that is posted as one: how many others it stands for. */
+  more = 0
+): Promise<DeliveryResult> {
   // Read it now: it may have been handled since the caller saw it.
   const n = (await ref.get()).data() as NotificationDoc | undefined;
   if (!n || n.emailStatus !== "pending") return "skipped";
@@ -69,7 +112,28 @@ export async function deliverNotification(ref: DocumentReference): Promise<Deliv
   const [recipientSnap, actorSnap] = await db.getAll(db.doc(`users/${n.recipientId}`), db.doc(`users/${n.actorId}`));
   const recipient = recipientSnap.data() as UserDoc | undefined;
   const actorName = (actorSnap.data() as UserDoc | undefined)?.displayName ?? "A teammate";
-  const email = recipient?.active ? await buildEmail(n, recipient, actorName) : null;
+  const msgs = recipient?.active ? await buildMessages(n, recipient, actorName, more) : null;
+  const email = msgs?.email ?? null;
+
+  // Google Chat first, and written down at once, so a later email problem can't make it post twice.
+  if (msgs && via.chat && !n.chatStatus) {
+    try {
+      await postToChat(msgs.chat);
+      await ref.update({ chatStatus: "sent" });
+    } catch (err) {
+      if (!(err instanceof ChatError) || err.temporary) throw err;
+      logger.error("Google Chat refused the message", { id: ref.id, status: err.status });
+      await ref.update({ chatStatus: "failed" });
+    }
+  }
+
+  // Nothing to email (this kind isn't emailed, or the person turned it off): done. Email switched off for this
+  // run: leave it pending for when it is switched on.
+  if (!email) {
+    await ref.update({ emailStatus: "skipped" });
+    return "skipped";
+  }
+  if (!via.email) return "skipped";
 
   let result: DeliveryResult = "skipped";
   if (recipient && email) {
