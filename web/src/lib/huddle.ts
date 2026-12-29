@@ -222,12 +222,61 @@ export function checkAttachments(files: File[]): string | null {
   return null;
 }
 
-/** Saves a message (with any files) and moves the conversation to the top, in one write. */
-export async function sendMessage(uid: string, channelId: string, body: string, files: File[] = []) {
+const escapeRe = (t: string) => t.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
+
+/** Most Google Chat alerts one message can start. The database counts every lookup in one write, so this stays small. */
+const MAX_ALERTS = 3;
+
+/**
+ * Who gets a Google Chat ping for a message: the other person in a direct message, and in a channel the
+ * members named as "@Full Name" (or "@FirstName" when only one member has that first name).
+ */
+export function alertRecipients(uid: string, channel: ChannelDoc, text: string, people: { uid: string; displayName: string; active: boolean }[]) {
+  const others = channel.memberIds.filter((id) => id !== uid);
+  if (channel.kind === "dm") return others.slice(0, 1).map((id) => ({ id, mention: false }));
+  const lower = text.toLowerCase();
+  const members = others.map((id) => people.find((p) => p.uid === id)).filter((p): p is (typeof people)[number] => !!p?.active && !!p.displayName);
+  const named = (n: string) => new RegExp(`@${escapeRe(n.toLowerCase())}(?![\\p{L}\\p{N}])`, "u").test(lower);
+  return members
+    .filter((p) => {
+      const first = p.displayName.split(/\s+/)[0];
+      const firstIsUnique = members.filter((m) => m.displayName.split(/\s+/)[0].toLowerCase() === first.toLowerCase()).length === 1;
+      return named(p.displayName) || (firstIsUnique && named(first));
+    })
+    .slice(0, MAX_ALERTS)
+    .map((p) => ({ id: p.uid, mention: true }));
+}
+
+/**
+ * Saves a message (with any files) and moves the conversation to the top, in one write. It also leaves a short alert
+ * for each person it is for; the notification job turns those into a Google Chat message, with no message text in it.
+ */
+export async function sendMessage(uid: string, channel: ChannelDoc, body: string, files: File[] = [], people: { uid: string; displayName: string; active: boolean }[] = []) {
+  const channelId = channel.id;
   const problem = checkAttachments(files);
   if (problem) throw new Error(problem);
   const text = body.trim().slice(0, 4000);
   const batch = writeBatch(db);
+  for (const r of alertRecipients(uid, channel, text, people)) {
+    batch.set(doc(collection(db, "notifications")), {
+      recipientId: r.id,
+      type: "huddle",
+      alsoMentioned: r.mention,
+      actorId: uid,
+      taskId: channelId,
+      boardId: "",
+      // A public channel's name may be shown; a direct message or private channel is never named.
+      taskTitle: channel.kind === "channel" && !channel.private ? channel.name.slice(0, 40) : "",
+      boardName: channel.kind === "dm" ? "dm" : channel.private ? "private" : "public",
+      source: "huddle",
+      commentId: null,
+      snippet: "",
+      read: false,
+      readAt: null,
+      emailStatus: "pending",
+      createdAt: serverTimestamp(),
+    });
+  }
   const msgRef = doc(collection(db, "channels", channelId, "messages"));
   const attachments: AttachmentMeta[] = [];
   for (const file of files) {

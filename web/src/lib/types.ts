@@ -208,7 +208,7 @@ export const DEFAULT_COLUMNS: { name: string; isDone: boolean }[] = [
 ];
 
 // ---------- Phase 3: notifications ----------
-export type NotificationType = "assigned" | "mentioned" | "fixed" | "leave_request" | "leave_decision" | "leave_cancel" | "punch_in" | "punch_out";
+export type NotificationType = "assigned" | "mentioned" | "fixed" | "leave_request" | "leave_decision" | "leave_cancel" | "punch_in" | "punch_out" | "huddle";
 
 export interface NotificationDoc extends WithId {
   recipientId: string;
@@ -219,7 +219,7 @@ export interface NotificationDoc extends WithId {
   boardId: string;
   taskTitle: string;
   boardName: string;
-  source: "task" | "description" | "comment" | "checklist" | "ticket" | "leave" | "punch";
+  source: "task" | "description" | "comment" | "checklist" | "ticket" | "leave" | "punch" | "huddle";
   /** Set when the notification is about a ticket (then boardId/taskId are empty). */
   ticketId?: string;
   /** Set when the notification is about a leave request (then boardId/taskId are empty). */

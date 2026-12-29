@@ -860,8 +860,11 @@ export async function deleteComment(uid: string, taskId: string, commentId: stri
 // ======================= notifications =======================
 const notificationsCol = collection(db, "notifications").withConverter(idConverter<NotificationDoc>());
 
-/** Sign-in and sign-out alerts are no longer sent (the Attendance table shows them); old ones are hidden. */
-const isPunchNote = (n: NotificationDoc) => n.type === "punch_in" || n.type === "punch_out";
+/**
+ * Not shown in the bell: sign-in and sign-out alerts (the Attendance table shows them; old ones are hidden) and
+ * Huddle alerts, which exist only to ping Google Chat (Huddle has its own unread badges).
+ */
+const isPunchNote = (n: NotificationDoc) => n.type === "punch_in" || n.type === "punch_out" || n.type === "huddle";
 
 /** Latest notifications for the bell (the recipientId filter is required by the rules). */
 export function watchNotifications(uid: string, max: number, onNext: (n: NotificationDoc[]) => void, onError: OnError): Unsubscribe {
