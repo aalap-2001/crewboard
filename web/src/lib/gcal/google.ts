@@ -87,11 +87,29 @@ export async function revokeToken(token: string) {
 
 export class GoogleAuthError extends Error {}
 
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 async function call<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API}${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
-  });
+  let res: Response | undefined;
+  // Google limits how fast events can be added; when it says "slow down", wait a moment and try again.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    res = await fetch(`${API}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+    });
+    let slow = res.status === 429 || res.status === 503;
+    if (res.status === 403) {
+      try {
+        const j = (await res.clone().json()) as { error?: { errors?: { reason?: string }[] } };
+        slow = /rateLimitExceeded|userRateLimitExceeded|quotaExceeded/i.test(j.error?.errors?.[0]?.reason ?? "");
+      } catch {
+        /* not a rate limit */
+      }
+    }
+    if (!slow || attempt === 4) break;
+    await wait(800 * 2 ** attempt + Math.random() * 400);
+  }
+  if (!res) throw new Error("Google Calendar could not be reached.");
   if (res.status === 204) return undefined as T;
   if (res.status === 401) throw new GoogleAuthError("Google asked you to connect again.");
   if (!res.ok) {
@@ -121,7 +139,6 @@ export interface GEventBody {
   start: GEventTime;
   end: GEventTime;
   colorId?: string;
-  reminders?: { useDefault: boolean };
   extendedProperties?: { private: Record<string, string> };
 }
 export interface GEvent extends GEventBody {

@@ -43,7 +43,8 @@ export function wantedEvents(s: Sources): Wanted[] {
   const to = addDaysISO(s.today, WINDOW_DAYS);
   const out: Wanted[] = [];
   const add = (key: string, body: GEventBody) => {
-    const full: GEventBody = { ...body, reminders: { useDefault: true }, extendedProperties: { private: { onedeskUid: s.uid, onedeskKey: key } } };
+    // No "reminders" field: Google then applies the person's own default reminders, and never rejects the event over them.
+    const full: GEventBody = { ...body, extendedProperties: { private: { onedeskUid: s.uid, onedeskKey: key } } };
     out.push({ key, body: full, hash: JSON.stringify([body.summary, body.description ?? "", body.location ?? "", body.start, body.end, body.colorId ?? ""]) });
   };
 
