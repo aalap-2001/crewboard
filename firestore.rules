@@ -810,9 +810,9 @@ service cloud.firestore {
         && request.resource.data.actorId == request.auth.uid
         && request.resource.data.recipientId is string
         && request.resource.data.recipientId != request.auth.uid
-        && request.resource.data.type in ['assigned', 'mentioned', 'fixed', 'leave_request', 'leave_decision', 'leave_cancel', 'punch_in', 'punch_out']
+        && request.resource.data.type in ['assigned', 'mentioned', 'fixed', 'leave_request', 'leave_decision', 'leave_cancel', 'punch_in', 'punch_out', 'huddle']
         && request.resource.data.alsoMentioned is bool
-        && request.resource.data.source in ['task', 'description', 'comment', 'checklist', 'ticket', 'leave', 'punch']
+        && request.resource.data.source in ['task', 'description', 'comment', 'checklist', 'ticket', 'leave', 'punch', 'huddle']
         && request.resource.data.taskTitle is string && request.resource.data.taskTitle.size() <= 200
         && request.resource.data.boardName is string && request.resource.data.boardName.size() <= 80
         && request.resource.data.snippet is string && request.resource.data.snippet.size() <= 300
@@ -826,8 +826,24 @@ service cloud.firestore {
               && request.resource.data.type in ['assigned', 'mentioned'] && notifyTaskOk(request.resource.data))
             || (('ticketId' in request.resource.data) && notifyTicketOk(request.resource.data))
             || (('leaveId' in request.resource.data) && notifyLeaveOk(request.resource.data))
-            || (('punchId' in request.resource.data) && notifyPunchOk(request.resource.data)));
+            || (('punchId' in request.resource.data) && notifyPunchOk(request.resource.data))
+            || (request.resource.data.type == 'huddle' && notifyHuddleOk(request.resource.data)));
       allow delete: if false;
+    }
+
+    // A Huddle alert (it only pings Google Chat). It must come in the same write as the message it is about,
+    // between two members of that conversation, and it never carries any message text.
+    function notifyHuddleOk(d) {
+      let c = getAfter(/databases/$(database)/documents/channels/$(d.taskId)).data;
+      return d.source == 'huddle'
+        && !('ticketId' in d) && !('leaveId' in d) && !('punchId' in d)
+        && d.taskId is string && d.taskId.size() > 0 && d.taskId.size() <= 128
+        && d.boardId == '' && d.snippet == '' && d.commentId == null
+        && d.taskTitle.size() <= 40
+        && d.boardName == (c.kind == 'dm' ? 'dm' : (c.private ? 'private' : 'public'))
+        && (c.kind == 'channel' && c.private == false || d.taskTitle == '')
+        && c.lastMessageBy == request.auth.uid && c.lastMessageAt == request.time
+        && request.auth.uid in c.memberIds && d.recipientId in c.memberIds;
     }
 
     function notifyTicketOk(d) {
