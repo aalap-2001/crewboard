@@ -127,7 +127,9 @@ export interface ActivityDoc {
 export type NotificationType =
   | "assigned" | "mentioned" | "fixed"
   | "leave_request" | "leave_decision" | "leave_cancel"
-  | "punch_in" | "punch_out";
+  | "punch_in" | "punch_out"
+  /** A message or @mention in Huddle. Only pings Google Chat: it has no text and is never emailed. */
+  | "huddle";
 
 /** /notifications/{id} — created by the web app with the change it's about; recipient may toggle `read`. */
 export interface NotificationDoc {
@@ -140,7 +142,7 @@ export interface NotificationDoc {
   boardId: string;
   taskTitle: string;
   boardName: string;
-  source: "task" | "description" | "comment" | "checklist" | "ticket" | "leave" | "punch";
+  source: "task" | "description" | "comment" | "checklist" | "ticket" | "leave" | "punch" | "huddle";
   /** Set when it's about a ticket (then boardId/taskId are empty). */
   ticketId?: string;
   /** Set when it's about a leave request (then boardId/taskId are empty). */
@@ -153,6 +155,8 @@ export interface NotificationDoc {
   read: boolean;
   readAt: Ts;
   emailStatus: "pending" | "sent" | "skipped" | "failed";
+  /** Set by the server when the Google Chat post for this notification has been handled. */
+  chatStatus?: "sent" | "skipped" | "failed";
   createdAt: Ts;
 }
 
