@@ -1,10 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { searchItems } from "@/lib/itemSearch";
 import { itemTypeOf } from "@/lib/items";
 import type { TaskDoc } from "@/lib/types";
-import { RequiredMark } from "./ui";
+import { RequiredMark, floatingHost } from "./ui";
 import { TypeBadge } from "./ItemType";
 
 interface Row { value: string; item?: TaskDoc; label: string; group?: string }
@@ -164,7 +165,7 @@ export function ItemPicker({
         {label}
       </button>
       <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500 group-focus-within:text-brand-600" aria-hidden />
-      {open && box && (
+      {open && box && createPortal(
         <div
           ref={panel}
           style={{ position: "fixed", left: box.left, width: box.width, top: box.top, bottom: box.bottom, maxHeight: box.maxH }}
@@ -227,7 +228,8 @@ export function ItemPicker({
               })
             )}
           </div>
-        </div>
+        </div>,
+        floatingHost(btn.current)
       )}
     </div>
   );

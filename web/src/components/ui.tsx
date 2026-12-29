@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { Check, ChevronDown, Loader2, type LucideIcon } from "lucide-react";
 
@@ -96,6 +97,21 @@ interface SolidOption { value: string; text: string; disabled: boolean; group?: 
  * truth: the visible button shows its choice, and picking an item sets that select and fires its normal onChange.
  * So `value`, `onChange`, <option>, <optgroup> and components that return options all work as before.
  */
+/**
+ * Where a floating menu should be drawn so the window positions it, not a card around it.
+ * A frosted-glass card (backdrop blur) makes "fixed" mean "relative to the card", which pushed menus out of sight.
+ * Inside a modal window the menu goes into that window, since a modal sits above the rest of the page.
+ */
+export function floatingHost(from: Element | null): Element {
+  let modal: Element | null = null;
+  try {
+    modal = from?.closest("dialog:modal") ?? null;
+  } catch {
+    modal = from?.closest("dialog[open]") ?? null; // an older browser that doesn't know :modal
+  }
+  return modal ?? document.body;
+}
+
 function SolidSelect({ children, id, className, buttonClassName, "aria-label": ariaLabel, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { buttonClassName: string }) {
   const sel = useRef<HTMLSelectElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -219,7 +235,7 @@ function SolidSelect({ children, id, className, buttonClassName, "aria-label": a
       >
         <span className="block min-w-0 flex-1 truncate">{label || "\u00a0"}</span>
       </button>
-      {open && box && (
+      {open && box && createPortal(
         <div
           ref={panel}
           id={listId}
@@ -255,7 +271,8 @@ function SolidSelect({ children, id, className, buttonClassName, "aria-label": a
               </div>
             );
           })}
-        </div>
+        </div>,
+        floatingHost(btn.current)
       )}
     </div>
   );
