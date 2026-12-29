@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { Check, Plus, Tag, UserPlus, UserX } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
@@ -6,6 +6,8 @@ import type { LabelColor, TaskDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { LabelChip, LABEL_CLASSES } from "@/components/chips";
 import { Popover } from "@/components/Popover";
+import { Modal } from "@/components/Modal";
+import { Button } from "@/components/ui";
 import { useBoard } from "@/components/board/BoardContext";
 import { ColorPicker, useLabelActions } from "@/components/board/BoardSettingsModal";
 import { useTaskUpdate } from "./useTaskUpdate";
@@ -13,11 +15,65 @@ import { useTaskUpdate } from "./useTaskUpdate";
 const pillBtn =
   "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800";
 
+/** Lists the people on a task and lets you tick the ones to take off it. */
+function UnassignModal({ task, open, onClose }: { task: TaskDoc; open: boolean; onClose: () => void }) {
+  const { usersById } = useBoard();
+  const save = useTaskUpdate(task.id);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  // Each time it opens: nothing ticked, unless there is only one person.
+  useEffect(() => {
+    if (open) setPicked(new Set(task.assigneeIds.length === 1 ? task.assigneeIds : []));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const flip = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const all = task.assigneeIds.length > 0 && task.assigneeIds.every((id) => picked.has(id));
+  const submit = async () => {
+    setBusy(true);
+    const ok = await save({ assigneeIds: task.assigneeIds.filter((id) => !picked.has(id)) });
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Unassign"
+      description="Tick the people to take off this one. The others stay assigned."
+      footer={<><Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void submit()} loading={busy} disabled={picked.size === 0}>{picked.size > 1 ? `Unassign ${picked.size} people` : "Unassign"}</Button></>}
+    >
+      <ul className="space-y-1">
+        {task.assigneeIds.length > 1 && (
+          <li>
+            <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
+              <input type="checkbox" checked={all} onChange={() => setPicked(all ? new Set() : new Set(task.assigneeIds))} className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+              Select everyone
+            </label>
+          </li>
+        )}
+        {task.assigneeIds.map((id) => {
+          const u = usersById.get(id);
+          return (
+            <li key={id}>
+              <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm hover:bg-slate-50">
+                <input type="checkbox" checked={picked.has(id)} onChange={() => flip(id)} className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+                <Avatar name={u?.displayName ?? "?"} url={u?.avatarUrl} seed={id} size="sm" />
+                <span className="min-w-0 flex-1 truncate">{u?.displayName ?? "Former teammate"}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </Modal>
+  );
+}
+
 export function AssigneePicker({ task }: { task: TaskDoc }) {
   const { members, usersById } = useBoard();
   const { user } = useSignedIn();
   const save = useTaskUpdate(task.id);
   const [q, setQ] = useState("");
+  const [unassigning, setUnassigning] = useState(false);
   const toggle = (uid: string) =>
     void save({ assigneeIds: task.assigneeIds.includes(uid) ? task.assigneeIds.filter((x) => x !== uid) : [...task.assigneeIds, uid] });
   const options = members.filter((m) => m.active && (!q || m.displayName.toLowerCase().includes(q.toLowerCase())));
@@ -78,10 +134,11 @@ export function AssigneePicker({ task }: { task: TaskDoc }) {
         </button>
       )}
       {task.assigneeIds.length > 0 && (
-        <button type="button" className={clsx(pillBtn, "whitespace-nowrap")} onClick={() => void save({ assigneeIds: [] })}>
+        <button type="button" className={clsx(pillBtn, "whitespace-nowrap")} onClick={() => setUnassigning(true)}>
           <UserX className="h-4 w-4" aria-hidden /> Unassign
         </button>
       )}
+      <UnassignModal task={task} open={unassigning} onClose={() => setUnassigning(false)} />
     </div>
   );
 }
