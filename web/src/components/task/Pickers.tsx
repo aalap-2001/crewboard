@@ -1,6 +1,6 @@
 import { useState } from "react";
 import clsx from "clsx";
-import { Check, Plus, Tag, UserPlus } from "lucide-react";
+import { Check, Plus, Tag, UserPlus, UserX } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import type { LabelColor, TaskDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
@@ -73,8 +73,13 @@ export function AssigneePicker({ task }: { task: TaskDoc }) {
         )}
       </Popover>
       {!task.assigneeIds.includes(user.uid) && (
-        <button type="button" className={clsx(pillBtn, "text-brand-700 dark:text-brand-300")} onClick={() => void save({ assigneeIds: [...task.assigneeIds, user.uid] })}>
+        <button type="button" className={clsx(pillBtn, "whitespace-nowrap text-brand-700 dark:text-brand-300")} onClick={() => void save({ assigneeIds: [...task.assigneeIds, user.uid] })}>
           Assign to me
+        </button>
+      )}
+      {task.assigneeIds.length > 0 && (
+        <button type="button" className={clsx(pillBtn, "whitespace-nowrap")} onClick={() => void save({ assigneeIds: [] })}>
+          <UserX className="h-4 w-4" aria-hidden /> Unassign
         </button>
       )}
     </div>
