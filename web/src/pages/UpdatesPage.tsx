@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { downloadAnnouncementsXlsx, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
+import { downloadAnnouncementsPdf, downloadAnnouncementsXlsx, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { PLACE_LABELS, dayRecord, formatWorked, openSession, punch, sessionsOf, watchPunches, type PunchDoc, type PunchPlace } from "@/lib/punches";
@@ -150,6 +150,7 @@ export function UpdatesPage() {
     [leaves, today]
   );
   const downloadHolidays = () => void downloadAnnouncementsXlsx(announcements ?? [], { holidaysOnly: true }).catch((e) => toast(errorMessage(e), "error"));
+  const downloadHolidaysPdf = () => void downloadAnnouncementsPdf(announcements ?? [], { holidaysOnly: true }).catch((e) => toast(errorMessage(e), "error"));
 
   return (
     <>
@@ -244,6 +245,7 @@ export function UpdatesPage() {
                 action={
                   <div className="flex shrink-0 items-center gap-1.5">
                     <Button variant="secondary" size="sm" icon={Download} onClick={downloadHolidays}>Holidays</Button>
+                    <Button variant="secondary" size="sm" icon={Download} onClick={downloadHolidaysPdf}>PDF</Button>
                     <GoogleCalendarButton />
                     {isAdmin && <Button variant="secondary" size="sm" onClick={() => setManaging(true)}>Add +</Button>}
                   </div>
