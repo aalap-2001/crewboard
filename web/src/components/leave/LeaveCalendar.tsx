@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, Home } from "lucide-react";
+import { Link } from "react-router-dom";
+import { CalendarClock, ChevronLeft, ChevronRight, Home, Video } from "lucide-react";
 import { BIRTHDAY_LEFT, BIRTHDAY_RIGHT, festivalEmoji } from "@/lib/festivals";
 import { todayISO } from "@/lib/dates";
 import { firstName } from "@/lib/format";
+import { meetingTime, useMeetings, type Meeting } from "@/lib/gcal/meetings";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { Avatar } from "../Avatar";
@@ -12,7 +14,7 @@ import { Button } from "../ui";
 const pad = (n: number) => String(n).padStart(2, "0");
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** A month at a glance: who is on leave, holidays and birthdays. Approved leave is solid; waiting requests are dashed. */
+/** A month at a glance: who is on leave, holidays, birthdays and your own meetings. Approved leave is solid; waiting requests are dashed. */
 export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; announcements: AnnouncementDoc[] }) {
   const { byId } = useUsers();
   const today = todayISO();
@@ -55,6 +57,16 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
     return { cells, perDay };
   }, [ym, y, m, leaves, announcements, byId]);
 
+  // The month on screen, plus today for the list underneath.
+  const monthEnd = `${ym}-${pad(new Date(y, m, 0).getDate())}`;
+  const { meetings, error } = useMeetings(today < `${ym}-01` ? today : `${ym}-01`, today > monthEnd ? today : monthEnd);
+  const meetingsOn = useMemo(() => {
+    const by = new Map<string, Meeting[]>();
+    for (const x of meetings) by.set(x.day, [...(by.get(x.day) ?? []), x]);
+    return by;
+  }, [meetings]);
+  const todays = meetingsOn.get(today) ?? [];
+
   const title = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
   return (
@@ -83,6 +95,7 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
             const isToday = iso === today;
             const shown = info.away.slice(0, 3);
             const homeShown = info.wfh.slice(0, 2);
+            const met = meetingsOn.get(iso) ?? [];
             return (
               <div key={iso} className={clsx("min-h-[3.4rem] p-1 text-[10px] leading-tight", sunday ? "bg-slate-100/80" : "bg-white/80", info.holidays.length > 0 && "bg-amber-50/80")}>
                 <span className={clsx("mb-0.5 grid h-4 w-4 place-items-center rounded-full text-[11px] font-semibold", isToday ? "bg-brand-600 text-white" : "text-slate-600")}>
@@ -108,6 +121,15 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
                       <span className="shrink-0 text-xs leading-none" aria-hidden>{BIRTHDAY_RIGHT}</span>
                     </p>
                   ))}
+                  {met.slice(0, 2).map((x) => (
+                    <p key={x.id} className="flex items-center gap-1 rounded bg-brand-50 px-1 font-medium text-brand-800" title={`${meetingTime(x)} ${x.title}`}>
+                      <CalendarClock className="h-3 w-3 shrink-0" aria-hidden />
+                      <span className="truncate">{x.title}</span>
+                    </p>
+                  ))}
+                  {met.length > 2 && (
+                    <p className="text-slate-500" title={met.slice(2).map((x) => `${meetingTime(x)} ${x.title}`).join("\n")}>+{met.length - 2} {met.length === 3 ? "meeting" : "meetings"}</p>
+                  )}
                   {homeShown.map((a, k) => (
                     <p
                       key={`w${k}`}
@@ -148,6 +170,27 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
           })}
         </div>
       </div>
+      {error && <p className="px-4 pb-2 text-xs text-red-600" role="alert">{error}</p>}
+      {todays.length > 0 && (
+        <section className="border-t border-slate-200/70 px-4 py-3" aria-label="Your meetings today">
+          <h3 className="text-sm font-semibold text-slate-900">Your meetings today</h3>
+          <ul className="mt-1.5 max-h-44 divide-y divide-slate-200/70 overflow-y-auto">
+            {todays.map((x) => (
+              <li key={x.id} className="flex items-center gap-3 py-1.5 text-sm">
+                <span className="w-36 shrink-0 text-xs font-medium tabular-nums text-slate-500">{meetingTime(x)}</span>
+                <span className="min-w-0 flex-1 truncate font-medium text-slate-800" title={x.title}>{x.title}</span>
+                {x.joinUrl ? (
+                  <a href={x.joinUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"><Video className="h-3.5 w-3.5" aria-hidden />Join</a>
+                ) : x.source === "huddle" ? (
+                  <Link to="/huddle/calendar" className="shrink-0 text-xs font-semibold text-brand-700 hover:underline">Open</Link>
+                ) : x.openUrl ? (
+                  <a href={x.openUrl} target="_blank" rel="noreferrer" className="shrink-0 text-xs font-semibold text-brand-700 hover:underline">Open</a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
