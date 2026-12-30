@@ -267,6 +267,56 @@ export async function downloadAnnouncementsXlsx(source: AnnouncementDoc[], opts:
   }).toFile(full ? `OneDesk - Holiday calendar ${title} with festivals and birthdays.xlsx` : `OneDesk - Holiday calendar ${title}.xlsx`);
 }
 
+/**
+ * The same calendar as a PDF, in the company layout: a title with the year, then a block per kind with Sl. No, Date, Day
+ * and the name, and the optional holiday policy under the tables. Uploading this PDF reads it back.
+ */
+export async function downloadAnnouncementsPdf(source: AnnouncementDoc[], opts: { holidaysOnly?: boolean } = {}) {
+  const { buildPdf, downloadPdf } = await import("./pdfWrite");
+  const now = new Date();
+  const upcomingYear = now.getMonth() >= 9 ? now.getFullYear() + 1 : now.getFullYear();
+  const full = !opts.holidaysOnly;
+  const pick = (kind: string) => source.filter((a) => a.kind === kind).sort((a, b) => (a.kind === "birthday" ? a.month - b.month || a.day - b.day : a.date.localeCompare(b.date)) || a.name.localeCompare(b.name));
+  const holidays = pick("holiday");
+  const optional = pick("optional");
+  const festivals = full ? pick("festival") : [];
+  const birthdays = full ? pick("birthday") : [];
+  const years = [...new Set([...holidays, ...optional, ...festivals].map((a) => a.date.slice(0, 4)))].sort();
+  const sheetYear = years.length ? years : [String(upcomingYear)];
+  const title = sheetYear.length === 1 ? sheetYear[0] : `${sheetYear[0]} to ${sheetYear[sheetYear.length - 1]}`;
+  const multi = sheetYear.length > 1;
+  const label = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    const mon = MONTHS[m - 1];
+    return `${pad(d)} ${mon[0].toUpperCase()}${mon.slice(1)}${multi ? ` ${y}` : ""}`;
+  };
+  const table = (banner: string, list: AnnouncementDoc[], nameHeader: string) => ({
+    banner: `${banner} (${list.length})`,
+    headers: ["Sl. No", "Date", "Day", nameHeader],
+    rows: list.map((a, i) => {
+      const iso = a.kind === "birthday" ? `${sheetYear[0]}-${pad(a.month)}-${pad(a.day)}` : a.date;
+      return [String(i + 1), a.kind === "birthday" ? label(iso).slice(0, 6) : label(iso), a.kind === "birthday" ? "-" : weekdayOf(iso), a.name];
+    }),
+  });
+  const plural = optional.length === 1 ? "holiday" : "holidays";
+  const intro = full
+    ? "Holidays, optional holidays, festivals and birthdays."
+    : `The list includes ${holidays.length} company holidays and ${optional.length} optional ${plural} that employees may avail from the approved optional holiday options.`;
+  const blocks = [table("Holidays", holidays, full ? "Name" : "Holiday"), table("Optional", optional, full ? "Name" : "Holiday")];
+  if (festivals.length) blocks.push(table("Festivals", festivals, "Name"));
+  if (birthdays.length) blocks.push(table("Birthdays", birthdays, "Name"));
+  const footnotes = optional.length
+    ? [
+        "Optional holiday policy",
+        `- Employee is eligible to avail ONE Optional Holiday during the calendar year ${sheetYear[0]} from the approved options listed above.`,
+        "- The Optional Holiday must be applied for and approved in advance by the employee's Reporting Manager.",
+        "- Approval will be subject to team requirements, business continuity, and workload considerations.",
+        "- Employees are requested to plan and apply for the Optional Holiday sufficiently in advance.",
+      ]
+    : [];
+  downloadPdf(buildPdf({ title: `Holiday calendar | ${title}`, intro, blocks, footnotes }), full ? `OneDesk - Holiday calendar ${title} with festivals and birthdays.pdf` : `OneDesk - Holiday calendar ${title}.pdf`);
+}
+
 // Column titles people actually use, compared without spaces, capitals or punctuation.
 const COLUMN_NAMES = {
   name: ["name", "festival", "festivalname", "holiday", "holidayname", "occasion", "event", "eventname", "title", "person", "employee", "employeename", "celebration", "festivals", "festivalsholidays"],
@@ -293,15 +343,22 @@ function findColumns(row: unknown[]) {
 const MAX_DAYS = 14;
 
 /**
- * Reads an uploaded sheet. The columns can be in any order and use common titles (Type, Name or Festival or Holiday or
+ * Reads an uploaded Excel sheet or PDF. The columns can be in any order and use common titles (Type, Name or Festival or Holiday or
  * Occasion, Date or Start date, End date, Note or Remarks). Type may be missing: such rows are festivals. A festival can
  * run over several days (an End date, or a range in the date cell). Nothing is saved until importAnnouncements().
  */
 export async function planAnnouncementsImport(file: File): Promise<AnnouncementPlan> {
-  const { readSheet } = await import("read-excel-file/browser");
-  const rows = (await readSheet(file)) as unknown[][];
+  const isPdf = /\.pdf$/i.test(file.name) || file.type === "application/pdf";
+  let rows: unknown[][];
+  if (isPdf) {
+    const { readPdfRows } = await import("./pdfText");
+    rows = await readPdfRows(file);
+  } else {
+    const { readSheet } = await import("read-excel-file/browser");
+    rows = (await readSheet(file)) as unknown[][];
+  }
   const empty = (warning: string): AnnouncementPlan => ({ entries: [], warnings: [warning], skipped: 0, looks: [] });
-  if (!rows.length) return empty("The file is empty.");
+  if (!rows.length) return empty(isPdf ? "No text was found in the PDF. A scanned picture can't be read; upload the Excel sheet instead." : "The file is empty.");
   let headerAt = -1;
   let cols = findColumns(rows[0]);
   for (let r = 0; r < Math.min(rows.length, 14); r++) {
@@ -345,6 +402,8 @@ export async function planAnnouncementsImport(file: File): Promise<AnnouncementP
       section = banner;
       continue;
     }
+    // In a PDF, the paragraphs under the tables (policy, address) are not rows of the calendar.
+    if (isPdf && row.filter((v) => str(v)).length < 3) continue;
     // A column-title row repeated further down.
     if (COLUMN_NAMES.name.includes(headerKey(row[cols.name]) as never) && COLUMN_NAMES.date.includes(headerKey(row[cols.date]) as never)) continue;
     const name = str(row[cols.name]);
