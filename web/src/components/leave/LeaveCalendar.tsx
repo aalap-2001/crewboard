@@ -3,16 +3,30 @@ import clsx from "clsx";
 import { Link } from "react-router-dom";
 import { CalendarClock, ChevronLeft, ChevronRight, Home, Video } from "lucide-react";
 import { BIRTHDAY_LEFT, BIRTHDAY_RIGHT, festivalEmoji } from "@/lib/festivals";
-import { todayISO } from "@/lib/dates";
+import { formatDate, todayISO } from "@/lib/dates";
 import { firstName } from "@/lib/format";
 import { meetingTime, useMeetings, type Meeting } from "@/lib/gcal/meetings";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { Avatar } from "../Avatar";
+import { HoverCard } from "../HoverCard";
+import { MeetingDetails, MeetingList } from "../MeetingDetails";
 import { Button } from "../ui";
 
 const pad = (n: number) => String(n).padStart(2, "0");
+const weekday = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-US", { weekday: "long" });
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** The card for a holiday, birthday or someone's day away. */
+function DayDetails({ title, lines, note }: { title: string; lines: string[]; note?: string }) {
+  return (
+    <div className="space-y-1">
+      <p className="break-words text-sm font-semibold text-slate-900">{title}</p>
+      {lines.map((l) => <p key={l} className="text-xs text-slate-600">{l}</p>)}
+      {note && <p className="border-t border-slate-100 pt-2 text-xs text-slate-700">{note}</p>}
+    </div>
+  );
+}
 
 /** A month at a glance: who is on leave, holidays, birthdays and your own meetings. Approved leave is solid; waiting requests are dashed. */
 export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; announcements: AnnouncementDoc[] }) {
@@ -33,19 +47,19 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
     const cells: (string | null)[] = [...Array(offset).fill(null), ...days];
     while (cells.length % 7) cells.push(null);
 
-    type Person = { uid: string; name: string; full: string; avatarUrl: string | null; pending: boolean };
-    const perDay = new Map<string, { holidays: string[]; optional: string[]; birthdays: string[]; away: Person[]; wfh: Person[] }>();
+    type Person = { uid: string; name: string; full: string; avatarUrl: string | null; pending: boolean; days: string };
+    const perDay = new Map<string, { holidays: AnnouncementDoc[]; optional: AnnouncementDoc[]; birthdays: AnnouncementDoc[]; away: Person[]; wfh: Person[] }>();
     const personOf = (l: LeaveDoc): Person => {
       const u = byId.get(l.applicantId);
       const full = u?.displayName ?? "Someone";
-      return { uid: l.applicantId, name: firstName(full), full, avatarUrl: u?.avatarUrl ?? null, pending: l.status === "pending" };
+      return { uid: l.applicantId, name: firstName(full), full, avatarUrl: u?.avatarUrl ?? null, pending: l.status === "pending", days: l.startDate === l.endDate ? formatDate(l.startDate) + (l.halfDay ? " (half day)" : "") : `${formatDate(l.startDate)} to ${formatDate(l.endDate)}` };
     };
     for (const iso of days) {
       const day = Number(iso.slice(8));
       perDay.set(iso, {
-        holidays: announcements.filter((a) => a.kind === "holiday" && a.date === iso).map((a) => a.name),
-        optional: announcements.filter((a) => a.kind === "optional" && a.date === iso).map((a) => a.name),
-        birthdays: announcements.filter((a) => a.kind === "birthday" && a.month === m && a.day === day).map((a) => a.name),
+        holidays: announcements.filter((a) => a.kind === "holiday" && a.date === iso),
+        optional: announcements.filter((a) => a.kind === "optional" && a.date === iso),
+        birthdays: announcements.filter((a) => a.kind === "birthday" && a.month === m && a.day === day),
         away: leaves
           .filter((l) => l.type !== "wfh" && (l.status === "approved" || l.status === "pending") && l.startDate <= iso && iso <= l.endDate)
           .map(personOf),
@@ -103,42 +117,44 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
                 </span>
                 <div className="space-y-0.5">
                   {info.holidays.map((h) => (
-                    <p key={h} className="flex items-center gap-1 font-semibold text-amber-800" title={h}>
-                      <span className="shrink-0 text-xs leading-none" aria-hidden>{festivalEmoji(h)}</span>
-                      <span className="truncate">{h}</span>
-                    </p>
+                    <HoverCard key={h.id} focusable label={h.name} card={<DayDetails title={`${festivalEmoji(h.name)} ${h.name}`} lines={[`${weekday(iso)}, ${formatDate(iso)}`, "Company holiday"]} note={h.note} />} className="flex items-center gap-1 font-semibold text-amber-800">
+                      <span className="shrink-0 text-xs leading-none" aria-hidden>{festivalEmoji(h.name)}</span>
+                      <span className="truncate">{h.name}</span>
+                    </HoverCard>
                   ))}
                   {info.optional.map((h) => (
-                    <p key={h} className="flex items-center gap-1 font-semibold text-sky-700" title={`${h} (optional holiday)`}>
-                      <span className="shrink-0 text-xs leading-none" aria-hidden>{festivalEmoji(h)}</span>
-                      <span className="truncate">{h} (optional)</span>
-                    </p>
+                    <HoverCard key={h.id} focusable label={`${h.name} (optional holiday)`} card={<DayDetails title={`${festivalEmoji(h.name)} ${h.name}`} lines={[`${weekday(iso)}, ${formatDate(iso)}`, "Optional holiday. Each person can take one a year."]} note={h.note} />} className="flex items-center gap-1 font-semibold text-sky-700">
+                      <span className="shrink-0 text-xs leading-none" aria-hidden>{festivalEmoji(h.name)}</span>
+                      <span className="truncate">{h.name} (optional)</span>
+                    </HoverCard>
                   ))}
                   {info.birthdays.map((b) => (
-                    <p key={b} className="flex items-center gap-1 truncate font-medium text-pink-700" title={`${b}'s birthday`}>
+                    <HoverCard key={b.id} focusable label={`${b.name}'s birthday`} card={<DayDetails title={`${BIRTHDAY_LEFT} ${b.name}'s birthday`} lines={[`${weekday(iso)}, ${formatDate(iso)}`]} note={b.note} />} className="flex items-center gap-1 truncate font-medium text-pink-700">
                       <span className="shrink-0 text-xs leading-none" aria-hidden>{BIRTHDAY_LEFT}</span>
-                      <span className="truncate">{firstName(b)}</span>
+                      <span className="truncate">{firstName(b.name)}</span>
                       <span className="shrink-0 text-xs leading-none" aria-hidden>{BIRTHDAY_RIGHT}</span>
-                    </p>
+                    </HoverCard>
                   ))}
                   {met.slice(0, 2).map((x) => (
-                    <p key={x.id} className="flex items-center gap-1 rounded bg-brand-50 px-1 font-medium text-brand-800" title={`${meetingTime(x)} ${x.title}`}>
+                    <HoverCard key={x.id} focusable label={`${meetingTime(x)} ${x.title}`} card={<MeetingDetails meeting={x} />} className="flex items-center gap-1 rounded bg-brand-50 px-1 font-medium text-brand-800 hover:bg-brand-100">
                       <CalendarClock className="h-3 w-3 shrink-0" aria-hidden />
                       <span className="truncate">{x.title}</span>
-                    </p>
+                    </HoverCard>
                   ))}
                   {met.length > 2 && (
-                    <p className="text-slate-500" title={met.slice(2).map((x) => `${meetingTime(x)} ${x.title}`).join("\n")}>+{met.length - 2} {met.length === 3 ? "meeting" : "meetings"}</p>
+                    <HoverCard focusable label={`${met.length - 2} more`} card={<MeetingList meetings={met.slice(2)} />} className="block text-slate-500 hover:text-slate-800">+{met.length - 2} {met.length === 3 ? "meeting" : "meetings"}</HoverCard>
                   )}
                   {homeShown.map((a, k) => (
-                    <p
+                    <HoverCard
                       key={`w${k}`}
+                      focusable
+                      label={`${a.full} works from home`}
+                      card={<DayDetails title={a.full} lines={["Works from home", a.days, ...(a.pending ? ["Waiting for approval"] : [])]} />}
                       className={clsx("flex items-center gap-1 truncate font-medium text-teal-700", a.pending && "opacity-70")}
-                      title={a.pending ? `${a.full} works from home (waiting for approval)` : `${a.full} works from home`}
                     >
                       <Home className="h-3 w-3 shrink-0" aria-hidden />
                       <span className="truncate">{a.name}</span>
-                    </p>
+                    </HoverCard>
                   ))}
                   {info.wfh.length > homeShown.length && (
                     <p className="text-slate-500" title={info.wfh.map((a) => a.full).join(", ")}>+{info.wfh.length - homeShown.length} at home</p>
@@ -147,16 +163,18 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
                     // Round photos show who is on leave. A solid ring is approved leave; a dashed ring is still waiting for approval.
                     <div className="flex flex-wrap items-center gap-1 pt-0.5">
                       {shown.map((a, k) => (
-                        <span
+                        <HoverCard
                           key={k}
-                          title={a.pending ? `${a.full} (waiting for approval)` : `${a.full} is on leave`}
+                          focusable
+                          label={`${a.full} is on leave`}
+                          card={<DayDetails title={a.full} lines={["On leave", a.days, ...(a.pending ? ["Waiting for approval"] : [])]} />}
                           className={clsx(
                             "inline-grid rounded-full p-px",
                             a.pending ? "border border-dashed border-brand-400 opacity-70" : "ring-2 ring-brand-500"
                           )}
                         >
                           <Avatar name={a.full} url={a.avatarUrl} seed={a.uid} size="xs" />
-                        </span>
+                        </HoverCard>
                       ))}
                       {info.away.length > shown.length && (
                         <span className="text-slate-500" title={info.away.map((a) => a.full).join(", ")}>+{info.away.length - shown.length}</span>
@@ -178,7 +196,7 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
             {todays.map((x) => (
               <li key={x.id} className="flex items-center gap-3 py-1.5 text-sm">
                 <span className="w-36 shrink-0 text-xs font-medium tabular-nums text-slate-500">{meetingTime(x)}</span>
-                <span className="min-w-0 flex-1 truncate font-medium text-slate-800" title={x.title}>{x.title}</span>
+                <HoverCard focusable label={x.title} card={<MeetingDetails meeting={x} />} className="min-w-0 flex-1 truncate font-medium text-slate-800">{x.title}</HoverCard>
                 {x.joinUrl ? (
                   <a href={x.joinUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"><Video className="h-3.5 w-3.5" aria-hidden />Join</a>
                 ) : x.source === "huddle" ? (

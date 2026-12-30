@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Megaphone, Trash2, Users } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
+import { upcoming } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
+import { BIRTHDAY_LEFT } from "@/lib/festivals";
+import { firstName } from "@/lib/format";
 import { NOTICE_DEFAULT_HOURS, NOTICE_MAX_DAYS, deleteNotice, isLive, postNotice, setCanAnnounce, watchNotices } from "@/lib/notices";
 import { useUsers } from "@/lib/users";
-import type { NoticeDoc } from "@/lib/types";
+import type { AnnouncementDoc, NoticeDoc } from "@/lib/types";
 import { Avatar } from "../Avatar";
 import { Modal } from "../Modal";
 import { useToast } from "../Toast";
@@ -14,8 +17,11 @@ const when = (d: Date) => d.toLocaleString("en-US", { month: "short", day: "nume
 /** The value a datetime-local box wants: local time, no seconds. */
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-/** Live announcements for everyone, with a Post button for people allowed to, and a "Who can post" switchboard for admins. */
-export function NoticeBoard() {
+/**
+ * Live announcements for everyone, and a birthday post on the day itself. People who only read it see it as their "Feed";
+ * people allowed to post keep the Post button, and admins the "Who can post" switchboard.
+ */
+export function NoticeBoard({ announcements }: { announcements: AnnouncementDoc[] }) {
   const { user, profile, role } = useSignedIn();
   const { users } = useUsers();
   const toast = useToast();
@@ -33,8 +39,11 @@ export function NoticeBoard() {
     return () => window.clearInterval(t);
   }, []);
   const live = useMemo(() => (notices ?? []).filter((n) => isLive(n, now)), [notices, now]);
-
-  if (!canPost && live.length === 0) return null;
+  // Worked out from the birthday list each time, so nothing is posted or stored and it is gone the next day.
+  const today = new Date(now).toLocaleDateString("en-CA");
+  const birthdays = useMemo(() => upcoming(announcements.filter((a) => a.kind === "birthday"), today, 0), [announcements, today]);
+  const empty = live.length === 0 && birthdays.length === 0;
+  const heading = canPost ? "Announcements" : "Feed";
 
   const remove = async (n: NoticeDoc) => {
     try {
@@ -46,18 +55,40 @@ export function NoticeBoard() {
   };
 
   return (
-    <section aria-label="Announcements" className="surface overflow-hidden rounded-2xl ring-1 ring-brand-200">
+    <section aria-label={heading} className="surface overflow-hidden rounded-2xl ring-1 ring-brand-200">
       <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 px-4 py-2.5">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Megaphone className="h-4 w-4 text-brand-600" aria-hidden />Announcements</h2>
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Megaphone className="h-4 w-4 text-brand-600" aria-hidden />{heading}</h2>
         <div className="flex items-center gap-1.5">
           {isAdmin && <Button variant="secondary" size="sm" icon={Users} onClick={() => setManaging(true)}>Who can post</Button>}
           {canPost && <Button size="sm" onClick={() => setPosting(true)}>Post</Button>}
         </div>
       </div>
-      {live.length === 0 ? (
+      {empty && !canPost ? (
+        <div className="grid min-h-[10rem] place-items-center px-6 py-8 text-center">
+          {notices && (
+            <div>
+              <span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-brand-50"><Megaphone className="h-5 w-5 text-brand-500" aria-hidden /></span>
+              <p className="mt-3 text-sm font-semibold text-slate-800">Nothing new right now</p>
+              <p className="mt-1 text-sm text-slate-500">You're all caught up. Announcements and birthdays will show up here.</p>
+            </div>
+          )}
+        </div>
+      ) : empty ? (
         <p className="px-4 py-3 text-sm text-slate-500">Nothing right now. Announcements disappear on their own after {NOTICE_DEFAULT_HOURS} hours, or at the time the poster sets.</p>
       ) : (
         <ul className="max-h-56 divide-y divide-slate-200/70 overflow-y-auto">
+          {birthdays.map((b) => {
+            const mine = b.name.trim().toLowerCase() === profile.displayName.trim().toLowerCase();
+            return (
+              <li key={b.key} className="flex items-start gap-3 bg-pink-50/70 px-4 py-3">
+                <span className="text-xl leading-6" aria-hidden>{BIRTHDAY_LEFT}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900">{mine ? `Happy birthday, ${firstName(b.name)}!` : `It's ${b.name}'s birthday today!`}</p>
+                  <p className="mt-0.5 break-words text-sm text-slate-700">{b.note || (mine ? "Wishing you a wonderful day from everyone on the team." : `Wish ${firstName(b.name)} a happy birthday.`)}</p>
+                </div>
+              </li>
+            );
+          })}
           {live.map((n) => (
             <li key={n.id} className="flex items-start gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
