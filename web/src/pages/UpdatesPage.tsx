@@ -6,7 +6,7 @@ import { downloadHolidayCalendar, holidaySet, upcoming, watchAnnouncements } fro
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { PLACE_LABELS, dayRecord, formatWorked, openSession, punch, sessionsOf, watchPunches, type PunchDoc, type PunchPlace } from "@/lib/punches";
-import { approversOf, watchLeaves } from "@/lib/leave";
+import { approversOf, isSunday, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { AnnouncementsAdmin } from "@/components/leave/AnnouncementsAdmin";
@@ -146,7 +146,7 @@ export function UpdatesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantsRequests]);
   const awayToday = useMemo(
-    () => (leaves ?? []).filter((l) => l.status === "approved" && l.startDate <= today && today <= l.endDate),
+    () => (isSunday(today) ? [] : leaves ?? []).filter((l) => l.status === "approved" && l.startDate <= today && today <= l.endDate),
     [leaves, today]
   );
   const downloadHolidays = () => void downloadHolidayCalendar(announcements ?? []).catch((e) => toast(errorMessage(e), "error"));
@@ -226,7 +226,7 @@ export function UpdatesPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="px-4 py-3 text-sm text-slate-500">Everyone is in today.</p>
+                <p className="px-4 py-3 text-sm text-slate-500">{isSunday(today) ? "Today is the weekly off." : "Everyone is in today."}</p>
               )}
             </Card>
             )}
