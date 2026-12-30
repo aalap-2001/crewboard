@@ -88,7 +88,7 @@ export function mentionEmail(p: {
 const LEAVE_NAMES: Record<LeaveType, string> = {
   casual: "Casual leave",
   sick: "Sick leave",
-  unpaid: "Unpaid leave (loss of pay)",
+  unpaid: "LOP (loss of pay)",
   other: "Other leave",
   wfh: "Work from home",
   optional: "Optional holiday",
