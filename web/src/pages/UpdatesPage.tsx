@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { downloadAnnouncementsXlsx, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
@@ -135,6 +136,15 @@ export function UpdatesPage() {
     setSeenAt(t);
     try { localStorage.setItem(seenKey, String(t)); } catch { /* ignore */ }
   };
+  // A leave notification leads here with ?requests=1: open Requests and decisions, then tidy the address.
+  const [params, setParams] = useSearchParams();
+  const wantsRequests = params.get("requests") === "1";
+  useEffect(() => {
+    if (!wantsRequests) return;
+    openRequests();
+    setParams((p) => { p.delete("requests"); return p; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsRequests]);
   const awayToday = useMemo(
     () => (leaves ?? []).filter((l) => l.status === "approved" && l.startDate <= today && today <= l.endDate),
     [leaves, today]
