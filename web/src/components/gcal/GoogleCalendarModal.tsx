@@ -21,10 +21,15 @@ export function GoogleCalendarButton({ className }: { className?: string }) {
   const g = useGcal();
   const [open, setOpen] = useState(false);
   const [noIcon, setNoIcon] = useState(false);
-  const label = `Google Calendar (${!g.loaded ? "checking" : !g.connected ? "not connected" : g.ready ? "connected" : "needs connecting again"})`;
+  const label = `Google Calendar (${!g.loaded ? "checking" : !g.connected ? "not connected" : g.ready ? "connected" : "click to connect again"})`;
+  // The usual case after an hour: one click renews the connection, without opening this window. If that fails, it opens to say why.
+  const press = () => {
+    if (g.connected && !g.ready) void g.connect().then((ok) => !ok && setOpen(true));
+    else setOpen(true);
+  };
   return (
     <>
-      <Button size="sm" variant="secondary" className={clsx("w-9 flex-col !gap-0.5 !px-0", className)} aria-label={label} title={label} onClick={() => setOpen(true)}>
+      <Button size="sm" variant="secondary" className={clsx("w-9 flex-col !gap-0.5 !px-0", className)} aria-label={label} title={label} onClick={press}>
         {noIcon ? <CalendarDays className="h-4 w-4" aria-hidden /> : <img src={ICON} alt="" className="h-[18px] w-[18px]" referrerPolicy="no-referrer" onError={() => setNoIcon(true)} />}
         <span className={clsx("h-[3px] w-[18px] rounded-full", !g.loaded ? "bg-slate-200" : g.ready ? "bg-emerald-500" : "bg-red-500")} aria-hidden />
       </Button>
@@ -78,7 +83,7 @@ export function GoogleCalendarModal({ open, onClose }: { open: boolean; onClose:
   const [changing, setChanging] = useState(false);
   const isAdmin = role === "admin";
 
-  const act = async (fn: () => Promise<void>) => {
+  const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     try {
       await fn();
