@@ -177,21 +177,86 @@ export interface AnnouncementPlan {
   looks: { name: string; look: string | null; sure: boolean }[];
 }
 
-/** Writes a sheet with today's entries (or two examples if there are none) that can be edited and uploaded again. */
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const weekdayOf = (iso: string) => WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+
+/** A short greeting for a festival or holiday, used as its note when the sheet has none. */
+export function wishFor(name: string): string {
+  const best = matchThemes(name)[0];
+  if (best && best.confidence >= 0.8) {
+    const t = best.theme;
+    return /happy|wish|greet/i.test(t.tagline) ? t.tagline : `${t.title ?? `Happy ${t.name}!`} ${t.tagline}`.slice(0, 200);
+  }
+  const k = name.toLowerCase();
+  if (k.includes("new year")) return "Happy New Year! Wishing you a wonderful year ahead.";
+  if (k.includes("republic")) return "Happy Republic Day! Proud to celebrate it together.";
+  if (k.includes("independence")) return "Happy Independence Day! Proud to celebrate it together.";
+  if (k.includes("labour") || k.includes("labor") || k.includes("may day")) return "Happy Labour Day! Thank you for everything you do.";
+  if (k.includes("gandhi")) return "Remembering Mahatma Gandhi on Gandhi Jayanti.";
+  return `Wishing you a happy ${name.replace(/\s+day$/i, " Day")}!`.slice(0, 200);
+}
+
+/**
+ * Writes the sheet people can edit and upload again. The holiday calendar follows the company's printed layout: a title
+ * with the year, a "Holidays (n)" block and an "Optional (n)" block, each row Sl. No, Date, Day and Holiday.
+ * The full sheet (birthdays, holidays and festivals) keeps Type, Name, Date and Note columns.
+ */
 export async function downloadAnnouncementsXlsx(source: AnnouncementDoc[], opts: { holidaysOnly?: boolean } = {}) {
-  const all = opts.holidaysOnly ? source.filter((a) => a.kind === "holiday" || a.kind === "optional") : source;
   const { default: writeXlsxFile } = await import("write-excel-file/browser");
   const excelDate = (iso: string) => {
     const [y, m, d] = iso.split("-").map(Number);
     return new Date(Date.UTC(y, m - 1, d));
   };
-  const year = new Date().getFullYear();
+  const now = new Date();
+  const year = now.getFullYear();
+
+  if (opts.holidaysOnly) {
+    const pick = (kind: string) => source.filter((a) => a.kind === kind).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+    const upcomingYear = now.getMonth() >= 9 ? year + 1 : year;
+    let holidays = pick("holiday");
+    let optional = pick("optional");
+    if (!holidays.length && !optional.length) {
+      const ex = (kind: "holiday" | "optional", name: string, md: string) => ({ kind, name, date: `${upcomingYear}-${md}`, month: 0, day: 0, note: "" }) as AnnouncementDoc;
+      holidays = [ex("holiday", "New Year's Day", "01-01"), ex("holiday", "Republic Day", "01-26")];
+      optional = [ex("optional", "Labour Day", "05-01")];
+    }
+    const years = [...new Set([...holidays, ...optional].map((a) => a.date.slice(0, 4)))].sort();
+    const title = years.length === 1 ? years[0] : `${years[0]} to ${years[years.length - 1]}`;
+    const fmt = years.length === 1 ? "dd mmm" : "dd mmm yyyy";
+    const bold = (value: string) => ({ value, fontWeight: "bold" as const, backgroundColor: "#f1f5f9" });
+    const blank = { backgroundColor: "#f1f5f9" };
+    const block = (list: AnnouncementDoc[]) =>
+      list.map((a, i) => [
+        { value: i + 1, type: Number },
+        { value: excelDate(a.date), type: Date, format: fmt },
+        { value: weekdayOf(a.date), type: String },
+        { value: a.name, type: String },
+      ]);
+    const plural = optional.length === 1 ? "holiday" : "holidays";
+    const rows = [
+      [{ value: `Holiday calendar | ${title}`, fontWeight: "bold" as const }, null, null, null],
+      [{ value: `The list includes ${holidays.length} company holidays and ${optional.length} optional ${plural} that employees may avail from the approved optional holiday options.`, type: String }, null, null, null],
+      [null, null, null, null],
+      [bold(`Holidays (${holidays.length})`), blank, blank, blank],
+      ["Sl. No", "Date", "Day", "Holiday"].map((h) => ({ value: h, fontWeight: "bold" as const })),
+      ...block(holidays),
+      [bold(`Optional (${optional.length})`), blank, blank, blank],
+      ...block(optional),
+    ];
+    await writeXlsxFile(rows as never, {
+      sheet: "Holiday calendar",
+      columns: [{ width: 8 }, { width: 14 }, { width: 14 }, { width: 36 }],
+    }).toFile(`OneDesk - Holiday calendar ${title}.xlsx`);
+    return;
+  }
+
   const rows = (
-    all.length
-      ? [...all].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
+    source.length
+      ? [...source].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
       : ([
           { kind: "holiday", name: "Example holiday", date: `${year}-12-25`, month: 0, day: 0, note: "Office closed" },
-          ...(opts.holidaysOnly ? [] : [{ kind: "festival", name: "Example festival", date: `${year}-11-12`, month: 0, day: 0, note: "" }, { kind: "birthday", name: "Example Person", date: "", month: 3, day: 14, note: "" }]),
+          { kind: "festival", name: "Example festival", date: `${year}-11-12`, month: 0, day: 0, note: "" },
+          { kind: "birthday", name: "Example Person", date: "", month: 3, day: 14, note: "" },
         ] as AnnouncementDoc[])
   ).map((a) => {
     const iso = a.kind === "birthday" ? `${year}-${pad(a.month)}-${pad(a.day)}` : a.date;
@@ -203,10 +268,10 @@ export async function downloadAnnouncementsXlsx(source: AnnouncementDoc[], opts:
     ];
   });
   await writeXlsxFile([HEADERS.map((h) => ({ value: h, fontWeight: "bold" as const })), ...rows], {
-    sheet: opts.holidaysOnly ? "Holiday calendar" : "Birthdays, holidays and festivals",
+    sheet: "Birthdays, holidays and festivals",
     stickyRowsCount: 1,
     columns: [{ width: 12 }, { width: 32 }, { width: 14 }, { width: 40 }],
-  }).toFile(opts.holidaysOnly ? `OneDesk - Holiday calendar ${year}.xlsx` : "OneDesk - Birthdays, holidays and festivals.xlsx");
+  }).toFile("OneDesk - Birthdays, holidays and festivals.xlsx");
 }
 
 // Column titles people actually use, compared without spaces, capitals or punctuation.
@@ -246,7 +311,7 @@ export async function planAnnouncementsImport(file: File): Promise<AnnouncementP
   if (!rows.length) return empty("The file is empty.");
   let headerAt = -1;
   let cols = findColumns(rows[0]);
-  for (let r = 0; r < Math.min(rows.length, 6); r++) {
+  for (let r = 0; r < Math.min(rows.length, 14); r++) {
     cols = findColumns(rows[r]);
     if (cols.name >= 0 && cols.date >= 0) {
       headerAt = r;
@@ -254,6 +319,24 @@ export async function planAnnouncementsImport(file: File): Promise<AnnouncementP
     }
   }
   if (headerAt < 0) return empty("Couldn't find the columns. The first rows need a Name (or Festival or Holiday) column and a Date column. Use Download sheet as the template.");
+
+  // The company layout: a title with the year ("Holiday calendar | 2027") and "Holidays (n)" / "Optional (n)" blocks.
+  let sheetYear: number | null = null;
+  let section: AnnouncementKind | null = null;
+  const bannerOf = (row: unknown[]): AnnouncementKind | null => {
+    const filled = row.filter((v) => str(v));
+    if (filled.length !== 1) return null;
+    const k = headerKey(filled[0]);
+    if (toDate(filled[0])) return null;
+    return k.startsWith("optional") ? "optional" : k.startsWith("holiday") ? "holiday" : k.startsWith("festival") ? "festival" : k.startsWith("birthday") ? "birthday" : null;
+  };
+  for (const row of rows.slice(0, headerAt)) {
+    const text = row.map(str).join(" ");
+    const y = /calendar[^0-9]*(20\d{2})/i.exec(text) ?? /^\D*(20\d{2})\D*$/.exec(text);
+    if (y && sheetYear === null) sheetYear = Number(y[1]);
+    section = bannerOf(row) ?? section;
+  }
+  const weekdayCol = rows[headerAt].map(headerKey).findIndex((k, i) => i !== cols.date && (k === "day" || k === "weekday"));
 
   const entries: AnnouncementInput[] = [];
   const warnings: string[] = [];
@@ -264,10 +347,18 @@ export async function planAnnouncementsImport(file: File): Promise<AnnouncementP
   for (const [n, row] of rows.slice(headerAt + 1).entries()) {
     const at = headerAt + n + 2;
     if (!row.some((v) => str(v))) continue;
+    const banner = bannerOf(row);
+    if (banner) {
+      section = banner;
+      continue;
+    }
+    // A column-title row repeated further down.
+    if (COLUMN_NAMES.name.includes(headerKey(row[cols.name]) as never) && COLUMN_NAMES.date.includes(headerKey(row[cols.date]) as never)) continue;
     const name = str(row[cols.name]);
     const typeText = cols.type >= 0 ? headerKey(row[cols.type]) : "";
     let kind: AnnouncementKind;
-    if (typeText.startsWith("birth") || typeText.startsWith("bday")) kind = "birthday";
+    if (!typeText && section) kind = section;
+    else if (typeText.startsWith("birth") || typeText.startsWith("bday")) kind = "birthday";
     else if (typeText.startsWith("opt")) kind = "optional";
     else if (typeText.startsWith("hol") || typeText.includes("public") || typeText.includes("office") || typeText.includes("company")) kind = "holiday";
     else {
@@ -290,8 +381,11 @@ export async function planAnnouncementsImport(file: File): Promise<AnnouncementP
       skipped++;
       continue;
     }
+    if (kind !== "birthday" && !start.iso && sheetYear) {
+      start = { ...start, iso: `${sheetYear}-${pad(start.month)}-${pad(start.day)}` };
+    }
     if (kind !== "birthday" && !start.iso) {
-      if (kind === "holiday") {
+      if (kind === "holiday" || kind === "optional") {
         warnings.push(`Row ${at}: a holiday needs the full date including the year, skipped.`);
         skipped++;
         continue;
@@ -308,7 +402,14 @@ export async function planAnnouncementsImport(file: File): Promise<AnnouncementP
       end = { ...end, iso: `${end.month < start.month ? y + 1 : y}-${pad(end.month)}-${pad(end.day)}` };
     }
 
-    const note = str(cols.note >= 0 ? row[cols.note] : "").slice(0, 200);
+    let note = str(cols.note >= 0 ? row[cols.note] : "").slice(0, 200);
+    // No note in the sheet: add a greeting, so Upcoming says something kind about each festival.
+    if (!note && kind !== "birthday") note = wishFor(name);
+    if (weekdayCol >= 0 && start.iso && str(row[weekdayCol])) {
+      const said = str(row[weekdayCol]).slice(0, 3).toLowerCase();
+      const real = weekdayOf(start.iso);
+      if (said !== real.slice(0, 3).toLowerCase()) warnings.push(`Row ${at}: “${name}” is on ${start.iso}, which is a ${real}, but the sheet says ${str(row[weekdayCol])}. The date was used.`);
+    }
     if (kind === "birthday") {
       entries.push({ kind, name: name.slice(0, 80), date: `2000-${pad(start.month)}-${pad(start.day)}`, note });
     } else {
