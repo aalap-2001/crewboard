@@ -62,7 +62,7 @@ export function wantedEvents(s: Sources): Wanted[] {
 
   if (s.enabled.holidays) {
     for (const a of s.announcements) {
-      if (a.kind === "birthday" || !a.date || a.date < from || a.date > to) continue;
+      if (a.kind === "birthday" || a.kind === "optional" || !a.date || a.date < from || a.date > to) continue;
       add(`day:${a.id}`, {
         summary: `${festivalEmoji(a.name)} ${a.name}`,
         description: a.note ? `${a.note}\n\nAdded by OneDesk.` : "Added by OneDesk.",
