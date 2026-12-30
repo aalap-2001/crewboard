@@ -86,7 +86,7 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
     const cell = emptyDay();
     const punches = mine.filter((p) => p.day === date);
     // The day's first sign-in and last sign-out, with [WFH] after a time that was from home.
-    // A sign-in left open for 9 hours counts as auto signed out at that time; a still-open one shows "-".
+    // A sign-in without a sign-out shows "-".
     const rec = dayRecord(sessionsOf(punches));
     const tagged = (t: Date, place: string | null) => `${clock(t)}${place === "home" ? "[WFH]" : ""}`;
     cell.checkIn = rec.firstIn ? tagged(rec.firstIn, rec.firstInPlace) : "";

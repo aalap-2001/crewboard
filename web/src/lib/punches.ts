@@ -52,43 +52,30 @@ export interface Session {
   start: Date;
   end: Date | null;
   place: PunchPlace;
-  /** Signed out by the system because the person forgot to, after 9 hours. */
-  auto?: boolean;
+  /** Never signed out: the person's next event was another sign-in. It is over, but nobody knows when. */
+  missed?: boolean;
 }
 
-/** Someone who forgets to sign out is signed out automatically once they have been in for 9 hours. */
-export const AUTO_SIGNOUT_MS = 9 * 60 * 60 * 1000;
-
 /**
- * Pairs each sign-in with the next sign-out. A sign-in with no sign-out is still open, until it
- * reaches 9 hours: then it counts as signed out at exactly 9 hours (a later manual sign-out can't stretch it).
+ * Pairs each sign-in with the next sign-out. Nobody is ever signed out by the app: the last sign-in stays open until the
+ * person signs out. A sign-in followed by another sign-in was never signed out, and is marked as missed.
  */
-export function sessionsOf(punches: PunchDoc[], now = Date.now()): Session[] {
+export function sessionsOf(punches: PunchDoc[]): Session[] {
   const out: Session[] = [];
   for (const p of punches) {
     const at = p.at ? p.at.toDate() : new Date();
-    if (p.kind === "in") out.push({ day: p.day, start: at, end: null, place: p.place });
-    else if (out.length && !out[out.length - 1].end) out[out.length - 1].end = at;
-  }
-  for (const s of out) {
-    const limit = s.start.getTime() + AUTO_SIGNOUT_MS;
-    if ((s.end?.getTime() ?? now) >= limit && (s.end ? s.end.getTime() > limit : now >= limit)) {
-      s.end = new Date(limit);
-      s.auto = true;
-    }
+    if (p.kind === "in") {
+      const last = out[out.length - 1];
+      if (last && !last.end) last.missed = true;
+      out.push({ day: p.day, start: at, end: null, place: p.place });
+    } else if (out.length && !out[out.length - 1].end) out[out.length - 1].end = at;
   }
   return out;
 }
 
-/** True while the last session is still going (signed in and not yet auto signed out). */
-export const isSignedIn = (punches: PunchDoc[], now = Date.now()) => {
-  const s = sessionsOf(punches, now);
-  return s.length > 0 && s[s.length - 1].end === null;
-};
-
-/** The session that is still going, if any: it stays open across midnight until a sign-out (or 9 hours). */
-export function openSession(punches: PunchDoc[], now = Date.now()): Session | null {
-  const s = sessionsOf(punches, now);
+/** The session that is still going, if any: it stays open, across midnight too, until the person signs out. */
+export function openSession(punches: PunchDoc[]): Session | null {
+  const s = sessionsOf(punches);
   return s.length && s[s.length - 1].end === null ? s[s.length - 1] : null;
 }
 
@@ -101,9 +88,10 @@ export interface DayRecord {
   firstInPlace: PunchPlace | null;
   lastOut: Date | null;
   lastOutPlace: PunchPlace | null;
-  /** The last sign-out was done by the system after 9 hours. */
-  auto: boolean;
+  /** Still signed in. */
   open: boolean;
+  /** The day's last sign-in was never signed out, so its hours aren't known. */
+  missed: boolean;
   spanMs: number;
   sessions: Session[];
 }
@@ -116,9 +104,9 @@ export function dayRecord(sessions: Session[], now = Date.now()): DayRecord {
     firstInPlace: first?.place ?? null,
     lastOut: last?.end ?? null,
     lastOutPlace: last?.end ? last.place : null,
-    auto: !!last?.auto,
-    open: !!last && last.end === null,
-    spanMs: first ? Math.max(0, (last.end?.getTime() ?? now) - first.start.getTime()) : 0,
+    open: !!last && last.end === null && !last.missed,
+    missed: !!last?.missed,
+    spanMs: first && !last.missed ? Math.max(0, (last.end?.getTime() ?? now) - first.start.getTime()) : 0,
     sessions,
   };
 }
