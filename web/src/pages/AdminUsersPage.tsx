@@ -191,7 +191,7 @@ export function AdminUsersPage() {
                         {u.employeeId ? ` \u00b7 ID ${u.employeeId}` : ""}
                         {u.department ? ` \u00b7 ${u.department}` : ""}
                       </p>
-                      <p className="truncate text-xs font-medium text-slate-600" title="Paid leave left this year. Unpaid leave and work from home aren't counted.">
+                      <p className="truncate text-xs font-medium text-slate-600" title="Paid leave left this year. LOP and work from home aren't counted.">
                         Leave {bal.year}: {bal.left} of {bal.total} days left{bal.pending ? ` \u00b7 ${bal.pending} waiting` : ""}
                       </p>
                     </div>
