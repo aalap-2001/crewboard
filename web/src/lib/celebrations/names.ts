@@ -153,6 +153,20 @@ export function matchThemes(name: string): LookMatch[] {
   return themeIds.map(([id, s]) => ({ theme: byId.get(id)!, confidence: s >= 600 ? 1 : s >= 400 ? 0.8 : 0.55 }));
 }
 
+/** Whether two names mean the same holiday: "Sankranthi" and "Sankranti", "Christmas" and "Christmas Day", "Deepavali" and "Diwali". */
+export function sameOccasion(a: string, b: string): boolean {
+  // Holidays that go by two quite different names.
+  const plain = (s: string) => s.replace(/\bmay\s*day\b|\bworkers['’]?s?\s*day\b/i, "Labour Day").replace(/\bx-?mas\b/i, "Christmas");
+  [a, b] = [plain(a), plain(b)];
+  const [x, y] = [nameKey(a), nameKey(b)];
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [s, t] = [matchThemes(a)[0], matchThemes(b)[0]];
+  if (s && t && s.confidence >= 0.8 && t.confidence >= 0.8) return s.theme.id === t.theme.id;
+  const max = allowed(Math.min(x.length, y.length));
+  return x[0] === y[0] && distance(x, y, max) <= max;
+}
+
 /** The best single look, or null. */
 export function matchTheme(name: string): Theme | null {
   return matchThemes(name)[0]?.theme ?? null;
