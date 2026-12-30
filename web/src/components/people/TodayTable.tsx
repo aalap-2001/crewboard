@@ -100,7 +100,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         const wfh = mine.find((l) => l.type === "wfh");
         const list = byPerson.get(user.uid) ?? [];
         // The day's own sessions, plus (for today) one that is still open from before midnight.
-        const sessions = sessionsOf(list, now).filter((s) => s.day === day || (isToday && s.end === null));
+        const sessions = sessionsOf(list).filter((s) => s.day === day || (isToday && s.end === null && !s.missed));
         const rec = dayRecord(sessions, now);
         const open = rec.open;
         const worked = sessions.length ? ` · ${formatWorked(rec.spanMs)} worked` : "";
@@ -110,9 +110,9 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
           const wfh = (p: string | null) => (p === "home" ? " [WFH]" : "");
           const first = `${time(rec.firstIn!)}${wfh(rec.firstInPlace)}`;
           const last = rec.lastOut ? `${time(rec.lastOut)}${wfh(rec.lastOutPlace)}` : "no sign-out";
-          const auto = rec.auto ? " \u00b7 auto signed out" : "";
+          const hours = rec.lastOut ? ` \u00b7 ${formatWorked(rec.spanMs)} worked` : "";
           const count = sessions.length > 1 ? ` \u00b7 ${sessions.length} sign-ins` : "";
-          return { user, status: sessions.every((s) => s.place === "home") ? "home" : "office", detail: `${first} \u2013 ${last} \u00b7 ${formatWorked(rec.spanMs)} worked${count}${auto}` };
+          return { user, status: sessions.every((s) => s.place === "home") ? "home" : "office", detail: `${first} \u2013 ${last}${hours}${count}` };
         }
         if (leave) {
           const half = leave.halfDay ? "Half day · " : "";
@@ -123,12 +123,12 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
           return {
             user,
             status: s.place === "home" ? "home" : "office",
-            detail: `Signed in ${time(s.start)} · ${PLACE_LABELS[s.place]}${worked}`,
+            detail: s.day < day ? `Still signed in from ${formatDate(s.day)}, ${time(s.start)} · ${PLACE_LABELS[s.place]}` : `Signed in ${time(s.start)} · ${PLACE_LABELS[s.place]}${worked}`,
           };
         }
         if (sessions.length) {
           const last = sessions[sessions.length - 1];
-          return { user, status: "out", detail: `${last.auto ? "Auto signed out" : "Signed out"} ${last.end ? time(last.end) : ""} · ${PLACE_LABELS[last.place]}${worked}` };
+          return { user, status: "out", detail: `Signed out ${last.end ? time(last.end) : ""} · ${PLACE_LABELS[last.place]}${worked}` };
         }
         if (wfh) return { user, status: "home", detail: isToday ? "Work from home approved · not signed in yet" : "Work from home approved · did not sign in" };
         if (dayOff) return { user, status: "off", detail: dayOff };
