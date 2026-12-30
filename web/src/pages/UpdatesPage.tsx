@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { downloadAnnouncementsPdf, downloadAnnouncementsXlsx, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
+import { downloadHolidayCalendar, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { PLACE_LABELS, dayRecord, formatWorked, openSession, punch, sessionsOf, watchPunches, type PunchDoc, type PunchPlace } from "@/lib/punches";
@@ -149,8 +149,7 @@ export function UpdatesPage() {
     () => (leaves ?? []).filter((l) => l.status === "approved" && l.startDate <= today && today <= l.endDate),
     [leaves, today]
   );
-  const downloadHolidays = () => void downloadAnnouncementsXlsx(announcements ?? [], { holidaysOnly: true }).catch((e) => toast(errorMessage(e), "error"));
-  const downloadHolidaysPdf = () => void downloadAnnouncementsPdf(announcements ?? [], { holidaysOnly: true }).catch((e) => toast(errorMessage(e), "error"));
+  const downloadHolidays = () => void downloadHolidayCalendar(announcements ?? []).catch((e) => toast(errorMessage(e), "error"));
 
   return (
     <>
@@ -244,8 +243,7 @@ export function UpdatesPage() {
                 subtitle="Photo: on leave · House: at home · Dashed: waiting"
                 action={
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <Button variant="secondary" size="sm" icon={Download} onClick={downloadHolidays}>Holidays</Button>
-                    <Button variant="secondary" size="sm" icon={Download} onClick={downloadHolidaysPdf}>PDF</Button>
+                    <Button variant="secondary" size="sm" icon={Download} className="w-9 !px-0" aria-label="Holiday calendar (PDF)" title="Holiday calendar (PDF)" onClick={downloadHolidays} />
                     <GoogleCalendarButton />
                     {isAdmin && <Button variant="secondary" size="sm" onClick={() => setManaging(true)}>Add +</Button>}
                   </div>
