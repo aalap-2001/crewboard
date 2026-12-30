@@ -3,6 +3,7 @@ import { Download, Trash2, Upload } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import {
   deleteAnnouncement,
+  downloadAnnouncementsPdf,
   downloadAnnouncementsXlsx,
   importAnnouncements,
   planAnnouncementsImport,
@@ -173,14 +174,17 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Or use an Excel sheet</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Upload the company holiday calendar as it is printed: a title with the year, a “Holidays” block and an “Optional” block, each with Sl. No, Date, Day and Holiday. Or use the columns Type (Birthday, Holiday, Optional holiday or Festival), Name, Date, End date and Note. A greeting is added when the note is empty. Spellings such as Sankranthi, Dusshera or Deepawali are recognised. Uploading again updates entries with the same name and date instead of adding them twice.
+            Upload the company holiday calendar (Excel or PDF) as it is printed: a title with the year, a “Holidays” block and an “Optional” block, each with Sl. No, Date, Day and Holiday. Or use the columns Type (Birthday, Holiday, Optional holiday or Festival), Name, Date, End date and Note. A greeting is added when the note is empty. Spellings such as Sankranthi, Dusshera or Deepawali are recognised. Uploading again updates entries with the same name and date instead of adding them twice.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" icon={Download} onClick={() => void downloadAnnouncementsXlsx(announcements).catch((e) => toast(errorMessage(e), "error"))}>
               Download sheet
             </Button>
-            <Button variant="secondary" icon={Upload} loading={busy && !plan} onClick={() => fileRef.current?.click()}>Upload from Excel</Button>
-            <input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+            <Button variant="secondary" icon={Download} onClick={() => void downloadAnnouncementsPdf(announcements).catch((e) => toast(errorMessage(e), "error"))}>
+              Download PDF
+            </Button>
+            <Button variant="secondary" icon={Upload} loading={busy && !plan} onClick={() => fileRef.current?.click()}>Upload Excel or PDF</Button>
+            <input ref={fileRef} type="file" accept=".xlsx,.pdf,application/pdf" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
           </div>
           {plan && (
             <div className="mt-3 rounded-xl bg-white/80 p-4 ring-1 ring-slate-200">
