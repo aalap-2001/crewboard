@@ -137,9 +137,9 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
           <h3 className="text-sm font-semibold text-slate-900">Add one</h3>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <SelectField label="Type" value={kind} onChange={(e) => { setKind(e.target.value as AnnouncementKind); setDate(null); setBMonth(""); setBDay(""); }}>
-              <option value="festival">Festival (celebration only)</option>
-              <option value="holiday">Holiday (office closed)</option>
-              <option value="optional">Optional holiday (each person can take 1 a year)</option>
+              <option value="festival">Festival</option>
+              <option value="holiday">Holiday</option>
+              <option value="optional">Optional holiday</option>
               <option value="birthday">Birthday</option>
             </SelectField>
             <TextField label={kind === "birthday" ? "Person" : kind === "festival" ? "Festival name" : kind === "optional" ? "Optional holiday name" : "Holiday name"} required value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
@@ -173,7 +173,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Or use an Excel sheet</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Columns: Type (Birthday, Holiday, Optional holiday or Festival; leave it empty for a festival), Name, Date, End date (for festivals that run several days) and Note. Spellings such as Sankranthi, Dusshera or Deepawali are recognised. Uploading again updates entries with the same name and date instead of adding them twice.
+            Upload the company holiday calendar as it is printed: a title with the year, a “Holidays” block and an “Optional” block, each with Sl. No, Date, Day and Holiday. Or use the columns Type (Birthday, Holiday, Optional holiday or Festival), Name, Date, End date and Note. A greeting is added when the note is empty. Spellings such as Sankranthi, Dusshera or Deepawali are recognised. Uploading again updates entries with the same name and date instead of adding them twice.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" icon={Download} onClick={() => void downloadAnnouncementsXlsx(announcements).catch((e) => toast(errorMessage(e), "error"))}>
