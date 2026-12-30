@@ -31,7 +31,8 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      // Only its own closing counts, not that of a window opened on top of it.
+      onClose={(e) => e.target === ref.current && onClose()}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-labelledby="modal-title"
       className={`${size === "lg" ? "w-[min(100%-2rem,40rem)]" : "w-[min(100%-2rem,32rem)]"} max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-0 text-slate-800 shadow-2xl ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-200`}

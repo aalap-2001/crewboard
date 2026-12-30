@@ -68,7 +68,14 @@ export function HoverCard({ card, label, focusable, className, children }: { car
             style={{ width: WIDTH, left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? "visible" : "hidden" }}
             className="fixed z-[70] max-h-[70vh] cursor-auto overflow-y-auto rounded-xl bg-white p-3.5 text-left text-sm font-normal leading-normal text-slate-700 shadow-xl ring-1 ring-slate-200"
             // Clicks here must not also press the calendar day underneath.
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              // A button in the card (Edit, Remove) opens something else, so the card gets out of the way.
+              if ((e.target as Element).closest("button")) {
+                window.clearTimeout(timer.current);
+                setOpen(false);
+              }
+            }}
             onMouseDown={(e) => e.stopPropagation()}
           >
             {card}
