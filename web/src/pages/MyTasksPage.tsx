@@ -3,12 +3,11 @@ import { useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 import { AlertTriangle, Package, Plus } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { watchMyBoards, watchTasksFor } from "@/lib/firestore";
-import { itemTypeOf } from "@/lib/items";
-import { errorMessage } from "@/lib/api";
-import { useColumns } from "@/lib/products";
+import { watchMyBoards } from "@/lib/firestore";
+import { isTicketType, itemTypeOf } from "@/lib/items";
+import { useColumns, useMemberTasks } from "@/lib/products";
 import { WORKSPACE_STUB } from "@/lib/workspace";
-import type { BoardDoc, TaskDoc } from "@/lib/types";
+import type { BoardDoc } from "@/lib/types";
 import { Button, Spinner, StateMessage } from "@/components/ui";
 import { ProductModal } from "@/components/products/ProductModal";
 import { ProductsSection } from "@/components/products/ProductsSection";
@@ -22,7 +21,7 @@ const TABS = [["tickets", "Overview"], ["activity", "Activity"]] as const;
 type View = (typeof TABS)[number][0];
 const SUBTITLES: Record<View, string> = {
   tickets: "Products, and the epics, features, stories and bugs inside them.",
-  activity: "What happened on your tickets.",
+  activity: "Comments and status changes on every ticket.",
 };
 
 export function MyTasksPage() {
@@ -84,29 +83,16 @@ export function MyTasksPage() {
   );
 }
 
-/** Comments and status changes on what's assigned to me or mentions me. */
+/** Comments and status changes on every ticket I can open, by anyone. */
 function ActivityTab({ boards }: { boards: BoardDoc[] }) {
-  const { user } = useSignedIn();
-  const [assigned, setAssigned] = useState<TaskDoc[] | null>(null);
-  const [mentioned, setMentioned] = useState<TaskDoc[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    const onErr = (e: { message: string }) => setError(errorMessage(e));
-    const unsubs = [watchTasksFor("assigneeIds", user.uid, setAssigned, onErr), watchTasksFor("mentionedUserIds", user.uid, setMentioned, onErr)];
-    return () => unsubs.forEach((u) => u());
-  }, [user.uid]);
-
+  const { tasks: member, error } = useMemberTasks();
   const boardName = useMemo(() => new Map([...boards.map((b) => [b.id, b.name] as const), [WORKSPACE_STUB.id, WORKSPACE_STUB.name] as const]), [boards]);
-  // Each once, and only from boards I can still open.
-  const tasks = useMemo(
-    // Tickets only: tasks are worked on, and followed, on their boards.
-    () => [...new Map([...(assigned ?? []), ...(mentioned ?? [])].map((t) => [t.id, t])).values()].filter((t) => boardName.has(t.boardId) && !t.deleted && itemTypeOf(t) !== "task"),
-    [assigned, mentioned, boardName]
-  );
+  // Tickets only: tasks are worked on, and followed, on their boards.
+  const tasks = useMemo(() => (member ?? []).filter((t) => !t.deleted && isTicketType(itemTypeOf(t))), [member]);
   const columns = useColumns(tasks.map((t) => t.boardId));
   const columnNames = useMemo(() => new Map([...columns].map(([id, c]) => [id, c.name])), [columns]);
 
   if (error) return <StateMessage icon={AlertTriangle} tone="error" title="Activity couldn't load" body={error} />;
-  if (!assigned || !mentioned) return <div className="grid place-items-center py-16"><Spinner /></div>;
+  if (!member) return <div className="grid place-items-center py-16"><Spinner /></div>;
   return <MyUpdates tasks={tasks} boardName={boardName} columnNames={columnNames} />;
 }
