@@ -16,17 +16,17 @@ const when = (ms: number | null) => (ms ? new Date(ms).toLocaleTimeString([], { 
 /** Google's own Calendar icon, served by Google. */
 const ICON = "https://www.gstatic.com/images/branding/product/2x/calendar_2020q4_48dp.png";
 
-/** The Google Calendar icon that opens its window. A small dot shows whether it is connected. */
+/** The Google Calendar icon that opens its window. A line under it is green while connected and red when not. */
 export function GoogleCalendarButton({ className }: { className?: string }) {
   const g = useGcal();
   const [open, setOpen] = useState(false);
   const [noIcon, setNoIcon] = useState(false);
-  const label = `Google Calendar${!g.connected ? "" : g.ready ? " (connected)" : " (needs connecting again)"}`;
+  const label = `Google Calendar (${!g.loaded ? "checking" : !g.connected ? "not connected" : g.ready ? "connected" : "needs connecting again"})`;
   return (
     <>
-      <Button size="sm" variant="secondary" className={clsx("relative w-9 !px-0", className)} aria-label={label} title={label} onClick={() => setOpen(true)}>
-        {noIcon ? <CalendarDays className="h-4 w-4" aria-hidden /> : <img src={ICON} alt="" className="h-5 w-5" referrerPolicy="no-referrer" onError={() => setNoIcon(true)} />}
-        {g.connected && <span className={clsx("absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full ring-2 ring-white", g.ready ? "bg-emerald-500" : "bg-amber-500")} aria-hidden />}
+      <Button size="sm" variant="secondary" className={clsx("w-9 flex-col !gap-0.5 !px-0", className)} aria-label={label} title={label} onClick={() => setOpen(true)}>
+        {noIcon ? <CalendarDays className="h-4 w-4" aria-hidden /> : <img src={ICON} alt="" className="h-[18px] w-[18px]" referrerPolicy="no-referrer" onError={() => setNoIcon(true)} />}
+        <span className={clsx("h-[3px] w-[18px] rounded-full", !g.loaded ? "bg-slate-200" : g.ready ? "bg-emerald-500" : "bg-red-500")} aria-hidden />
       </Button>
       <GoogleCalendarModal open={open} onClose={() => setOpen(false)} />
     </>
@@ -116,7 +116,7 @@ export function GoogleCalendarModal({ open, onClose }: { open: boolean; onClose:
           ) : (
             <div className="space-y-3">
               <p className="flex items-center gap-2 text-sm text-slate-700">
-                {g.syncing ? <><Spinner /> Syncing…</> : g.ready ? <><span className="h-2 w-2 rounded-full bg-emerald-500" /> Connected{g.lastSync ? `, last synced at ${when(g.lastSync)}` : ""}</> : <><span className="h-2 w-2 rounded-full bg-amber-500" /> Connected, but Google's one-hour pass ran out. Connect again to carry on syncing.</>}
+                {g.syncing ? <><Spinner /> Syncing…</> : g.ready ? <><span className="h-2 w-2 rounded-full bg-emerald-500" /> Connected{g.lastSync ? `, last synced at ${when(g.lastSync)}` : ""}</> : <><span className="h-2 w-2 rounded-full bg-red-500" /> Connected, but Google's one-hour pass ran out. Connect again to carry on syncing.</>}
               </p>
               <div className="flex flex-wrap gap-2">
                 {g.ready ? (
