@@ -8,16 +8,30 @@ import { idConverter } from "@/lib/firestore";
 import { asUpdate, startOfDay } from "@/lib/dashboard";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { useUserName, useUsers } from "@/lib/users";
-import type { ActivityDoc, TaskDoc } from "@/lib/types";
+import type { ActivityDoc, TaskDoc, TicketDoc, TicketStatus } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { itemTypeOf, itemUrl, productIdOf } from "@/lib/items";
 import { useProducts } from "@/lib/products";
-import { ITEM_TYPE_PLURALS, type ItemType } from "@/lib/types";
+import { ITEM_TYPE_PLURALS, TICKET_STATUS_LABELS, ticketKey, type ItemType } from "@/lib/types";
+import { watchTickets } from "@/lib/tickets";
 import { InlineSelect, Spinner } from "@/components/ui";
 import { DateButton } from "@/components/DateButton";
 
+/** What an entry is about: a task-based ticket (epic, feature, story, bug) or one of the older CB tickets. */
+interface Ref {
+  id: string;
+  key: string;
+  title: string;
+  href: string;
+  type: ItemType | "cb";
+  assignees: string[];
+  status: string;
+  productId: string;
+  board: string;
+}
+
 interface Entry extends ActivityDoc {
-  task: TaskDoc;
+  ref: Ref;
 }
 
 function dayLabel(iso: string) {
@@ -28,7 +42,13 @@ type EventKind = "comment" | "status" | "created" | "other";
 const EVENT_LABELS: Record<EventKind, string> = { comment: "Comments", status: "Status changes", created: "Created", other: "Type or parent changes" };
 const TICKET_TYPES: ItemType[] = ["epic", "feature", "story", "bug"];
 const kindOf = (a: ActivityDoc): EventKind =>
-  a.type === "commented" ? "comment" : a.type === "created" ? "created" : a.changes.some((c) => c.field === "column") ? "status" : "other";
+  a.type === "commented" ? "comment" : a.type === "created" ? "created" : a.changes.some((c) => c.field === "column" || c.field === "status") ? "status" : "other";
+/** The older tickets: comments, creation and status changes. */
+const asCbUpdate = (a: ActivityDoc): ActivityDoc | null => {
+  if (a.type === "commented" || a.type === "created") return a;
+  const status = a.type === "updated" ? a.changes.filter((c) => c.field === "status") : [];
+  return status.length ? { ...a, changes: status } : null;
+};
 
 /**
  * Comments and status moves on every ticket I can open (not only mine), by anyone, for one day, with filters.
@@ -45,11 +65,18 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
   const { byId: productsById } = useProducts();
   const [q, setQ] = useState("");
   const [event, setEvent] = useState<EventKind | "any">("any");
-  const [type, setType] = useState<ItemType | "any">("any");
+  const [type, setType] = useState<ItemType | "cb" | "any">("any");
   const [person, setPerson] = useState("any");
   const [assignee, setAssignee] = useState("any");
   const [status, setStatus] = useState("any");
   const [product, setProduct] = useState("any");
+
+  const [cb, setCb] = useState<TicketDoc[] | null>(null);
+  const [cbBy, setCbBy] = useState<Map<string, ActivityDoc[]>>(new Map());
+  const [cbLoaded, setCbLoaded] = useState<Set<string>>(new Set());
+  useEffect(() => watchTickets(setCb, () => setCb([])), []);
+  const cbIds = useMemo(() => (cb ?? []).map((t) => t.id).sort().join(","), [cb]);
+  const cbById = useMemo(() => new Map((cb ?? []).map((t) => [t.id, t])), [cb]);
 
   const ids = useMemo(() => tasks.map((t) => t.id).sort().join(","), [tasks]);
   const tasksById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
@@ -79,40 +106,89 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
     return () => unsubs.forEach((u) => u());
   }, [ids, day]);
 
+  // The older CB tickets: their own activity, for the same day.
+  useEffect(() => {
+    setCbBy(new Map());
+    setCbLoaded(new Set());
+    if (!cbIds) return;
+    const from = Timestamp.fromDate(startOfDay(day));
+    const to = Timestamp.fromDate(startOfDay(addDaysISO(day, 1)));
+    const unsubs = cbIds.split(",").map((id) =>
+      onSnapshot(
+        query(collection(db, "tickets", id, "activity").withConverter(idConverter<ActivityDoc>()), where("createdAt", ">=", from), where("createdAt", "<", to), orderBy("createdAt", "desc")),
+        (s) => {
+          setCbBy((m) => new Map(m).set(id, s.docs.map((d) => asCbUpdate(d.data())).filter((a): a is ActivityDoc => !!a)));
+          setCbLoaded((l) => new Set(l).add(id));
+        },
+        () => setCbLoaded((l) => new Set(l).add(id))
+      )
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [cbIds, day]);
+
+  const refOfTask = (t: TaskDoc): Ref => ({
+    id: t.id,
+    key: t.key ?? "",
+    title: t.title,
+    href: `${itemUrl(t.id)}?from=activity`,
+    type: itemTypeOf(t) as ItemType,
+    assignees: t.assigneeIds,
+    status: columnNames.get(t.columnId) ?? "",
+    productId: productIdOf(t, tasksById) ?? "",
+    board: boardName.get(t.boardId) ?? "",
+  });
+  const refOfTicket = (t: TicketDoc): Ref => ({
+    id: t.id,
+    key: ticketKey(t.number),
+    title: t.title,
+    href: `/tickets/${t.id}`,
+    type: "cb",
+    assignees: t.assigneeId ? [t.assigneeId] : [],
+    status: TICKET_STATUS_LABELS[t.status],
+    productId: "",
+    board: "Older tickets",
+  });
   const entries: Entry[] = useMemo(() => {
     const out: Entry[] = [];
     byTask.forEach((list, taskId) => {
       const task = tasksById.get(taskId);
-      if (task) list.forEach((a) => out.push({ ...a, task }));
+      if (task) list.forEach((a) => out.push({ ...a, ref: refOfTask(task) }));
+    });
+    cbBy.forEach((list, id) => {
+      const t = cbById.get(id);
+      if (t) list.forEach((a) => out.push({ ...a, ref: refOfTicket(t) }));
     });
     return out.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
-  }, [byTask, tasksById]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [byTask, tasksById, cbBy, cbById, columnNames, boardName]);
 
-  const tasksById2 = tasksById;
-  const productName = (t: TaskDoc) => productsById.get(productIdOf(t, tasksById2) ?? "")?.name ?? "";
-  const statusOf = (t: TaskDoc) => columnNames.get(t.columnId) ?? "";
+  const productName = (t: TaskDoc) => productsById.get(productIdOf(t, tasksById) ?? "")?.name ?? "";
   const people = useMemo(() => [...(users ?? [])].filter((u) => u.active).sort((a, b) => (a.uid === user.uid ? -1 : b.uid === user.uid ? 1 : a.displayName.localeCompare(b.displayName))), [users, user.uid]);
   const personLabel = (uid: string, displayName: string) => (uid === user.uid ? `${displayName} (me)` : displayName);
-  const statuses = useMemo(() => [...new Set(tasks.map(statusOf).filter(Boolean))].sort(), [tasks, columnNames]);
+  const statuses = useMemo(
+    () => [...new Set([...tasks.map((t) => columnNames.get(t.columnId) ?? ""), ...(cb ?? []).map((t) => TICKET_STATUS_LABELS[t.status])].filter(Boolean))].sort(),
+    [tasks, columnNames, cb]
+  );
   const products = useMemo(() => [...new Map(tasks.map((t) => [productIdOf(t, tasksById) ?? "", productName(t)] as const).filter(([id, n]) => id && n)).entries()].sort((a, b) => a[1].localeCompare(b[1])), [tasks, tasksById, productsById]);
   const needle = q.trim().toLowerCase();
   const shown = entries.filter((a) => {
-    const t = a.task;
+    const t = a.ref;
     if (event !== "any" && kindOf(a) !== event) return false;
-    if (type !== "any" && itemTypeOf(t) !== type) return false;
+    if (type !== "any" && t.type !== type) return false;
     if (person !== "any" && a.actorId !== person) return false;
-    if (assignee === "none" ? t.assigneeIds.length > 0 : assignee !== "any" && !t.assigneeIds.includes(assignee)) return false;
-    if (status !== "any" && statusOf(t) !== status) return false;
-    if (product !== "any" && (productIdOf(t, tasksById) ?? "") !== product) return false;
-    if (needle && !`${t.key ?? ""} ${t.title} ${a.changes.find((c) => c.field === "comment")?.text ?? ""}`.toLowerCase().includes(needle)) return false;
+    if (assignee === "none" ? t.assignees.length > 0 : assignee !== "any" && !t.assignees.includes(assignee)) return false;
+    if (status !== "any" && t.status !== status) return false;
+    if (product !== "any" && t.productId !== product) return false;
+    if (needle && !`${t.key} ${t.title} ${a.changes.find((c) => c.field === "comment")?.text ?? ""}`.toLowerCase().includes(needle)) return false;
     return true;
   });
   const narrowed = !!needle || [event, type, person, assignee, status, product].some((v) => v !== "any");
   const clear = () => { setQ(""); setEvent("any"); setType("any"); setPerson("any"); setAssignee("any"); setStatus("any"); setProduct("any"); };
   const lab = "text-xs font-medium text-slate-600";
 
-  const ready = !ids || loaded.size >= ids.split(",").length;
+  const ready = (!ids || loaded.size >= ids.split(",").length) && cb !== null && (!cbIds || cbLoaded.size >= cbIds.split(",").length);
   const col = (id?: string | null) => (id && columnNames.get(id)) || "a deleted list";
+  const cbStatus = (id?: string | null) => TICKET_STATUS_LABELS[id as TicketStatus] ?? id ?? "";
   const time = (a: ActivityDoc) => a.createdAt?.toDate().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) ?? "";
 
   return (
@@ -160,9 +236,10 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
         </label>
         <label className="flex flex-col gap-1">
           <span className={lab}>Type</span>
-          <InlineSelect className="w-32" value={type} onChange={(e) => setType(e.target.value as ItemType | "any")}>
+          <InlineSelect className="w-32" value={type} onChange={(e) => setType(e.target.value as ItemType | "cb" | "any")}>
             <option value="any">All</option>
             {TICKET_TYPES.map((t) => <option key={t} value={t}>{ITEM_TYPE_PLURALS[t]}</option>)}
+            <option value="cb">Older tickets</option>
           </InlineSelect>
         </label>
         <label className="flex flex-col gap-1">
@@ -214,11 +291,11 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
           {shown.map((a) => {
             const actor = byId.get(a.actorId);
             const who = a.actorId === user.uid ? "You" : name(a.actorId);
-            const move = a.changes.find((c) => c.field === "column");
+            const move = a.changes.find((c) => c.field === "column" || c.field === "status");
             const comment = a.changes.find((c) => c.field === "comment")?.text;
-            const link = `${itemUrl(a.task.id)}?from=activity`;
+            const link = a.ref.href;
             return (
-              <li key={`${a.task.id}-${a.id}`}>
+              <li key={`${a.ref.id}-${a.id}`}>
                 <Link to={link} className="flex gap-3 px-4 py-3 hover:bg-slate-50">
                   <span className="relative shrink-0">
                     <Avatar name={actor?.displayName ?? "?"} url={actor?.avatarUrl} seed={a.actorId} />
@@ -230,17 +307,17 @@ export function MyUpdates({ tasks, boardName, columnNames }: { tasks: TaskDoc[];
                     <span className="block">
                       <strong className="font-semibold text-slate-900">{who}</strong>{" "}
                       {a.type === "commented" ? "commented on " : a.type === "created" ? "created " : move ? "moved " : "updated "}
-                      {a.task.key && <span className="mr-1 rounded bg-slate-100 px-1 py-0.5 align-middle text-[11px] font-semibold text-slate-600">{a.task.key}</span>}
-                      <strong className="font-semibold text-slate-900">{a.task.title}</strong>
+                      {a.ref.key && <span className="mr-1 rounded bg-slate-100 px-1 py-0.5 align-middle text-[11px] font-semibold text-slate-600">{a.ref.key}</span>}
+                      <strong className="font-semibold text-slate-900">{a.ref.title}</strong>
                       {move && (
                         <>
-                          {" "}from <span className="font-medium">{col(move.from)}</span> to <span className="font-medium">{col(move.to)}</span>
+                          {" "}from <span className="font-medium">{move.field === "status" ? cbStatus(move.from) : col(move.from)}</span> to <span className="font-medium">{move.field === "status" ? cbStatus(move.to) : col(move.to)}</span>
                         </>
                       )}
                     </span>
                     {comment && <span className="mt-0.5 line-clamp-2 block text-slate-500">“{comment}”</span>}
                     <span className="mt-0.5 block text-xs text-slate-500">
-                      {boardName.get(a.task.boardId) ?? ""} · {time(a)}
+                      {a.ref.board} · {time(a)}
                     </span>
                   </span>
                 </Link>
