@@ -11,6 +11,8 @@ import { AvatarStack } from "@/components/Avatar";
 import { Button, Spinner } from "@/components/ui";
 import { useToast } from "@/components/Toast";
 import { GoogleCalendarButton } from "@/components/gcal/GoogleCalendarModal";
+import { HoverCard } from "@/components/HoverCard";
+import { MeetingDetails, MeetingList } from "@/components/MeetingDetails";
 import { EventModal } from "./EventModal";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -146,11 +148,11 @@ export function CalendarPane({ onBack, onJoinCall }: { onBack: () => void; onJoi
                     >
                       <span className={clsx("grid h-6 w-6 place-items-center rounded-full text-xs font-semibold", k === today ? "bg-brand-600 text-white" : inMonth ? "text-slate-800" : "text-slate-400")}>{d.getDate()}</span>
                       {list.slice(0, 2).map((e) => (
-                        <span key={e.id} className="flex items-center gap-1 truncate rounded bg-brand-100 px-1 py-px text-[11px] font-medium text-brand-800">
+                        <HoverCard key={e.id} label={e.title} card={<MeetingDetails meeting={e} />} className="flex items-center gap-1 truncate rounded bg-brand-100 px-1 py-px text-[11px] font-medium text-brand-800 hover:bg-brand-200">
                           {(e.event?.callRoom || e.joinUrl) && <Video className="h-2.5 w-2.5 shrink-0" aria-hidden />}<span className="truncate">{e.title}</span>
-                        </span>
+                        </HoverCard>
                       ))}
-                      {list.length > 2 && <span className="px-1 text-[11px] font-semibold text-slate-500">+{list.length - 2} more</span>}
+                      {list.length > 2 && <HoverCard label="More events" card={<MeetingList meetings={list.slice(2)} />} className="px-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800">+{list.length - 2} more</HoverCard>}
                     </button>
                   );
                 })}
