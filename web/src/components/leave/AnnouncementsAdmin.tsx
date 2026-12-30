@@ -40,6 +40,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
   const [plan, setPlan] = useState<AnnouncementPlan | null>(null);
 
   const holidays = useMemo(() => announcements.filter((a) => a.kind === "holiday").sort((a, b) => a.date.localeCompare(b.date)), [announcements]);
+  const optionals = useMemo(() => announcements.filter((a) => a.kind === "optional").sort((a, b) => a.date.localeCompare(b.date)), [announcements]);
   const festivals = useMemo(() => announcements.filter((a) => a.kind === "festival").sort((a, b) => a.date.localeCompare(b.date)), [announcements]);
   const birthdays = useMemo(
     () => announcements.filter((a) => a.kind === "birthday").sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name)),
@@ -55,7 +56,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
     setBusy(true);
     try {
       await saveAnnouncement(user.uid, { kind, name, date: when, note });
-      toast(kind === "holiday" ? "Holiday added." : kind === "festival" ? "Festival added." : "Birthday added.", "success");
+      toast(kind === "holiday" ? "Holiday added." : kind === "optional" ? "Optional holiday added." : kind === "festival" ? "Festival added." : "Birthday added.", "success");
       setName("");
       setNote("");
       setDate(null);
@@ -138,9 +139,10 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
             <SelectField label="Type" value={kind} onChange={(e) => { setKind(e.target.value as AnnouncementKind); setDate(null); setBMonth(""); setBDay(""); }}>
               <option value="festival">Festival (celebration only)</option>
               <option value="holiday">Holiday (office closed)</option>
+              <option value="optional">Optional holiday (each person can take 1 a year)</option>
               <option value="birthday">Birthday</option>
             </SelectField>
-            <TextField label={kind === "birthday" ? "Person" : kind === "festival" ? "Festival name" : "Holiday name"} required value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+            <TextField label={kind === "birthday" ? "Person" : kind === "festival" ? "Festival name" : kind === "optional" ? "Optional holiday name" : "Holiday name"} required value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
             {kind === "birthday" ? (
               <div>
                 <span className="mb-1.5 block text-sm font-medium text-slate-700">Birthday (repeats every year)<RequiredMark /></span>
@@ -161,7 +163,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
                 <DateButton label="Date" value={date} placeholder="Choose date" onChange={setDate} className={dateCls} />
               </div>
             )}
-            <TextField label="Note" value={note} maxLength={200} placeholder={kind === "holiday" ? "Office closed" : kind === "festival" ? "Region, if any" : ""} onChange={(e) => setNote(e.target.value)} />
+            <TextField label="Note" value={note} maxLength={200} placeholder={kind === "holiday" ? "Office closed" : kind === "optional" ? "Working day unless taken" : kind === "festival" ? "Region, if any" : ""} onChange={(e) => setNote(e.target.value)} />
           </div>
           <div className="mt-3 flex justify-end">
             <Button loading={busy && !plan} onClick={() => void add()}>Add</Button>
@@ -171,7 +173,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Or use an Excel sheet</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Columns: Type (Birthday, Holiday or Festival; leave it empty for a festival), Name, Date, End date (for festivals that run several days) and Note. Spellings such as Sankranthi, Dusshera or Deepawali are recognised. Uploading again updates entries with the same name and date instead of adding them twice.
+            Columns: Type (Birthday, Holiday, Optional holiday or Festival; leave it empty for a festival), Name, Date, End date (for festivals that run several days) and Note. Spellings such as Sankranthi, Dusshera or Deepawali are recognised. Uploading again updates entries with the same name and date instead of adding them twice.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" icon={Download} onClick={() => void downloadAnnouncementsXlsx(announcements).catch((e) => toast(errorMessage(e), "error"))}>
@@ -213,6 +215,11 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Holidays ({holidays.length})</h3>
           {holidays.length ? <ul className="mt-1 divide-y divide-slate-200/70">{holidays.map(row)}</ul> : <p className="mt-1 text-sm text-slate-500">None yet.</p>}
+        </section>
+        <section>
+          <h3 className="text-sm font-semibold text-slate-900">Optional holidays ({optionals.length})</h3>
+          <p className="mt-0.5 text-xs text-slate-500">Working days unless someone takes one. Each person can request one of these a year, in Leaves, New request.</p>
+          {optionals.length ? <ul className="mt-1 divide-y divide-slate-200/70">{optionals.map(row)}</ul> : <p className="mt-1 text-sm text-slate-500">None yet.</p>}
         </section>
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Festivals ({festivals.length})</h3>

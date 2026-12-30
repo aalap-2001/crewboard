@@ -43,6 +43,7 @@ export function UpcomingPanel({ items, max, empty = "No birthdays or holidays in
                 <span className="shrink-0 text-base leading-none" aria-hidden>{i.kind === "birthday" ? BIRTHDAY_LEFT : festivalEmoji(i.name)}</span>
                 <span className="truncate">{i.kind === "birthday" ? `${i.name}'s birthday` : i.name}</span>
                 {i.kind === "birthday" && <span className="shrink-0 text-base leading-none" aria-hidden>{BIRTHDAY_RIGHT}</span>}
+                {i.kind === "optional" && <span className="shrink-0 whitespace-nowrap rounded-md bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700">Optional</span>}
               </p>
               {i.note && <p className="truncate text-xs text-slate-500">{i.note}</p>}
             </div>

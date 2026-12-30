@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { Home, Plane } from "lucide-react";
-import { applyForLeave, formatDays, leaveDays } from "@/lib/leave";
+import { applyForLeave, formatDays, leaveDays, optionalHolidayTaken } from "@/lib/leave";
+import { formatDate } from "@/lib/dates";
 import { errorMessage } from "@/lib/api";
 import { useUsers } from "@/lib/users";
-import { LEAVE_TYPES, LEAVE_TYPE_LABELS, type LeaveType } from "@/lib/types";
+import { LEAVE_TYPES, LEAVE_TYPE_LABELS, type AnnouncementDoc, type LeaveDoc, type LeaveType } from "@/lib/types";
 import { DateButton } from "../DateButton";
 import { Modal } from "../Modal";
 import { useToast } from "../Toast";
@@ -16,18 +16,33 @@ const dateCls =
   "h-10 rounded-lg bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400";
 
 const MAX_APPROVERS = 8;
-const LEAVE_KINDS = LEAVE_TYPES.filter((t) => t !== "wfh");
+const LEAVE_KINDS = LEAVE_TYPES.filter((t) => t !== "wfh" && t !== "optional");
 
-/** The request popup: leave or work from home, dates, half day, reason, and the people who can approve it (any one of them). */
-export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; onClose: () => void; holidays: Set<string> }) {
+/** The request popup: leave, work from home or an optional holiday, dates, half day, reason, and the people who can approve it (any one of them). */
+export function ApplyLeaveModal({
+  open,
+  onClose,
+  holidays,
+  optionalHolidays,
+  leaves,
+  today,
+}: {
+  open: boolean;
+  onClose: () => void;
+  holidays: Set<string>;
+  optionalHolidays: AnnouncementDoc[];
+  leaves: LeaveDoc[];
+  today: string;
+}) {
   const { user } = useSignedIn();
   const { users } = useUsers();
   const toast = useToast();
-  const [kind, setKind] = useState<"leave" | "wfh">("leave");
+  const [kind, setKind] = useState<"leave" | "wfh" | "optional">("leave");
   const [type, setType] = useState<LeaveType>("casual");
   const [start, setStart] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
   const [half, setHalf] = useState(false);
+  const [optionalId, setOptionalId] = useState("");
   const [approverIds, setApproverIds] = useState<string[]>([]);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,6 +55,7 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
     setStart(null);
     setEnd(null);
     setHalf(false);
+    setOptionalId("");
     setApproverIds([]);
     setReason("");
     setError(null);
@@ -51,6 +67,17 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
     [users, user.uid]
   );
   const wfh = kind === "wfh";
+  const optional = kind === "optional";
+  // Optional holidays still to come, minus any year in which this person already has theirs (waiting or approved).
+  const choices = useMemo(
+    () =>
+      optionalHolidays
+        .filter((a) => a.date >= today && !optionalHolidayTaken(leaves, user.uid, Number(a.date.slice(0, 4))))
+        .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
+    [optionalHolidays, leaves, today, user.uid]
+  );
+  const thisYearTaken = optionalHolidayTaken(leaves, user.uid, Number(today.slice(0, 4)));
+  const chosen = choices.find((a) => a.id === optionalId) ?? null;
   const toggleApprover = (uid: string) =>
     setApproverIds((cur) => (cur.includes(uid) ? cur.filter((x) => x !== uid) : cur.length >= MAX_APPROVERS ? cur : [...cur, uid]));
   const sameDay = !!start && start === end;
@@ -58,6 +85,22 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
 
   const submit = async () => {
     setError(null);
+    if (optional) {
+      if (!chosen) return setError("Choose the optional holiday you want to take.");
+      if (!approverIds.length) return setError("Choose at least one person to approve this.");
+      setBusy(true);
+      try {
+        await applyForLeave(user.uid, { approverIds, type: "optional", startDate: chosen.date, endDate: chosen.date, halfDay: false, reason });
+        const names = approverIds.map((id) => approvers.find((a) => a.uid === id)?.displayName.split(" ")[0] ?? "").filter(Boolean);
+        toast(`Optional holiday request sent to ${names.join(", ") || "your approvers"}.`, "success");
+        onClose();
+      } catch (e) {
+        setError(errorMessage(e));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (!start || !end) return setError("Choose the first and last day.");
     if (end < start) return setError("The last day can't be before the first day.");
     if (!approverIds.length) return setError("Choose at least one person to approve this.");
@@ -90,8 +133,8 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
     >
       <div className="space-y-4">
         {error && <Alert>{error}</Alert>}
-        <div role="radiogroup" aria-label="What are you requesting?" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
-          {([["leave", "Leave", Plane], ["wfh", "Work from home", Home]] as const).map(([k, label, Icon]) => (
+        <div role="radiogroup" aria-label="What are you requesting?" className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+          {([["leave", "Leave"], ["wfh", "Work from home"], ["optional", "Optional holiday"]] as const).map(([k, label]) => (
             <button
               key={k}
               type="button"
@@ -99,11 +142,10 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
               aria-checked={kind === k}
               onClick={() => setKind(k)}
               className={clsx(
-                "inline-flex h-9 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors",
+                "inline-flex h-9 items-center justify-center whitespace-nowrap rounded-lg px-1 text-[13px] font-semibold transition-colors",
                 kind === k ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:text-slate-900"
               )}
             >
-              <Icon className="h-4 w-4" aria-hidden />
               {label}
             </button>
           ))}
@@ -137,13 +179,36 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
             })}
           </ul>
         </fieldset>
-        {!wfh && (
+        {optional && (
+          <div className="space-y-3">
+            <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800">
+              Everyone can take <strong>1 optional holiday a year</strong>. It is separate from your 12 paid leave days. A declined or cancelled request gives it back.
+            </p>
+            {thisYearTaken && (
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 ring-1 ring-slate-200">
+                Your {today.slice(0, 4)} optional holiday: <strong>{formatDate(thisYearTaken.startDate)}</strong> ({thisYearTaken.status === "approved" ? "approved" : "waiting for approval"}).
+              </p>
+            )}
+            {choices.length ? (
+              <SelectField label="Optional holiday" required value={optionalId} onChange={(e) => setOptionalId(e.target.value)}>
+                <option value="">Choose one</option>
+                {choices.map((a) => (
+                  <option key={a.id} value={a.id}>{formatDate(a.date)} · {a.name}</option>
+                ))}
+              </SelectField>
+            ) : (
+              <Alert tone="info">{optionalHolidays.some((a) => a.date >= today) ? "You have already used your optional holiday for the year." : "No optional holidays have been added yet. Ask an admin."}</Alert>
+            )}
+          </div>
+        )}
+        {!wfh && !optional && (
           <SelectField label="Type of leave" value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
             {LEAVE_KINDS.map((t) => (
               <option key={t} value={t}>{LEAVE_TYPE_LABELS[t]}</option>
             ))}
           </SelectField>
         )}
+        {!optional && (
         <div className="grid grid-cols-2 gap-3">
           <div>
             <span className="mb-1.5 block text-sm font-medium text-slate-700">First day<RequiredMark /></span>
@@ -163,6 +228,8 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
             <DateButton label="Last day" value={end} min={start ?? undefined} placeholder="Choose date" onChange={setEnd} className={dateCls} />
           </div>
         </div>
+        )}
+        {!optional && (
         <div className={clsx("-my-2", !sameDay && "opacity-60")}>
           <Switch
             checked={sameDay && half}
@@ -172,7 +239,8 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
             description={sameDay ? "Counts as half a day." : "Available when the first and last day are the same."}
           />
         </div>
-        {days !== null && (
+        )}
+        {!optional && days !== null && (
           <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800">
             {days > 0 ? <><strong>{formatDays(days)}</strong> {wfh ? "working from home" : "of leave"}</> : "No working days in this range"}
             <span className="text-brand-700/80"> (Sundays and holidays aren't counted)</span>
@@ -180,7 +248,7 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
         )}
         <div>
           <label htmlFor="leave-reason" className="mb-1.5 block text-sm font-medium text-slate-700">
-            Reason{!wfh && <RequiredMark />}
+            Reason{!wfh && !optional && <RequiredMark />}
           </label>
           <textarea
             id="leave-reason"
@@ -188,7 +256,7 @@ export function ApplyLeaveModal({ open, onClose, holidays }: { open: boolean; on
             maxLength={1000}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder={wfh ? "Anything your approvers should know" : "A line or two for your approvers"}
+            placeholder={wfh || optional ? "Anything your approvers should know" : "A line or two for your approvers"}
             className="block w-full resize-y rounded-lg border-0 bg-white px-3 py-2.5 text-sm text-slate-900 ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500"
           />
         </div>

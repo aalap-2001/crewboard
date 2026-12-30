@@ -32,7 +32,7 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
     while (cells.length % 7) cells.push(null);
 
     type Person = { uid: string; name: string; full: string; avatarUrl: string | null; pending: boolean };
-    const perDay = new Map<string, { holidays: string[]; birthdays: string[]; away: Person[]; wfh: Person[] }>();
+    const perDay = new Map<string, { holidays: string[]; optional: string[]; birthdays: string[]; away: Person[]; wfh: Person[] }>();
     const personOf = (l: LeaveDoc): Person => {
       const u = byId.get(l.applicantId);
       const full = u?.displayName ?? "Someone";
@@ -42,6 +42,7 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
       const day = Number(iso.slice(8));
       perDay.set(iso, {
         holidays: announcements.filter((a) => a.kind === "holiday" && a.date === iso).map((a) => a.name),
+        optional: announcements.filter((a) => a.kind === "optional" && a.date === iso).map((a) => a.name),
         birthdays: announcements.filter((a) => a.kind === "birthday" && a.month === m && a.day === day).map((a) => a.name),
         away: leaves
           .filter((l) => l.type !== "wfh" && (l.status === "approved" || l.status === "pending") && l.startDate <= iso && iso <= l.endDate)
@@ -92,6 +93,12 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
                     <p key={h} className="flex items-center gap-1 font-semibold text-amber-800" title={h}>
                       <span className="shrink-0 text-xs leading-none" aria-hidden>{festivalEmoji(h)}</span>
                       <span className="truncate">{h}</span>
+                    </p>
+                  ))}
+                  {info.optional.map((h) => (
+                    <p key={h} className="flex items-center gap-1 font-semibold text-sky-700" title={`${h} (optional holiday)`}>
+                      <span className="shrink-0 text-xs leading-none" aria-hidden>{festivalEmoji(h)}</span>
+                      <span className="truncate">{h} (optional)</span>
                     </p>
                   ))}
                   {info.birthdays.map((b) => (
