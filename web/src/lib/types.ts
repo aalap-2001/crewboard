@@ -310,7 +310,7 @@ export type LeaveType = (typeof LEAVE_TYPES)[number];
 export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
   casual: "Casual",
   sick: "Sick",
-  unpaid: "Unpaid (loss of pay)",
+  unpaid: "LOP",
   other: "Other",
   wfh: "Work from home",
   optional: "Optional holiday",

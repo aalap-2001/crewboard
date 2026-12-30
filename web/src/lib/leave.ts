@@ -127,6 +127,7 @@ export function approversOf(l: Pick<LeaveDoc, "approverId" | "approverIds">): st
 
 /** "Casual leave" or "Work from home". */
 export function requestName(type: LeaveType) {
+  if (type === "unpaid") return "LOP (loss of pay)";
   return type === "wfh" || type === "optional" ? LEAVE_TYPE_LABELS[type] : `${LEAVE_TYPE_LABELS[type]} leave`;
 }
 
