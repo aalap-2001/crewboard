@@ -17,6 +17,8 @@ import { Modal } from "../Modal";
 import { useToast } from "../Toast";
 import { Alert, Button, RequiredMark, SelectField, TextField } from "../ui";
 
+/** Days in a month, counting 29 for February because someone may be born on a leap day. */
+const daysIn = (m: number) => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1] ?? 31;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dateCls =
   "h-10 rounded-lg bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400";
@@ -29,6 +31,9 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
   const [kind, setKind] = useState<AnnouncementKind>("holiday");
   const [name, setName] = useState("");
   const [date, setDate] = useState<string | null>(null);
+  // Birthdays are a month and a day, repeating every year: no year to pick.
+  const [bMonth, setBMonth] = useState("");
+  const [bDay, setBDay] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,14 +49,18 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
   const add = async () => {
     setError(null);
     if (!name.trim()) return setError("Add a name.");
-    if (!date) return setError(kind === "birthday" ? "Choose the day and month of the birthday." : "Choose the date.");
+    if (kind === "birthday" ? !bMonth || !bDay : !date) return setError(kind === "birthday" ? "Choose the month and day of the birthday." : "Choose the date.");
+    // 2000 is a leap year, so 29 Feb works; the year is never stored for a birthday.
+    const when = kind === "birthday" ? `2000-${bMonth.padStart(2, "0")}-${bDay.padStart(2, "0")}` : date!;
     setBusy(true);
     try {
-      await saveAnnouncement(user.uid, { kind, name, date, note });
+      await saveAnnouncement(user.uid, { kind, name, date: when, note });
       toast(kind === "holiday" ? "Holiday added." : kind === "festival" ? "Festival added." : "Birthday added.", "success");
       setName("");
       setNote("");
       setDate(null);
+      setBMonth("");
+      setBDay("");
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -126,16 +135,32 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
         <section className="rounded-xl bg-slate-50/80 p-4 ring-1 ring-slate-200">
           <h3 className="text-sm font-semibold text-slate-900">Add one</h3>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <SelectField label="Type" value={kind} onChange={(e) => { setKind(e.target.value as AnnouncementKind); setDate(null); }}>
+            <SelectField label="Type" value={kind} onChange={(e) => { setKind(e.target.value as AnnouncementKind); setDate(null); setBMonth(""); setBDay(""); }}>
               <option value="festival">Festival (celebration only)</option>
               <option value="holiday">Holiday (office closed)</option>
               <option value="birthday">Birthday</option>
             </SelectField>
             <TextField label={kind === "birthday" ? "Person" : kind === "festival" ? "Festival name" : "Holiday name"} required value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
-            <div>
-              <span className="mb-1.5 block text-sm font-medium text-slate-700">{kind === "birthday" ? "Birthday (the year is ignored)" : "Date"}<RequiredMark /></span>
-              <DateButton label="Date" value={date} placeholder="Choose date" onChange={setDate} className={dateCls} />
-            </div>
+            {kind === "birthday" ? (
+              <div>
+                <span className="mb-1.5 block text-sm font-medium text-slate-700">Birthday (repeats every year)<RequiredMark /></span>
+                <div className="grid grid-cols-2 gap-2">
+                  <SelectField label="Month" hideLabel value={bMonth} onChange={(e) => { setBMonth(e.target.value); setBDay((d) => (Number(d) > daysIn(Number(e.target.value)) ? "" : d)); }}>
+                    <option value="">Month</option>
+                    {MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
+                  </SelectField>
+                  <SelectField label="Day" hideLabel value={bDay} onChange={(e) => setBDay(e.target.value)}>
+                    <option value="">Day</option>
+                    {Array.from({ length: daysIn(Number(bMonth) || 1) }, (_, i) => <option key={i + 1} value={String(i + 1)}>{i + 1}</option>)}
+                  </SelectField>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <span className="mb-1.5 block text-sm font-medium text-slate-700">Date<RequiredMark /></span>
+                <DateButton label="Date" value={date} placeholder="Choose date" onChange={setDate} className={dateCls} />
+              </div>
+            )}
             <TextField label="Note" value={note} maxLength={200} placeholder={kind === "holiday" ? "Office closed" : kind === "festival" ? "Region, if any" : ""} onChange={(e) => setNote(e.target.value)} />
           </div>
           <div className="mt-3 flex justify-end">
