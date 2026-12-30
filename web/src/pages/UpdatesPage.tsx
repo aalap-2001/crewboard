@@ -260,7 +260,7 @@ export function UpdatesPage() {
                   </ul>
                 </Card>
               )}
-              <NoticeBoard />
+              <NoticeBoard announcements={announcements ?? []} />
             </div>
           </div>
         </div>
