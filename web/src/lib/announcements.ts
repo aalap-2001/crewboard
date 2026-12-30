@@ -2,7 +2,7 @@ import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, writeBatch, se
 import { db } from "./firebase";
 import { idConverter } from "./firestore";
 import { addDaysISO } from "./dates";
-import { matchThemes } from "./celebrations/names";
+import { matchThemes, sameOccasion } from "./celebrations/names";
 import type { AnnouncementDoc, AnnouncementKind } from "./types";
 
 type OnError = (e: FirestoreError) => void;
@@ -44,6 +44,72 @@ function fields(uid: string, a: AnnouncementInput) {
 
 export function saveAnnouncement(uid: string, a: AnnouncementInput) {
   return setDoc(doc(db, "announcements", announcementId(a)), fields(uid, a));
+}
+
+const isOffice = (k: AnnouncementKind) => k === "holiday" || k === "optional";
+const samePerson = (a: string, b: string) => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** The entry already in the calendar that `a` would repeat: the same person's birthday, or the same holiday on the same date, however it is spelled. */
+export function findSame(a: AnnouncementInput, all: AnnouncementDoc[]): AnnouncementDoc | null {
+  if (a.kind === "birthday") return all.find((x) => x.kind === "birthday" && samePerson(x.name, a.name)) ?? null;
+  return all.find((x) => x.kind !== "birthday" && x.date === a.date && sameOccasion(x.name, a.name)) ?? null;
+}
+
+export interface UploadCheck {
+  /** What the upload would add. */
+  fresh: AnnouncementInput[];
+  /** What it leaves out because the calendar has it already. `note` says when the two don't quite agree. */
+  already: { name: string; date: string; note: string }[];
+}
+
+/**
+ * Splits an upload into what is new and what the calendar already has. What is already there always wins, so an upload never
+ * repeats or overwrites an entry someone added by hand. A holiday that is there on another date in the same year counts as
+ * already added too, with a note, because the two dates need a person to look at them.
+ */
+export function checkUpload(entries: AnnouncementInput[], all: AnnouncementDoc[]): UploadCheck {
+  const fresh: AnnouncementInput[] = [];
+  const already: UploadCheck["already"] = [];
+  const day = (a: { kind: AnnouncementKind; date: string }) => (a.kind === "birthday" ? a.date.slice(5) : a.date);
+  for (const a of entries) {
+    const repeated = fresh.some((x) => (a.kind === "birthday") === (x.kind === "birthday") && (a.kind === "birthday" ? samePerson(x.name, a.name) : x.date === a.date && sameOccasion(x.name, a.name)));
+    if (repeated) {
+      already.push({ name: a.name, date: day(a), note: "listed twice in the file" });
+      continue;
+    }
+    const same = findSame(a, all);
+    if (same) {
+      let note = "";
+      if (a.kind === "birthday") {
+        if (`${pad(same.month)}-${pad(same.day)}` !== a.date.slice(5)) note = "the calendar has a different day";
+      } else if (same.kind !== a.kind) note = `the calendar has it as ${same.kind === "festival" ? "a festival" : same.kind === "optional" ? "an optional holiday" : "a holiday"}`;
+      already.push({ name: a.name, date: day(a), note });
+      continue;
+    }
+    if (isOffice(a.kind)) {
+      const moved = all.find((x) => isOffice(x.kind) && x.date.slice(0, 4) === a.date.slice(0, 4) && sameOccasion(x.name, a.name));
+      // When the file also has the calendar's date, this row is simply another day of the same holiday.
+      if (moved && !entries.some((x) => isOffice(x.kind) && x.date === moved.date && sameOccasion(x.name, moved.name))) {
+        already.push({ name: a.name, date: a.date, note: `the calendar has it on ${moved.date}` });
+        continue;
+      }
+    }
+    fresh.push(a);
+  }
+  return { fresh, already };
+}
+
+/**
+ * Changes an entry. Its id is made from its type, date and name, so when one of those changes the entry moves to a new id:
+ * the old one goes and the new one arrives in the same write, and nobody ever sees both or neither.
+ */
+export async function updateAnnouncement(uid: string, old: AnnouncementDoc, a: AnnouncementInput, all: AnnouncementDoc[]) {
+  const id = announcementId(a);
+  if (findSame(a, all.filter((x) => x.id !== old.id))) throw new Error("That entry is already in the calendar. Change the name or date, or remove the other one first.");
+  const batch = writeBatch(db);
+  if (id !== old.id) batch.delete(doc(db, "announcements", old.id));
+  batch.set(doc(db, "announcements", id), fields(uid, a));
+  await batch.commit();
 }
 
 export function deleteAnnouncement(id: string) {
