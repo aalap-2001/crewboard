@@ -902,11 +902,13 @@ service cloud.firestore {
             || (d.approverIds is list && d.approverIds.size() >= 1 && d.approverIds.size() <= 8
                 && d.approverIds.hasAll([d.approverId]) && !d.approverIds.hasAny([d.applicantId])))
         && (!('decidedBy' in d) || d.decidedBy is string)
-        && d.type in ['casual', 'sick', 'unpaid', 'other', 'wfh']
+        && d.type in ['casual', 'sick', 'unpaid', 'other', 'wfh', 'optional']
         && d.startDate is string && d.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.endDate is string && d.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.endDate >= d.startDate
         && d.halfDay is bool && (!d.halfDay || d.startDate == d.endDate)
+        // An optional holiday is a single whole day.
+        && (d.type != 'optional' || (d.startDate == d.endDate && d.halfDay == false))
         && d.status in ['pending', 'approved', 'declined', 'cancelled']
         && d.cancelRequested is bool;
     }
@@ -943,7 +945,10 @@ service cloud.firestore {
         && request.resource.data.decidedAt == null
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && existsAfter(/databases/$(database)/documents/leaves/$(leaveId)/details/info);
+        && existsAfter(/databases/$(database)/documents/leaves/$(leaveId)/details/info)
+        // An optional holiday is saved together with that year's marker document (see optionalUse below).
+        && (request.resource.data.type != 'optional'
+            || existsAfter(/databases/$(database)/documents/optionalUse/$(request.auth.uid + '_' + request.resource.data.startDate.split('-')[0])));
       allow update: if isActive()
         && validLeave(request.resource.data)
         && !changedKeys().hasAny(['applicantId', 'approverId', 'approverIds', 'type', 'startDate', 'endDate', 'halfDay', 'createdAt'])
@@ -997,15 +1002,36 @@ service cloud.firestore {
       }
     }
 
+    // One optional holiday per person per calendar year. The marker's id is the person and the year ("uid_2026"), it can only be
+    // created (never overwritten), so a second one that year is refused. Declining or cancelling the request deletes it again.
+    match /optionalUse/{key} {
+      allow read: if isActive() && (resource.data.applicantId == request.auth.uid || hasRole(['admin']));
+      allow create: if isActive()
+        && request.resource.data.keys().hasOnly(['applicantId', 'leaveId', 'date'])
+        && request.resource.data.applicantId == request.auth.uid
+        && request.resource.data.leaveId is string && request.resource.data.leaveId.size() > 0
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && key == request.auth.uid + '_' + request.resource.data.date.split('-')[0]
+        && getAfter(/databases/$(database)/documents/leaves/$(request.resource.data.leaveId)).data.type == 'optional'
+        && getAfter(/databases/$(database)/documents/leaves/$(request.resource.data.leaveId)).data.applicantId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/leaves/$(request.resource.data.leaveId)).data.startDate == request.resource.data.date;
+      allow update: if false;
+      allow delete: if isActive()
+        && getAfter(/databases/$(database)/documents/leaves/$(resource.data.leaveId)).data.status in ['declined', 'cancelled']
+        && (resource.data.applicantId == request.auth.uid
+            || isLeaveApprover(get(/databases/$(database)/documents/leaves/$(resource.data.leaveId)).data)
+            || hasRole(['admin']));
+    }
+
     // ---------- birthdays and holidays ----------
     // Everyone signed in can read them; only admins add, change or remove them.
     function validAnnouncement(d) {
       return d.keys().hasOnly(['kind', 'name', 'date', 'month', 'day', 'note', 'updatedBy', 'updatedAt'])
-        && d.kind in ['birthday', 'holiday', 'festival']
+        && d.kind in ['birthday', 'holiday', 'festival', 'optional']
         && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
         && d.note is string && d.note.size() <= 200
         && d.date is string && d.month is int && d.day is int
-        && ((d.kind in ['holiday', 'festival'] && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.month == 0 && d.day == 0)
+        && ((d.kind in ['holiday', 'festival', 'optional'] && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.month == 0 && d.day == 0)
             || (d.kind == 'birthday' && d.date == '' && d.month >= 1 && d.month <= 12 && d.day >= 1 && d.day <= 31))
         && d.updatedBy == request.auth.uid
         && d.updatedAt == request.time;
