@@ -9,7 +9,7 @@ import { watchEvents, type EventDoc } from "../huddle";
 import { watchLeaves } from "../leave";
 import type { AnnouncementDoc, LeaveDoc, TaskDoc } from "../types";
 import { WINDOW_DAYS, wantedEvents, type GcalCategory } from "./desired";
-import { GoogleAuthError, deleteGoogleEvent, insertEvent, listOurEvents, patchEvent, requestToken, revokeToken, type GoogleToken } from "./google";
+import { GoogleAuthError, deleteGoogleEvent, insertEvent, listEvents, listOurEvents, patchEvent, requestToken, revokeToken, type GEvent, type GoogleToken } from "./google";
 
 type Enabled = Record<GcalCategory, boolean>;
 const DEFAULT_ENABLED: Enabled = { meetings: true, leave: true, holidays: true, tasks: true };
@@ -19,13 +19,15 @@ interface Saved {
   on: boolean;
   enabled: Enabled;
   lastSync: number | null;
+  /** Show this person's Google meetings on their OneDesk calendars. */
+  showMeetings: boolean;
 }
 const readSaved = (uid: string): Saved => {
   try {
     const s = JSON.parse(localStorage.getItem(storeKey(uid)) ?? "null") as Partial<Saved> | null;
-    return { on: !!s?.on, enabled: { ...DEFAULT_ENABLED, ...(s?.enabled ?? {}) }, lastSync: s?.lastSync ?? null };
+    return { on: !!s?.on, enabled: { ...DEFAULT_ENABLED, ...(s?.enabled ?? {}) }, lastSync: s?.lastSync ?? null, showMeetings: s?.showMeetings ?? true };
   } catch {
-    return { on: false, enabled: DEFAULT_ENABLED, lastSync: null };
+    return { on: false, enabled: DEFAULT_ENABLED, lastSync: null, showMeetings: true };
   }
 };
 const tokenKey = (uid: string) => `onedesk.gcal.token.${uid}`;
@@ -53,6 +55,10 @@ interface GcalValue {
   disconnect: (removeEvents: boolean) => Promise<void>;
   syncNow: () => Promise<void>;
   setCategory: (c: GcalCategory, on: boolean) => void;
+  showMeetings: boolean;
+  setShowMeetings: (on: boolean) => void;
+  /** This person's own Google events between two days, both included. */
+  listMeetings: (from: string, to: string) => Promise<GEvent[]>;
   saveClientId: (id: string) => Promise<void>;
 }
 
@@ -272,6 +278,23 @@ export function GcalProvider({ children }: { children: ReactNode }) {
     [token, uid, persist]
   );
 
+  const pass = token?.value;
+  const listMeetings = useCallback(
+    async (from: string, to: string) => {
+      if (!pass) return [];
+      try {
+        return await listEvents(pass, new Date(`${from}T00:00:00`).toISOString(), new Date(`${addDaysISO(to, 1)}T00:00:00`).toISOString());
+      } catch (e) {
+        if (e instanceof GoogleAuthError) {
+          sessionStorage.removeItem(tokenKey(uid));
+          setToken(null);
+        }
+        throw e;
+      }
+    },
+    [pass, uid]
+  );
+
   const saveClientId = useCallback(
     async (id: string) => {
       await setDoc(doc(db, "settings", "google"), { clientId: id.trim(), updatedBy: uid, updatedAt: serverTimestamp() });
@@ -295,9 +318,12 @@ export function GcalProvider({ children }: { children: ReactNode }) {
         await run();
       },
       setCategory: (c, on) => persist({ enabled: { ...saved.enabled, [c]: on } }),
+      showMeetings: saved.showMeetings,
+      setShowMeetings: (on) => persist({ showMeetings: on }),
+      listMeetings,
       saveClientId,
     }),
-    [clientId, loaded, connected, ready, syncing, saved.lastSync, saved.enabled, error, connect, disconnect, run, persist, saveClientId]
+    [clientId, loaded, connected, ready, syncing, saved.lastSync, saved.enabled, saved.showMeetings, error, connect, disconnect, run, persist, listMeetings, saveClientId]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
