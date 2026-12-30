@@ -1,4 +1,4 @@
-name: Deploy to Firebase
+name: Deploy OneDesk
 
 on:
   push:
@@ -60,8 +60,8 @@ jobs:
           workload_identity_provider: projects/1015009577762/locations/global/workloadIdentityPools/github/providers/github-actions
           service_account: github-deployer@crewboard-42ded.iam.gserviceaccount.com
 
-      - name: Deploy
-        run: npx --yes firebase-tools@13 deploy --only hosting,firestore --project "$FIREBASE_PROJECT_ID" --non-interactive --force
+      - name: Deploy database rules and indexes
+        run: npx --yes firebase-tools@13 deploy --only firestore --project "$FIREBASE_PROJECT_ID" --non-interactive --force
 
   # Publishes the web app to GitHub Pages at https://<owner>.github.io/<repo>/
   # (Settings › Pages › Source must be "GitHub Actions").
@@ -190,6 +190,11 @@ jobs:
           echo "Uploading index.html"
           ftp -T index.html "ftp://$FTP_HOST/index.html"
 
+          # Read index.html back to make sure GoDaddy has this version.
+          ftp -o /tmp/uploaded.html "ftp://$FTP_HOST/index.html"
+          cmp index.html /tmp/uploaded.html || { echo "::error::index.html on GoDaddy doesn't match this build"; exit 1; }
+          echo "::notice::GoDaddy has this version ($(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' index.html | head -1))"
+
       - name: Check the live site
         if: steps.config.outputs.ready
         shell: bash
@@ -203,8 +208,9 @@ jobs:
             fi
             sleep 10
           done
-          if [ "$code" = 200 ]; then
+          # GoDaddy can show GitHub's servers a different page than people get, so only an old OneDesk page is a failure.
+          if [ "$code" = 200 ] && grep -qF '<title>OneDesk</title>' live.html; then
             echo "::error::$SITE_URL is still showing another version"
             exit 1
           fi
-          echo "::warning::Files were uploaded, but the check couldn't open $SITE_URL (HTTP $code)"
+          echo "::warning::Files were uploaded, but GitHub couldn't see the site itself at $SITE_URL (HTTP $code)"
