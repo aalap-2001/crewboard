@@ -115,8 +115,10 @@ function score(tokens: string[], joined: string, alias: AliasKey): number {
     const d = distance(joined, alias.joined, max);
     if (d <= max) return 200 + alias.joined.length - d * 20;
     // A typo in one word of a longer name.
+    // The words must start alike, so "gandhi" is not read as a misspelt "handi".
     if (alias.tokens.length === 1 && alias.joined.length >= 5) {
       for (const t of tokens) {
+        if (t[0] !== alias.joined[0]) continue;
         const dd = distance(t, alias.joined, max);
         if (dd <= max) return 150 + alias.joined.length - dd * 20;
       }
