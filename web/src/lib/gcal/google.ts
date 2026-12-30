@@ -33,7 +33,8 @@ declare global {
 }
 
 let loading: Promise<Gis> | null = null;
-function loadGis(): Promise<Gis> {
+/** Loads Google's sign-in code without showing anything, so a later click can open its window straight away. */
+export function loadGis(): Promise<Gis> {
   if (window.google?.accounts?.oauth2) return Promise.resolve(window.google);
   loading ??= new Promise<Gis>((resolve, reject) => {
     const s = document.createElement("script");
@@ -56,8 +57,8 @@ export interface GoogleToken {
 }
 
 /**
- * Asks Google for a one-hour token. The first time, Google shows its own consent window; this must be called from
- * a click. Later, with `quiet`, it only works if Google can answer without a window.
+ * Asks Google for a one-hour token. Google always opens a window for this, so it must only be called from a click. With
+ * `quiet` (someone who already agreed once) that window closes by itself instead of asking everything again.
  */
 export async function requestToken(clientId: string, email: string | null, quiet: boolean): Promise<GoogleToken> {
   const gis = await loadGis();

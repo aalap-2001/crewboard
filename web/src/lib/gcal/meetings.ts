@@ -97,7 +97,7 @@ export function huddleMeetings(events: EventDoc[]): Meeting[] {
  */
 export function useMeetings(from: string, to: string): { meetings: Meeting[]; loading: boolean; error: string | null } {
   const { user } = useSignedIn();
-  const { ready, showMeetings, listMeetings } = useGcal();
+  const { connected, ready, showMeetings, listMeetings } = useGcal();
   const [events, setEvents] = useState<EventDoc[] | null>(null);
   const { users } = useUsers();
   const [google, setGoogle] = useState<GEvent[]>([]);
@@ -106,11 +106,13 @@ export function useMeetings(from: string, to: string): { meetings: Meeting[]; lo
   useEffect(() => watchEvents(user.uid, setEvents, () => setEvents([])), [user.uid]);
 
   useEffect(() => {
-    if (!ready || !showMeetings) {
+    if (!connected || !showMeetings) {
       setGoogle([]);
       setError(null);
       return;
     }
+    // The hour is up: what was already loaded stays on screen until the person connects again.
+    if (!ready) return;
     let live = true;
     const load = () =>
       listMeetings(from, to)
@@ -129,7 +131,7 @@ export function useMeetings(from: string, to: string): { meetings: Meeting[]; lo
       clearInterval(every);
       document.removeEventListener("visibilitychange", onShow);
     };
-  }, [ready, showMeetings, listMeetings, from, to]);
+  }, [connected, ready, showMeetings, listMeetings, from, to]);
 
   const names = useMemo(() => new Map((users ?? []).map((u) => [u.email.toLowerCase(), u.displayName])), [users]);
   const meetings = useMemo(

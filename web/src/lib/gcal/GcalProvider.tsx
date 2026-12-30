@@ -9,7 +9,7 @@ import { watchEvents, type EventDoc } from "../huddle";
 import { watchLeaves } from "../leave";
 import type { AnnouncementDoc, LeaveDoc, TaskDoc } from "../types";
 import { WINDOW_DAYS, wantedEvents, type GcalCategory } from "./desired";
-import { GoogleAuthError, deleteGoogleEvent, insertEvent, listEvents, listOurEvents, patchEvent, requestToken, revokeToken, type GEvent, type GoogleToken } from "./google";
+import { GoogleAuthError, deleteGoogleEvent, insertEvent, listEvents, listOurEvents, loadGis, patchEvent, requestToken, revokeToken, type GEvent, type GoogleToken } from "./google";
 
 type Enabled = Record<GcalCategory, boolean>;
 const DEFAULT_ENABLED: Enabled = { meetings: true, leave: true, holidays: true, tasks: true };
@@ -33,12 +33,15 @@ const readSaved = (uid: string): Saved => {
 const tokenKey = (uid: string) => `onedesk.gcal.token.${uid}`;
 const readToken = (uid: string): GoogleToken | null => {
   try {
-    const t = JSON.parse(sessionStorage.getItem(tokenKey(uid)) ?? "null") as GoogleToken | null;
+    const t = JSON.parse(localStorage.getItem(tokenKey(uid)) ?? "null") as GoogleToken | null;
     return t && t.expires > Date.now() ? t : null;
   } catch {
     return null;
   }
 };
+
+/** Several OneDesk tabs share one calendar, so they sync in turn: the next one sees what the last one added. */
+const oneTabAtATime = (job: () => Promise<void>): Promise<void> => (navigator.locks ? navigator.locks.request("onedesk-gcal-sync", job).then(() => undefined) : job());
 
 interface GcalValue {
   /** The Google client id an admin set up (empty until then). */
@@ -51,7 +54,8 @@ interface GcalValue {
   lastSync: number | null;
   error: string | null;
   enabled: Enabled;
-  connect: () => Promise<void>;
+  /** Opens Google's window, so only ever call it from a click. True when it worked. */
+  connect: () => Promise<boolean>;
   disconnect: (removeEvents: boolean) => Promise<void>;
   syncNow: () => Promise<void>;
   setCategory: (c: GcalCategory, on: boolean) => void;
@@ -140,9 +144,13 @@ export function GcalProvider({ children }: { children: ReactNode }) {
   }, [token]);
   const ready = connected && !!token && token.expires > now;
 
+  useEffect(() => {
+    if (connected && !ready) void loadGis().catch(() => undefined);
+  }, [connected, ready]);
+
   const syncing_ = useRef(false);
   const again = useRef(false);
-  const run = useCallback(async () => {
+  const run = useCallback(() => oneTabAtATime(async () => {
     if (!ready || !token) return;
     if (syncing_.current) {
       again.current = true;
@@ -167,13 +175,14 @@ export function GcalProvider({ children }: { children: ReactNode }) {
       }
       for (const e of existing) {
         const k = e.extendedProperties?.private?.onedeskKey ?? "";
-        if (!want.has(k)) jobs.push(() => deleteGoogleEvent(token.value, e.id));
+        // No longer wanted, or a second copy of one that is.
+        if (!want.has(k) || byKey.get(k)?.id !== e.id) jobs.push(() => deleteGoogleEvent(token.value, e.id));
       }
       for (let i = 0; i < jobs.length; i += 4) await Promise.all(jobs.slice(i, i + 4).map((j) => j()));
       persist({ lastSync: Date.now() });
     } catch (e) {
       if (e instanceof GoogleAuthError) {
-        sessionStorage.removeItem(tokenKey(uid));
+        localStorage.removeItem(tokenKey(uid));
         setToken(null);
       }
       setError(e instanceof Error ? e.message : "Syncing with Google Calendar failed.");
@@ -185,7 +194,7 @@ export function GcalProvider({ children }: { children: ReactNode }) {
         setNow(Date.now());
       }
     }
-  }, [ready, token, uid, saved.enabled, leaves, announcements, tasks, events, persist]);
+  }), [ready, token, uid, saved.enabled, leaves, announcements, tasks, events, persist]);
 
   // Sync a few seconds after anything changes (and once when the pass is renewed).
   const runRef = useRef(run);
@@ -196,60 +205,31 @@ export function GcalProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [ready, token, saved.enabled, leaves, announcements, tasks, events, now]);
 
-  // Keeps the connection alive without clicks: renews Google's pass quietly a few minutes before it runs out, tries
-  // once when OneDesk opens, and tries again when the tab comes back into view (works while Google remembers us).
-  const renewing = useRef(false);
-  const renewQuietly = useCallback(() => {
-    if (renewing.current || !clientId) return;
-    renewing.current = true;
-    requestToken(clientId, profile.email ?? user.email ?? null, true)
-      .then((t) => {
-        sessionStorage.setItem(tokenKey(uid), JSON.stringify(t));
-        setToken(t);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        renewing.current = false;
-      });
-  }, [clientId, uid, profile.email, user.email]);
-
+  // Google's window only ever opens from a click (see connect). When its one-hour pass runs out, the line under the icon
+  // turns red and one click renews it. The pass is shared by every OneDesk tab, so a new tab never has to ask again.
   useEffect(() => {
-    if (connected && !ready) renewQuietly();
-  }, [connected, ready, renewQuietly]);
-
-  useEffect(() => {
-    if (!connected || !token) return;
-    const wait = Math.max(5_000, token.expires - Date.now() - 4 * 60_000);
-    const t = setTimeout(renewQuietly, wait);
-    return () => clearTimeout(t);
-  }, [connected, token, renewQuietly]);
-
-  useEffect(() => {
-    if (!connected) return;
-    const onShow = () => {
-      if (document.visibilityState !== "visible") return;
-      if (!token || token.expires - Date.now() < 5 * 60_000) renewQuietly();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === tokenKey(uid)) setToken(readToken(uid));
+      if (e.key === storeKey(uid)) setSaved(readSaved(uid));
     };
-    document.addEventListener("visibilitychange", onShow);
-    window.addEventListener("focus", onShow);
-    return () => {
-      document.removeEventListener("visibilitychange", onShow);
-      window.removeEventListener("focus", onShow);
-    };
-  }, [connected, token, renewQuietly]);
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [uid]);
 
   const connect = useCallback(async () => {
-    if (!clientId) return;
+    if (!clientId) return false;
     setError(null);
     try {
-      const t = await requestToken(clientId, profile.email ?? user.email ?? null, false);
-      sessionStorage.setItem(tokenKey(uid), JSON.stringify(t));
+      const t = await requestToken(clientId, profile.email ?? user.email ?? null, saved.on);
+      localStorage.setItem(tokenKey(uid), JSON.stringify(t));
       setToken(t);
       persist({ on: true });
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't connect to Google Calendar.");
+      return false;
     }
-  }, [clientId, uid, profile.email, user.email, persist]);
+  }, [clientId, uid, profile.email, user.email, saved.on, persist]);
 
   const disconnect = useCallback(
     async (removeEvents: boolean) => {
@@ -264,7 +244,7 @@ export function GcalProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (token) await revokeToken(token.value);
-        sessionStorage.removeItem(tokenKey(uid));
+        localStorage.removeItem(tokenKey(uid));
         setToken(null);
         persist({ on: false, lastSync: null });
         setLeaves([]);
@@ -286,7 +266,7 @@ export function GcalProvider({ children }: { children: ReactNode }) {
         return await listEvents(pass, new Date(`${from}T00:00:00`).toISOString(), new Date(`${addDaysISO(to, 1)}T00:00:00`).toISOString());
       } catch (e) {
         if (e instanceof GoogleAuthError) {
-          sessionStorage.removeItem(tokenKey(uid));
+          localStorage.removeItem(tokenKey(uid));
           setToken(null);
         }
         throw e;
