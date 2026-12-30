@@ -5,7 +5,7 @@ import { applyForLeave, formatDays, leaveDays, optionalHolidayTaken } from "@/li
 import { formatDate } from "@/lib/dates";
 import { errorMessage } from "@/lib/api";
 import { useUsers } from "@/lib/users";
-import { LEAVE_TYPES, LEAVE_TYPE_LABELS, type AnnouncementDoc, type LeaveDoc, type LeaveType } from "@/lib/types";
+import { LEAVE_TYPE_LABELS, type AnnouncementDoc, type LeaveDoc, type LeaveType } from "@/lib/types";
 import { DateButton } from "../DateButton";
 import { Modal } from "../Modal";
 import { useToast } from "../Toast";
@@ -16,7 +16,8 @@ const dateCls =
   "h-10 rounded-lg bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400";
 
 const MAX_APPROVERS = 8;
-const LEAVE_KINDS = LEAVE_TYPES.filter((t) => t !== "wfh" && t !== "optional");
+/** The types people can ask for. Older requests may also be sick or other leave, and those still show as they were. */
+const LEAVE_KINDS: LeaveType[] = ["casual", "unpaid"];
 
 /** The request popup: leave, work from home or an optional holiday, dates, half day, reason, and the people who can approve it (any one of them). */
 export function ApplyLeaveModal({
