@@ -91,6 +91,7 @@ const LEAVE_NAMES: Record<LeaveType, string> = {
   unpaid: "Unpaid leave (loss of pay)",
   other: "Other leave",
   wfh: "Work from home",
+  optional: "Optional holiday",
 };
 
 function fullDate(iso: string): string {
