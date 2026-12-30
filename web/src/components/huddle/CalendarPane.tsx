@@ -56,6 +56,10 @@ export function CalendarPane({ onBack, onJoinCall }: { onBack: () => void; onJoi
     [meetings]
   );
 
+  const edit = (e: EventDoc) => { setEditing(e); setOpen(true); };
+  const remove = (e: EventDoc) => { if (window.confirm(`Delete "${e.title}" for everyone invited?`)) void deleteEvent(e.id).catch((err) => toast(errorMessage(err), "error")); };
+  const mine = (m: Meeting) => (m.event?.createdBy === user.uid ? { onEdit: () => edit(m.event!), onRemove: () => remove(m.event!) } : {});
+
   function EventCard({ m }: { m: Meeting }) {
     const e = m.event;
     if (!e) {
@@ -79,11 +83,11 @@ export function CalendarPane({ onBack, onJoinCall }: { onBack: () => void; onJoi
           </div>
           {e.createdBy === user.uid && (
             <div className="flex shrink-0 gap-0.5">
-              <button type="button" aria-label={`Edit ${e.title}`} onClick={() => { setEditing(e); setOpen(true); }} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Pencil className="h-3.5 w-3.5" aria-hidden /></button>
+              <button type="button" aria-label={`Edit ${e.title}`} onClick={() => edit(e)} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Pencil className="h-3.5 w-3.5" aria-hidden /></button>
               <button
                 type="button"
                 aria-label={`Delete ${e.title}`}
-                onClick={() => { if (window.confirm(`Delete "${e.title}" for everyone invited?`)) void deleteEvent(e.id).catch((err) => toast(errorMessage(err), "error")); }}
+                onClick={() => remove(e)}
                 className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600"
               ><Trash2 className="h-3.5 w-3.5" aria-hidden /></button>
             </div>
@@ -148,7 +152,7 @@ export function CalendarPane({ onBack, onJoinCall }: { onBack: () => void; onJoi
                     >
                       <span className={clsx("grid h-6 w-6 place-items-center rounded-full text-xs font-semibold", k === today ? "bg-brand-600 text-white" : inMonth ? "text-slate-800" : "text-slate-400")}>{d.getDate()}</span>
                       {list.slice(0, 2).map((e) => (
-                        <HoverCard key={e.id} label={e.title} card={<MeetingDetails meeting={e} />} className="flex items-center gap-1 truncate rounded bg-brand-100 px-1 py-px text-[11px] font-medium text-brand-800 hover:bg-brand-200">
+                        <HoverCard key={e.id} label={e.title} card={<MeetingDetails meeting={e} {...mine(e)} />} className="flex items-center gap-1 truncate rounded bg-brand-100 px-1 py-px text-[11px] font-medium text-brand-800 hover:bg-brand-200">
                           {(e.event?.callRoom || e.joinUrl) && <Video className="h-2.5 w-2.5 shrink-0" aria-hidden />}<span className="truncate">{e.title}</span>
                         </HoverCard>
                       ))}
