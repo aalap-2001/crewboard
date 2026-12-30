@@ -88,7 +88,6 @@ export function holidaySet(all: AnnouncementDoc[]): Set<string> {
 }
 
 // ---------- Excel ----------
-const HEADERS = ["Type", "Name", "Date", "Note"] as const;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 const str = (v: unknown) => (v == null ? "" : v instanceof Date ? v.toISOString() : String(v)).trim();
@@ -197,9 +196,9 @@ export function wishFor(name: string): string {
 }
 
 /**
- * Writes the sheet people can edit and upload again. The holiday calendar follows the company's printed layout: a title
- * with the year, a "Holidays (n)" block and an "Optional (n)" block, each row Sl. No, Date, Day and Holiday.
- * The full sheet (birthdays, holidays and festivals) keeps Type, Name, Date and Note columns.
+ * Writes the sheet people can edit and upload again, in the company's printed holiday-calendar layout: a title with the
+ * year, then a block per kind ("Holidays (n)", "Optional (n)", and for the full sheet "Festivals (n)" and "Birthdays (n)"),
+ * each row Sl. No, Date, Day and the name. The full sheet also has a Note column.
  */
 export async function downloadAnnouncementsXlsx(source: AnnouncementDoc[], opts: { holidaysOnly?: boolean } = {}) {
   const { default: writeXlsxFile } = await import("write-excel-file/browser");
@@ -209,69 +208,63 @@ export async function downloadAnnouncementsXlsx(source: AnnouncementDoc[], opts:
   };
   const now = new Date();
   const year = now.getFullYear();
-
-  if (opts.holidaysOnly) {
-    const pick = (kind: string) => source.filter((a) => a.kind === kind).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
-    const upcomingYear = now.getMonth() >= 9 ? year + 1 : year;
-    let holidays = pick("holiday");
-    let optional = pick("optional");
-    if (!holidays.length && !optional.length) {
-      const ex = (kind: "holiday" | "optional", name: string, md: string) => ({ kind, name, date: `${upcomingYear}-${md}`, month: 0, day: 0, note: "" }) as AnnouncementDoc;
-      holidays = [ex("holiday", "New Year's Day", "01-01"), ex("holiday", "Republic Day", "01-26")];
-      optional = [ex("optional", "Labour Day", "05-01")];
+  const upcomingYear = now.getMonth() >= 9 ? year + 1 : year;
+  const pick = (kind: string) => source.filter((a) => a.kind === kind).sort((a, b) => (a.kind === "birthday" ? a.month - b.month || a.day - b.day : a.date.localeCompare(b.date)) || a.name.localeCompare(b.name));
+  const full = !opts.holidaysOnly;
+  let holidays = pick("holiday");
+  let optional = pick("optional");
+  let festivals = full ? pick("festival") : [];
+  let birthdays = full ? pick("birthday") : [];
+  if (!holidays.length && !optional.length && !festivals.length && !birthdays.length) {
+    const ex = (kind: AnnouncementKind, name: string, md: string) => ({ kind, name, date: `${upcomingYear}-${md}`, month: Number(md.slice(0, 2)), day: Number(md.slice(3)), note: "" }) as AnnouncementDoc;
+    holidays = [ex("holiday", "New Year's Day", "01-01"), ex("holiday", "Republic Day", "01-26")];
+    optional = [ex("optional", "Labour Day", "05-01")];
+    if (full) {
+      festivals = [ex("festival", "Example festival", "11-12")];
+      birthdays = [{ ...ex("birthday", "Example Person", "03-14"), date: "" }];
     }
-    const years = [...new Set([...holidays, ...optional].map((a) => a.date.slice(0, 4)))].sort();
-    const title = years.length === 1 ? years[0] : `${years[0]} to ${years[years.length - 1]}`;
-    const fmt = years.length === 1 ? "dd mmm" : "dd mmm yyyy";
-    const bold = (value: string) => ({ value, fontWeight: "bold" as const, backgroundColor: "#f1f5f9" });
-    const blank = { backgroundColor: "#f1f5f9" };
-    const block = (list: AnnouncementDoc[]) =>
-      list.map((a, i) => [
-        { value: i + 1, type: Number },
-        { value: excelDate(a.date), type: Date, format: fmt },
-        { value: weekdayOf(a.date), type: String },
-        { value: a.name, type: String },
-      ]);
-    const plural = optional.length === 1 ? "holiday" : "holidays";
-    const rows = [
-      [{ value: `Holiday calendar | ${title}`, fontWeight: "bold" as const }, null, null, null],
-      [{ value: `The list includes ${holidays.length} company holidays and ${optional.length} optional ${plural} that employees may avail from the approved optional holiday options.`, type: String }, null, null, null],
-      [null, null, null, null],
-      [bold(`Holidays (${holidays.length})`), blank, blank, blank],
-      ["Sl. No", "Date", "Day", "Holiday"].map((h) => ({ value: h, fontWeight: "bold" as const })),
-      ...block(holidays),
-      [bold(`Optional (${optional.length})`), blank, blank, blank],
-      ...block(optional),
-    ];
-    await writeXlsxFile(rows as never, {
-      sheet: "Holiday calendar",
-      columns: [{ width: 8 }, { width: 14 }, { width: 14 }, { width: 36 }],
-    }).toFile(`OneDesk - Holiday calendar ${title}.xlsx`);
-    return;
   }
-
-  const rows = (
-    source.length
-      ? [...source].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
-      : ([
-          { kind: "holiday", name: "Example holiday", date: `${year}-12-25`, month: 0, day: 0, note: "Office closed" },
-          { kind: "festival", name: "Example festival", date: `${year}-11-12`, month: 0, day: 0, note: "" },
-          { kind: "birthday", name: "Example Person", date: "", month: 3, day: 14, note: "" },
-        ] as AnnouncementDoc[])
-  ).map((a) => {
-    const iso = a.kind === "birthday" ? `${year}-${pad(a.month)}-${pad(a.day)}` : a.date;
-    return [
-      { value: a.kind === "birthday" ? "Birthday" : a.kind === "festival" ? "Festival" : a.kind === "optional" ? "Optional holiday" : "Holiday", type: String },
-      { value: a.name, type: String },
-      iso ? { value: excelDate(iso), type: Date, format: a.kind === "birthday" ? "dd mmm" : "yyyy-mm-dd" } : null,
-      { value: a.note, type: String },
-    ];
-  });
-  await writeXlsxFile([HEADERS.map((h) => ({ value: h, fontWeight: "bold" as const })), ...rows], {
-    sheet: "Birthdays, holidays and festivals",
-    stickyRowsCount: 1,
-    columns: [{ width: 12 }, { width: 32 }, { width: 14 }, { width: 40 }],
-  }).toFile("OneDesk - Birthdays, holidays and festivals.xlsx");
+  const dated = [...holidays, ...optional, ...festivals].map((a) => a.date.slice(0, 4));
+  const years = [...new Set(dated)].sort();
+  const sheetYear = years.length ? years : [String(upcomingYear)];
+  const title = sheetYear.length === 1 ? sheetYear[0] : `${sheetYear[0]} to ${sheetYear[sheetYear.length - 1]}`;
+  const fmt = sheetYear.length === 1 ? "dd mmm" : "dd mmm yyyy";
+  const cols = full ? 5 : 4;
+  const fill = { backgroundColor: "#f1f5f9" };
+  const bannerRow = (text: string) => [{ value: text, fontWeight: "bold" as const, ...fill }, ...Array.from({ length: cols - 1 }, () => ({ ...fill }))];
+  const pad4 = (cells: unknown[]) => [...cells, ...Array.from({ length: cols - cells.length }, () => null)];
+  const block = (list: AnnouncementDoc[]) =>
+    list.map((a, i) => {
+      const bday = a.kind === "birthday";
+      const iso = bday ? `${sheetYear[0]}-${pad(a.month)}-${pad(a.day)}` : a.date;
+      return pad4([
+        { value: i + 1, type: Number },
+        { value: excelDate(iso), type: Date, format: bday ? "dd mmm" : fmt },
+        bday ? null : { value: weekdayOf(iso), type: String },
+        { value: a.name, type: String },
+        ...(full ? [{ value: a.note, type: String }] : []),
+      ]);
+    });
+  const sections: [string, AnnouncementDoc[]][] = [["Holidays", holidays], ["Optional", optional], ...(full ? ([["Festivals", festivals], ["Birthdays", birthdays]] as [string, AnnouncementDoc[]][]) : [])];
+  const plural = optional.length === 1 ? "holiday" : "holidays";
+  const intro = full
+    ? "Holidays, optional holidays, festivals and birthdays. Edit this sheet and upload it again to update them."
+    : `The list includes ${holidays.length} company holidays and ${optional.length} optional ${plural} that employees may avail from the approved optional holiday options.`;
+  const rows: unknown[][] = [pad4([{ value: `Holiday calendar | ${title}`, fontWeight: "bold" as const }]), pad4([{ value: intro, type: String }]), pad4([])];
+  let first = true;
+  for (const [label, list] of sections) {
+    if (!list.length && !(label === "Holidays" || label === "Optional")) continue;
+    rows.push(bannerRow(`${label} (${list.length})`));
+    if (first) {
+      rows.push(["Sl. No", "Date", "Day", full ? "Name" : "Holiday", ...(full ? ["Note"] : [])].map((h) => ({ value: h, fontWeight: "bold" as const })));
+      first = false;
+    }
+    rows.push(...block(list));
+  }
+  await writeXlsxFile(rows as never, {
+    sheet: full ? "Holidays, festivals, birthdays" : "Holiday calendar",
+    columns: [{ width: 8 }, { width: 14 }, { width: 14 }, { width: 36 }, ...(full ? [{ width: 40 }] : [])],
+  }).toFile(full ? `OneDesk - Holiday calendar ${title} with festivals and birthdays.xlsx` : `OneDesk - Holiday calendar ${title}.xlsx`);
 }
 
 // Column titles people actually use, compared without spaces, capitals or punctuation.
