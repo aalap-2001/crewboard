@@ -14,6 +14,7 @@ import { ProductModal } from "@/components/products/ProductModal";
 import { NO_FILTERS, TicketFilters, filtersActive, matchesFilters, type TicketFilterState } from "@/components/tasks/TicketFilters";
 import { ProductOverview } from "@/components/products/ProductOverview";
 import { CrumbBar } from "@/components/tasks/Crumbs";
+import { PeopleHeadings } from "@/components/tasks/PeopleColumns";
 import { ItemRowBody, ItemTree, Progress, type TreeData } from "@/components/tasks/ItemTree";
 import { NewItemModal } from "@/components/tasks/NewItemModal";
 import { useToast } from "@/components/Toast";
@@ -62,7 +63,7 @@ export function ProductPage() {
     return <StateMessage icon={SearchX} title="This product doesn't exist" body="The link may be wrong." action={<Link to={TICKETS} className="text-sm font-semibold text-brand-600">Back to Tickets</Link>} />;
   }
 
-  const data: TreeData = { index, columns, usersById, href: (t) => itemUrl(t.id) };
+  const data: TreeData = { index, columns, usersById, href: (t) => itemUrl(t.id), peopleColumns: true };
   // Any filter turns Everything and the type tabs into a flat list of what matches, whatever its type.
   const narrowed = filtersActive(filters);
   const passes = (t: (typeof all)[number]) =>
@@ -128,15 +129,18 @@ export function ProductPage() {
         flat.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">{narrowed ? "Nothing matches these filters." : `No ${ITEM_TYPE_PLURALS[show!].toLowerCase()} in this product yet.`}</p>
         ) : (
-          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl surface">
-            {flat.map((t) => (
-              <li key={t.id}>
-                <Link to={itemUrl(t.id)} className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-white/60">
-                  <ItemRowBody task={t} data={data} path={ancestorsOf(t, tasksById).map((a) => a.title).join(" › ")} />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <div className="overflow-hidden rounded-xl surface">
+            <PeopleHeadings className="hidden px-4 lg:flex" />
+            <ul className="divide-y divide-slate-100">
+              {flat.map((t) => (
+                <li key={t.id}>
+                  <Link to={itemUrl(t.id)} className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-white/60">
+                    <ItemRowBody task={t} data={data} path={ancestorsOf(t, tasksById).map((a) => a.title).join(" › ")} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         )
       ) : (
         <ItemTree key={product.id} label={`Everything in ${product.name}`} roots={top} data={data} openTo={0} />

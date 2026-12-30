@@ -4,7 +4,7 @@ import { AlertTriangle, Download, Home, LogIn, LogOut, Clock } from "lucide-reac
 import { useSignedIn } from "@/auth/AuthProvider";
 import { downloadHolidayCalendar, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
-import { addDaysISO, todayISO } from "@/lib/dates";
+import { addDaysISO, formatDate, todayISO } from "@/lib/dates";
 import { PLACE_LABELS, dayRecord, formatWorked, openSession, punch, sessionsOf, watchPunches, type PunchDoc, type PunchPlace } from "@/lib/punches";
 import { approversOf, isSunday, watchLeaves } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
@@ -94,8 +94,10 @@ export function UpdatesPage() {
 
   const today = todayISO();
   const mine = useMemo(() => punches.filter((p) => p.userId === user.uid), [punches, user.uid]);
-  const mySession = openSession(mine, tick);
+  const mySession = openSession(mine);
   const signedIn = !!mySession;
+  // Still signed in from an earlier day: either working past midnight, or yesterday's sign-out was forgotten.
+  const fromEarlier = !!mySession && mySession.day < calDay;
   const timeOf = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const byPerson = useMemo(() => {
     const m = new Map<string, PunchDoc[]>();
@@ -103,16 +105,16 @@ export function UpdatesPage() {
     return [...m.entries()]
       .map(([uid, list]) => {
         // Today's sessions, plus one still open from before midnight.
-        const sessions = sessionsOf(list, tick).filter((s) => s.day === calDay || s.end === null);
+        const sessions = sessionsOf(list).filter((s) => s.day === calDay || (s.end === null && !s.missed));
         return { uid, sessions, rec: dayRecord(sessions, tick) };
       })
       .filter((x) => x.sessions.length > 0);
   }, [punches, tick, calDay]);
-  async function doPunch() {
+  async function doPunch(kind: "in" | "out") {
     setPunching(true);
     try {
       // A sign-out is filed on the day of the sign-in it ends; a new sign-in goes on today.
-      await (mySession ? punch(user.uid, mySession.day, "out", mySession.place) : punch(user.uid, calDay, "in", place));
+      await (kind === "out" && mySession ? punch(user.uid, mySession.day, "out", mySession.place) : punch(user.uid, calDay, "in", place));
     } catch (e) { toast(errorMessage(e), "error"); } finally { setPunching(false); }
   }
 
@@ -160,15 +162,18 @@ export function UpdatesPage() {
           <>
             <RequestMenu count={requestBadge} onNew={() => setApplying(true)} onList={openRequests} />
             {isAdmin && <Button variant="secondary" icon={Download} onClick={() => setAttendanceOpen(true)}>Attendance</Button>}
-            {signedIn ? (
-              <Button variant="danger" icon={LogOut} onClick={doPunch} disabled={punching}>Sign out</Button>
-            ) : (
+            {signedIn && (
+              <Button variant="danger" icon={LogOut} onClick={() => void doPunch("out")} disabled={punching} title={fromEarlier ? `Signed in since ${formatDate(mySession!.day)}, ${timeOf(mySession!.start)}` : undefined}>
+                {fromEarlier ? `Sign out of ${formatDate(mySession!.day).replace(/, \d{4}$/, "")}` : "Sign out"}
+              </Button>
+            )}
+            {(!signedIn || fromEarlier) && (
               <>
                 <InlineSelect aria-label="Where are you working from?" className="w-44 shrink-0" value={place} onChange={(e) => setPlace(e.target.value as PunchPlace)}>
                   <option value="office">Office</option>
                   <option value="home">Work from home</option>
                 </InlineSelect>
-                <Button variant="success" icon={LogIn} onClick={doPunch} disabled={punching}>Sign in</Button>
+                <Button variant="success" icon={LogIn} onClick={() => void doPunch("in")} disabled={punching}>{fromEarlier ? "Sign in for today" : "Sign in"}</Button>
               </>
             )}
           </>
@@ -197,7 +202,7 @@ export function UpdatesPage() {
                       </div>
                       <ul className="mt-0.5 space-y-0.5 pl-4 text-xs text-slate-500">
                         {sessions.map((s, k) => (
-                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : "now"} · {PLACE_LABELS[s.place]}{s.auto ? " · auto signed out after 9 hours" : ""}</li>
+                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : s.missed ? "no sign-out" : "now"} · {PLACE_LABELS[s.place]}{s.day < calDay ? ` · since ${formatDate(s.day)}` : ""}</li>
                         ))}
                       </ul>
                     </li>
