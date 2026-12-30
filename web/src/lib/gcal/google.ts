@@ -144,6 +144,33 @@ export interface GEventBody {
 export interface GEvent extends GEventBody {
   id: string;
   extendedProperties?: { private: Record<string, string> };
+  status?: string;
+  eventType?: string;
+  htmlLink?: string;
+  hangoutLink?: string;
+  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
+  attendees?: { self?: boolean; responseStatus?: string }[];
+}
+
+/** Everything on this person's own Google Calendar in the window, to show their meetings to them. Only the listed details are asked for. */
+export async function listEvents(token: string, timeMin: string, timeMax: string): Promise<GEvent[]> {
+  const out: GEvent[] = [];
+  let page: string | undefined;
+  do {
+    const q = new URLSearchParams({
+      timeMin,
+      timeMax,
+      maxResults: "250",
+      singleEvents: "true",
+      orderBy: "startTime",
+      fields: "nextPageToken,items(id,summary,location,start,end,status,eventType,htmlLink,hangoutLink,conferenceData/entryPoints(entryPointType,uri),attendees(self,responseStatus),extendedProperties/private)",
+      ...(page ? { pageToken: page } : {}),
+    });
+    const r = await call<{ items?: GEvent[]; nextPageToken?: string }>(token, `/calendars/primary/events?${q}`);
+    out.push(...(r.items ?? []));
+    page = r.nextPageToken;
+  } while (page && out.length < 1000);
+  return out;
 }
 
 /** Every event OneDesk made for this person in the window, however many pages Google splits it into. */
