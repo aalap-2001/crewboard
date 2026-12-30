@@ -6,6 +6,7 @@ import { descendantsOf, isItemDone, itemTypeOf, ownersOf } from "@/lib/items";
 import type { ColumnDoc, TaskDoc, UserDoc } from "@/lib/types";
 import { TypeBadge } from "@/components/ItemType";
 import { DueChip } from "@/components/chips";
+import { PeopleColumns, PeopleHeadings } from "./PeopleColumns";
 
 export interface TreeData {
   /** Children by parent id (childrenIndex). */
@@ -14,6 +15,8 @@ export interface TreeData {
   usersById: Map<string, UserDoc>;
   /** Where a row links to. */
   href: (t: TaskDoc) => string;
+  /** On a full-width page: "Assigned to" and "Owner" as their own columns, with headings. */
+  peopleColumns?: boolean;
 }
 
 /** "3/8" with a thin bar. */
@@ -43,9 +46,10 @@ export function ItemRowBody({ task, data, path }: { task: TaskDoc; data: TreeDat
         {path && <span className="block truncate text-xs text-slate-500">{path}</span>}
       </span>
       {below.length > 0 && <Progress done={below.filter((t) => isItemDone(t, data.columns)).length} total={below.length} className="hidden sm:inline-flex" />}
-      {who && <span className="hidden max-w-[8rem] shrink-0 truncate text-xs text-slate-500 md:inline">{who}</span>}
+      {who && <span className={clsx("hidden max-w-[8rem] shrink-0 truncate text-xs text-slate-500 md:inline", data.peopleColumns && "lg:hidden")}>{who}</span>}
       {task.dueDate && !done && <span className="hidden shrink-0 md:inline"><DueChip dueDate={task.dueDate} done={done} /></span>}
       {status && <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{status}</span>}
+      {data.peopleColumns && <span className="hidden shrink-0 pl-3 lg:block"><PeopleColumns assigneeIds={task.assigneeIds} ownerId={task.ownerId ?? task.createdBy} usersById={data.usersById} /></span>}
     </>
   );
 }
@@ -84,8 +88,11 @@ function Node({ task, depth, openTo, data, seen }: { task: TaskDoc; depth: numbe
 /** Items with everything nested under them: epics, their features, tasks, stories and bugs. */
 export function ItemTree({ roots, data, openTo = 1, label }: { roots: TaskDoc[]; data: TreeData; openTo?: number; label: string }) {
   return (
-    <ul aria-label={label} className="overflow-hidden rounded-xl surface">
-      {roots.map((t) => <Node key={t.id} task={t} depth={0} openTo={openTo} data={data} seen={[t.id]} />)}
-    </ul>
+    <div className="overflow-hidden rounded-xl surface">
+      {data.peopleColumns && <PeopleHeadings className="hidden pr-3 lg:flex" />}
+      <ul aria-label={label}>
+        {roots.map((t) => <Node key={t.id} task={t} depth={0} openTo={openTo} data={data} seen={[t.id]} />)}
+      </ul>
+    </div>
   );
 }

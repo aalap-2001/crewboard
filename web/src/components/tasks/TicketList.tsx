@@ -5,16 +5,16 @@ import { AlertTriangle, AtSign, CircleCheckBig, Lightbulb, Search } from "lucide
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { DUE_GROUP_LABELS, dueGroup, type DueGroup } from "@/lib/dates";
-import { WORKSPACE_ID, isTicketType, itemTypeOf, itemUrl, ownersOf, productIdOf } from "@/lib/items";
+import { WORKSPACE_ID, isTicketType, itemTypeOf, itemUrl, productIdOf } from "@/lib/items";
 import { useColumns, useMemberTasks, useProducts } from "@/lib/products";
 import { watchTickets } from "@/lib/tickets";
 import { useUsers } from "@/lib/users";
-import { ITEM_TYPES, ITEM_TYPE_PLURALS, OPEN_TICKET_STATUSES, TICKET_STATUS_LABELS, ticketKey, type BoardDoc, type ItemType, type Priority, type TicketDoc, type UserDoc } from "@/lib/types";
-import { OwnerChip } from "@/components/Avatar";
+import { ITEM_TYPES, ITEM_TYPE_PLURALS, OPEN_TICKET_STATUSES, TICKET_STATUS_LABELS, ticketKey, type BoardDoc, type ItemType, type Priority, type TicketDoc } from "@/lib/types";
 import { DueChip, PriorityIcon } from "@/components/chips";
 import { TypeBadge } from "@/components/ItemType";
 import { useBoardsList } from "@/components/tickets/useBoardsList";
 import { Badge, InlineSelect, Spinner, StateMessage } from "@/components/ui";
+import { PeopleColumns, PeopleHeadings } from "./PeopleColumns";
 import { NO_FILTERS, TicketFilters, filtersActive, matchesFilters, type TicketFilterState } from "./TicketFilters";
 
 type Scope = "all" | "assigned" | "mentioned" | "done" | "everyone";
@@ -38,7 +38,6 @@ interface Row {
   status: string;
   priority: Priority;
   dueDate: string | null;
-  ownerIds: string[];
   assignees: string[];
   owner: string;
   done: boolean;
@@ -89,7 +88,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
         product: productsById.get(productIdOf(t, tasksById) ?? "")?.name, productId: productIdOf(t, tasksById),
         key: t.key,
         number: t.ticketNumber != null ? ticketKey(t.ticketNumber) : undefined,
-        status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, ownerIds: ownersOf(t), assignees: t.assigneeIds, owner: t.ownerId ?? t.createdBy,
+        status: columns.get(t.columnId)?.name ?? "", priority: t.priority, dueDate: t.dueDate, assignees: t.assigneeIds, owner: t.ownerId ?? t.createdBy,
         done: t.done || !!columns.get(t.columnId)?.isDone, assigned, mentioned, mine: assigned || mentioned || owned, updated: t.updatedAt?.toMillis() ?? 0,
       };
     });
@@ -98,7 +97,7 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
       const assigned = t.assigneeId === user.uid;
       return {
         id: t.id, href: `/tickets/${t.id}`, number: ticketKey(t.number), type: t.type, title: t.title, boardId: t.boardId,
-        status: TICKET_STATUS_LABELS[t.status], priority: t.priority, dueDate: null, ownerIds: t.assigneeId ? [t.assigneeId] : [], assignees: t.assigneeId ? [t.assigneeId] : [], owner: t.reporterId,
+        status: TICKET_STATUS_LABELS[t.status], priority: t.priority, dueDate: null, assignees: t.assigneeId ? [t.assigneeId] : [], owner: t.ownerId ?? t.reporterId,
         done: !OPEN_TICKET_STATUSES.includes(t.status), assigned, mentioned: false, mine: assigned || t.reporterId === user.uid || t.fixedById === user.uid, updated: t.updatedAt?.toMillis() ?? 0,
       };
     });
@@ -185,29 +184,31 @@ export function TicketList({ boards: myBoards, productId }: { boards: BoardDoc[]
               <h2 id={`g-${g}`} className={clsx("mb-2 flex items-center gap-2 font-sans text-sm font-semibold", g === "overdue" && "text-red-700")}>
                 {needle ? "Results" : scope === "done" ? "Done" : DUE_GROUP_LABELS[g]} <span className="rounded-full bg-slate-200 px-2 text-xs text-slate-600">{list.length}</span>
               </h2>
-              <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl surface">
-                {list.map((r) => {
-                  const people = r.ownerIds.map((id) => byId.get(id)).filter((u): u is UserDoc => !!u);
-                  return (
-                    <li key={r.id} className={clsx("border-l-4", g === "overdue" ? "border-l-red-500" : "border-l-transparent")}>
-                      <Link to={r.href} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-slate-50">
-                        <PriorityIcon priority={r.priority} />
-                        <RowType type={r.type} />
-                        <span className="min-w-0 flex-1 basis-56">
-                          <span className="flex min-w-0 items-baseline gap-2">
-                            {(r.key ?? r.number) && <span className="shrink-0 font-mono text-xs font-semibold text-slate-500">{r.key ?? r.number}</span>}
-                            <span className={clsx("truncate text-sm font-semibold", r.done ? "text-slate-500 line-through" : "text-slate-900")}>{r.title}</span>
+              <div className="overflow-hidden rounded-2xl surface">
+                <PeopleHeadings className="hidden px-4 md:flex" />
+                <ul className="divide-y divide-slate-100">
+                  {list.map((r) => {
+                    return (
+                      <li key={r.id} className={clsx("border-l-4", g === "overdue" ? "border-l-red-500" : "border-l-transparent")}>
+                        <Link to={r.href} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-slate-50">
+                          <PriorityIcon priority={r.priority} />
+                          <RowType type={r.type} />
+                          <span className="min-w-0 flex-1 basis-56">
+                            <span className="flex min-w-0 items-baseline gap-2">
+                              {(r.key ?? r.number) && <span className="shrink-0 font-mono text-xs font-semibold text-slate-500">{r.key ?? r.number}</span>}
+                              <span className={clsx("truncate text-sm font-semibold", r.done ? "text-slate-500 line-through" : "text-slate-900")}>{r.title}</span>
+                            </span>
+                            <span className="block truncate text-xs text-slate-600">{[r.product, r.boardId ? boardName.get(r.boardId) : null, r.status].filter(Boolean).join(" · ")}</span>
                           </span>
-                          <span className="block truncate text-xs text-slate-600">{[r.product, r.boardId ? boardName.get(r.boardId) : null, r.status].filter(Boolean).join(" · ")}</span>
-                        </span>
-                        {r.mentioned && !r.assigned && <Badge><AtSign className="mr-1 h-3 w-3" aria-hidden />Mentioned</Badge>}
-                        {r.dueDate && <DueChip dueDate={r.dueDate} done={r.done} />}
-                        {people.length > 0 && <OwnerChip people={people} />}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+                          {r.mentioned && !r.assigned && <Badge><AtSign className="mr-1 h-3 w-3" aria-hidden />Mentioned</Badge>}
+                          {r.dueDate && <DueChip dueDate={r.dueDate} done={r.done} />}
+                          <PeopleColumns assigneeIds={r.assignees} ownerId={r.owner} usersById={byId} />
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             </section>
           ))
         )}
