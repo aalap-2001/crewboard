@@ -149,7 +149,8 @@ export interface GEvent extends GEventBody {
   htmlLink?: string;
   hangoutLink?: string;
   conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
-  attendees?: { self?: boolean; responseStatus?: string }[];
+  attendees?: { self?: boolean; resource?: boolean; displayName?: string; email?: string; responseStatus?: string }[];
+  organizer?: { self?: boolean; displayName?: string; email?: string };
 }
 
 /** Everything on this person's own Google Calendar in the window, to show their meetings to them. Only the listed details are asked for. */
@@ -163,7 +164,7 @@ export async function listEvents(token: string, timeMin: string, timeMax: string
       maxResults: "250",
       singleEvents: "true",
       orderBy: "startTime",
-      fields: "nextPageToken,items(id,summary,location,start,end,status,eventType,htmlLink,hangoutLink,conferenceData/entryPoints(entryPointType,uri),attendees(self,responseStatus),extendedProperties/private)",
+      fields: "nextPageToken,items(id,summary,description,location,start,end,status,eventType,htmlLink,hangoutLink,conferenceData/entryPoints(entryPointType,uri),attendees(self,resource,displayName,email,responseStatus),organizer(self,displayName,email),extendedProperties/private)",
       ...(page ? { pageToken: page } : {}),
     });
     const r = await call<{ items?: GEvent[]; nextPageToken?: string }>(token, `/calendars/primary/events?${q}`);

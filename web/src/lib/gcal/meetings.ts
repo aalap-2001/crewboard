@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { watchEvents, type EventDoc } from "../huddle";
+import { useUsers } from "../users";
 import { useGcal } from "./GcalProvider";
 import type { GEvent } from "./google";
 
@@ -18,6 +19,13 @@ export interface Meeting {
   joinUrl: string | null;
   /** The meeting's own page in Google Calendar. */
   openUrl: string | null;
+  /** Plain text, shortened. */
+  description: string;
+  /** A room or address; empty when it is only the video link. */
+  location: string;
+  /** Google meetings only: who set it up, and who is invited. */
+  organizer: string;
+  guests: { name: string; reply: string }[];
   /** Set for Huddle events. */
   event: EventDoc | null;
 }
@@ -30,8 +38,25 @@ export const meetingTime = (m: Meeting) => {
 
 const https = (s: string | undefined) => (s && /^https:\/\/\S+$/i.test(s.trim()) ? s.trim() : null);
 
+/** Google keeps descriptions as small pieces of HTML; this keeps the words and line breaks only. */
+function plain(html: string | undefined): string {
+  if (!html) return "";
+  const lines = html.replace(/<br\s*\/?>|<\/(p|div|li)>/gi, "\n");
+  const page = new DOMParser().parseFromString(lines, "text/html");
+  page.querySelectorAll("script, style").forEach((e) => e.remove());
+  const text = page.body.textContent ?? "";
+  return text.replace(/[ \t\u00a0]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 600);
+}
+
+interface Person {
+  self?: boolean;
+  displayName?: string;
+  email?: string;
+}
+
 /** Keeps real meetings only: not all-day notes, not ones this person declined, and not the copies OneDesk itself added. */
-export function googleMeetings(items: GEvent[]): Meeting[] {
+export function googleMeetings(items: GEvent[], nameOf: (email: string) => string | undefined = () => undefined): Meeting[] {
+  const who = (p: Person | undefined) => (!p ? "" : p.self ? "You" : (p.email && nameOf(p.email.toLowerCase())) || p.displayName || p.email || "");
   const out: Meeting[] = [];
   for (const e of items) {
     if (e.status === "cancelled" || !e.start?.dateTime || !e.end?.dateTime) continue;
@@ -49,6 +74,10 @@ export function googleMeetings(items: GEvent[]): Meeting[] {
       source: "google",
       joinUrl: https(e.hangoutLink) ?? https(e.conferenceData?.entryPoints?.find((p) => p.entryPointType === "video")?.uri) ?? https(e.location),
       openUrl: https(e.htmlLink),
+      description: plain(e.description),
+      location: https(e.location) ? "" : (e.location?.trim() ?? ""),
+      organizer: who(e.organizer),
+      guests: (e.attendees ?? []).filter((a) => !a.resource).map((a) => ({ name: who(a), reply: a.responseStatus ?? "" })),
       event: null,
     });
   }
@@ -58,7 +87,7 @@ export function googleMeetings(items: GEvent[]): Meeting[] {
 export function huddleMeetings(events: EventDoc[]): Meeting[] {
   return events.map((e) => {
     const start = e.start.toDate();
-    return { id: `h:${e.id}`, title: e.title, day: dayOf(start), start, end: e.end.toDate(), allDay: e.allDay, source: "huddle", joinUrl: null, openUrl: null, event: e };
+    return { id: `h:${e.id}`, title: e.title, day: dayOf(start), start, end: e.end.toDate(), allDay: e.allDay, source: "huddle", joinUrl: null, openUrl: null, description: e.description, location: "", organizer: "", guests: [], event: e };
   });
 }
 
@@ -70,7 +99,8 @@ export function useMeetings(from: string, to: string): { meetings: Meeting[]; lo
   const { user } = useSignedIn();
   const { ready, showMeetings, listMeetings } = useGcal();
   const [events, setEvents] = useState<EventDoc[] | null>(null);
-  const [google, setGoogle] = useState<Meeting[]>([]);
+  const { users } = useUsers();
+  const [google, setGoogle] = useState<GEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => watchEvents(user.uid, setEvents, () => setEvents([])), [user.uid]);
@@ -86,7 +116,7 @@ export function useMeetings(from: string, to: string): { meetings: Meeting[]; lo
       listMeetings(from, to)
         .then((items) => {
           if (!live) return;
-          setGoogle(googleMeetings(items));
+          setGoogle(items);
           setError(null);
         })
         .catch((e: unknown) => live && setError(e instanceof Error ? e.message : "Google meetings couldn't be loaded."));
@@ -101,12 +131,13 @@ export function useMeetings(from: string, to: string): { meetings: Meeting[]; lo
     };
   }, [ready, showMeetings, listMeetings, from, to]);
 
+  const names = useMemo(() => new Map((users ?? []).map((u) => [u.email.toLowerCase(), u.displayName])), [users]);
   const meetings = useMemo(
     () =>
-      [...huddleMeetings(events ?? []), ...google]
+      [...huddleMeetings(events ?? []), ...googleMeetings(google, (email) => names.get(email))]
         .filter((m) => m.day >= from && m.day <= to)
         .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.getTime() - b.start.getTime()),
-    [events, google, from, to]
+    [events, google, names, from, to]
   );
   return { meetings, loading: events === null, error };
 }
