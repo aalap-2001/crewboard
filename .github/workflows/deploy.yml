@@ -107,3 +107,104 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # Publishes the web app to GoDaddy at https://onedesk.kairosccl.ai
+  # Needs the repository secrets GODADDY_FTP_HOST, GODADDY_FTP_USER and GODADDY_FTP_PASS. Until they are set, it does nothing.
+  # The FTP account's home folder must be public_html/onedesk.kairosccl.ai, so it can't touch the other sites.
+  godaddy:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      SITE_URL: https://onedesk.kairosccl.ai
+      VITE_USE_EMULATORS: "false"
+      VITE_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+      VITE_FUNCTIONS_REGION: ${{ vars.VITE_FUNCTIONS_REGION }}
+    steps:
+      - name: Check configuration
+        id: config
+        env:
+          FTP_HOST: ${{ secrets.GODADDY_FTP_HOST }}
+          FTP_USER: ${{ secrets.GODADDY_FTP_USER }}
+          FTP_PASS: ${{ secrets.GODADDY_FTP_PASS }}
+        run: |
+          missing=""
+          for v in FTP_HOST FTP_USER FTP_PASS; do
+            [ -z "${!v}" ] && missing="$missing GODADDY_$v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::GoDaddy was not updated. Missing Actions secrets:$missing"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.ready
+
+      - uses: actions/setup-node@v4
+        if: steps.config.outputs.ready
+        with:
+          node-version: 20
+
+      - name: Build web app
+        if: steps.config.outputs.ready
+        run: |
+          npm ci --prefix web
+          npm --prefix web run build
+
+      - name: Upload to GoDaddy
+        if: steps.config.outputs.ready
+        shell: bash
+        env:
+          FTP_HOST: ${{ secrets.GODADDY_FTP_HOST }}
+          FTP_USER: ${{ secrets.GODADDY_FTP_USER }}
+          FTP_PASS: ${{ secrets.GODADDY_FTP_PASS }}
+        run: |
+          cd web/dist
+          # The login goes to curl on stdin, so it never shows up in the process list. TLS is required.
+          ftp() {
+            local login="$FTP_USER:$FTP_PASS"
+            login=${login//\\/\\\\}; login=${login//\"/\\\"}
+            printf 'user = "%s"\n' "$login" |
+              curl -K - -sS --ssl-reqd --connect-timeout 30 --max-time 300 --retry 3 --retry-delay 5 "$@"
+          }
+
+          # Stop if this isn't the OneDesk folder, so a wrong FTP folder can't overwrite another site.
+          listing=$(ftp --list-only "ftp://$FTP_HOST/")
+          if ! grep -q 'onedesk-icon.svg' <<< "$listing"; then
+            echo "::error::The FTP account doesn't open in the OneDesk folder. Its directory must be public_html/onedesk.kairosccl.ai"
+            exit 1
+          fi
+
+          # index.html goes last: the site keeps using the old version until every new file is there.
+          # Nothing is deleted, so .htaccess stays and tabs that are already open keep working.
+          while IFS= read -r file; do
+            echo "Uploading $file"
+            ftp --ftp-create-dirs -T "$file" "ftp://$FTP_HOST/$file" < /dev/null
+          done < <(find . -type f ! -path ./index.html -printf '%P\n' | sort)
+          echo "Uploading index.html"
+          ftp -T index.html "ftp://$FTP_HOST/index.html"
+
+      - name: Check the live site
+        if: steps.config.outputs.ready
+        shell: bash
+        run: |
+          want=$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' web/dist/index.html | head -1)
+          for attempt in 1 2 3 4 5; do
+            code=$(curl -sSL --max-time 30 -o live.html -w '%{http_code}' "$SITE_URL/?v=$GITHUB_SHA" || true)
+            if [ "$code" = 200 ] && grep -qF "$want" live.html; then
+              echo "::notice::$SITE_URL is running this version ($want)"
+              exit 0
+            fi
+            sleep 10
+          done
+          if [ "$code" = 200 ]; then
+            echo "::error::$SITE_URL is still showing another version"
+            exit 1
+          fi
+          echo "::warning::Files were uploaded, but the check couldn't open $SITE_URL (HTTP $code)"
