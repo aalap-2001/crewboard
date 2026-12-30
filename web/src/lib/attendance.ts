@@ -65,7 +65,7 @@ export async function fetchAttendanceData(cycle: Cycle): Promise<AttendanceData>
   return { punches, leaves, holidays, records };
 }
 
-const LEAVE_COLUMN: Record<LeaveType, string> = { casual: "Casual Leave", sick: "Sick Leave", unpaid: "LOP", other: "Other", wfh: "" };
+const LEAVE_COLUMN: Record<LeaveType, string> = { casual: "Casual Leave", sick: "Sick Leave", unpaid: "LOP", other: "Other", wfh: "", optional: "" };
 
 const clock = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
@@ -111,6 +111,10 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
         cell.status = "WFH";
         cell.wfh = "Yes";
         cell.remarks = "Approved work from home";
+      } else if (leave.type === "optional") {
+        // An approved optional holiday is a paid day off, not a leave day.
+        cell.status = "Holiday";
+        cell.remarks = "Optional holiday";
       } else if (leave.type === "unpaid") {
         cell.status = "Absent";
         cell.leaveType = "LOP";

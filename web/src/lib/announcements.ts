@@ -25,7 +25,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 
 /** The same person or holiday always gets the same id, so uploading a sheet again updates instead of duplicating. */
 export function announcementId(a: AnnouncementInput) {
-  return a.kind === "birthday" ? `b_${slug(a.name)}` : `${a.kind === "festival" ? "f" : "h"}_${a.date}_${slug(a.name)}`;
+  return a.kind === "birthday" ? `b_${slug(a.name)}` : `${a.kind === "festival" ? "f" : a.kind === "optional" ? "o" : "h"}_${a.date}_${slug(a.name)}`;
 }
 
 function fields(uid: string, a: AnnouncementInput) {
@@ -179,7 +179,7 @@ export interface AnnouncementPlan {
 
 /** Writes a sheet with today's entries (or two examples if there are none) that can be edited and uploaded again. */
 export async function downloadAnnouncementsXlsx(source: AnnouncementDoc[], opts: { holidaysOnly?: boolean } = {}) {
-  const all = opts.holidaysOnly ? source.filter((a) => a.kind === "holiday") : source;
+  const all = opts.holidaysOnly ? source.filter((a) => a.kind === "holiday" || a.kind === "optional") : source;
   const { default: writeXlsxFile } = await import("write-excel-file/browser");
   const excelDate = (iso: string) => {
     const [y, m, d] = iso.split("-").map(Number);
@@ -196,7 +196,7 @@ export async function downloadAnnouncementsXlsx(source: AnnouncementDoc[], opts:
   ).map((a) => {
     const iso = a.kind === "birthday" ? `${year}-${pad(a.month)}-${pad(a.day)}` : a.date;
     return [
-      { value: a.kind === "birthday" ? "Birthday" : a.kind === "festival" ? "Festival" : "Holiday", type: String },
+      { value: a.kind === "birthday" ? "Birthday" : a.kind === "festival" ? "Festival" : a.kind === "optional" ? "Optional holiday" : "Holiday", type: String },
       { value: a.name, type: String },
       iso ? { value: excelDate(iso), type: Date, format: a.kind === "birthday" ? "dd mmm" : "yyyy-mm-dd" } : null,
       { value: a.note, type: String },
@@ -268,11 +268,12 @@ export async function planAnnouncementsImport(file: File): Promise<AnnouncementP
     const typeText = cols.type >= 0 ? headerKey(row[cols.type]) : "";
     let kind: AnnouncementKind;
     if (typeText.startsWith("birth") || typeText.startsWith("bday")) kind = "birthday";
+    else if (typeText.startsWith("opt")) kind = "optional";
     else if (typeText.startsWith("hol") || typeText.includes("public") || typeText.includes("office") || typeText.includes("company")) kind = "holiday";
     else {
       kind = "festival";
       const known = !typeText || typeText.includes("fest") || typeText.includes("celeb") || typeText.includes("occasion") || typeText.includes("relig");
-      if (!known) warnings.push(`Row ${at}: the type “${str(row[cols.type])}” isn't Birthday, Holiday or Festival, so it was added as a festival.`);
+      if (!known) warnings.push(`Row ${at}: the type “${str(row[cols.type])}” isn't Birthday, Holiday, Optional holiday or Festival, so it was added as a festival.`);
     }
     if (!name) {
       warnings.push(`Row ${at}: no name, skipped.`);

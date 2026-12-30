@@ -110,7 +110,7 @@ export function leaveBalance(leaves: LeaveDoc[], uid: string, holidays: Set<stri
   let used = 0;
   let pending = 0;
   for (const l of leaves) {
-    if (l.applicantId !== uid || l.type === "unpaid" || l.type === "wfh") continue;
+    if (l.applicantId !== uid || l.type === "unpaid" || l.type === "wfh" || l.type === "optional") continue;
     if (l.endDate < first || l.startDate > last) continue;
     const days = leaveDays(l.startDate < first ? first : l.startDate, l.endDate > last ? last : l.endDate, l.halfDay, holidays);
     if (l.status === "approved") used += days;
@@ -127,8 +127,22 @@ export function approversOf(l: Pick<LeaveDoc, "approverId" | "approverIds">): st
 
 /** "Casual leave" or "Work from home". */
 export function requestName(type: LeaveType) {
-  return type === "wfh" ? "Work from home" : `${LEAVE_TYPE_LABELS[type]} leave`;
+  return type === "wfh" || type === "optional" ? LEAVE_TYPE_LABELS[type] : `${LEAVE_TYPE_LABELS[type]} leave`;
 }
+
+/**
+ * The optional holiday this person has taken in a calendar year, if any. A request that is waiting or approved uses up the
+ * one allowance; a declined or cancelled one gives it back.
+ */
+export function optionalHolidayTaken(leaves: LeaveDoc[], uid: string, year: number): LeaveDoc | null {
+  return leaves.find((l) => l.applicantId === uid && l.type === "optional" && (l.status === "pending" || l.status === "approved") && l.startDate.startsWith(`${year}-`)) ?? null;
+}
+
+/**
+ * One marker document per person and year (its id is "uid_year") is created together with the request. The database rules
+ * only let a document be created once, so a second optional holiday in the same year cannot be saved.
+ */
+const optionalMarker = (uid: string, date: string) => doc(db, "optionalUse", `${uid}_${date.slice(0, 4)}`);
 
 function title(l: Pick<LeaveDoc, "type" | "startDate" | "endDate" | "halfDay">) {
   return `${requestName(l.type)}${l.halfDay ? " (half day)" : ""}, ${formatRange(l.startDate, l.endDate)}`.slice(0, 200);
@@ -194,6 +208,7 @@ export async function applyForLeave(uid: string, input: LeaveInput) {
     updatedAt: serverTimestamp(),
   });
   batch.set(detailsRef(ref.id), { reason: input.reason.trim(), decisionComment: "" });
+  if (input.type === "optional") batch.set(optionalMarker(uid, input.startDate), { applicantId: uid, leaveId: ref.id, date: input.startDate });
   for (const a of input.approverIds) notify(batch, uid, ref.id, input, a, "leave_request", input.reason.trim());
   await batch.commit();
 }
@@ -203,6 +218,8 @@ export async function decideLeave(uid: string, leave: LeaveDoc, decision: "appro
   const batch = writeBatch(db);
   batch.update(leaveRef(leave.id), { status: decision, decidedAt: serverTimestamp(), decidedBy: uid, updatedAt: serverTimestamp() });
   batch.update(detailsRef(leave.id), { decisionComment: comment.trim() });
+  // A declined optional holiday gives the person their one allowance back.
+  if (decision === "declined" && leave.type === "optional") batch.delete(optionalMarker(leave.applicantId, leave.startDate));
   const c = comment.trim();
   notify(batch, uid, leave.id, leave, leave.applicantId, "leave_decision", `${LEAVE_STATUS_LABELS[decision]}${c ? `: ${c}` : ""}`);
   await batch.commit();
@@ -212,6 +229,7 @@ export async function decideLeave(uid: string, leave: LeaveDoc, decision: "appro
 export async function withdrawLeave(uid: string, leave: LeaveDoc) {
   const batch = writeBatch(db);
   batch.update(leaveRef(leave.id), { status: "cancelled", updatedAt: serverTimestamp() });
+  if (leave.type === "optional") batch.delete(optionalMarker(leave.applicantId, leave.startDate));
   for (const a of approversOf(leave)) notify(batch, uid, leave.id, leave, a, "leave_cancel", "Withdrew the request.");
   await batch.commit();
 }
@@ -228,6 +246,7 @@ export async function askToCancelLeave(uid: string, leave: LeaveDoc) {
 export async function cancelApprovedLeave(uid: string, leave: LeaveDoc) {
   const batch = writeBatch(db);
   batch.update(leaveRef(leave.id), { status: "cancelled", updatedAt: serverTimestamp() });
+  if (leave.type === "optional") batch.delete(optionalMarker(leave.applicantId, leave.startDate));
   notify(batch, uid, leave.id, leave, leave.applicantId, "leave_decision", "Cancelled");
   await batch.commit();
 }

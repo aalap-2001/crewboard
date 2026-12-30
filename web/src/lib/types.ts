@@ -305,7 +305,7 @@ export const ticketKey = (n: number) => `CB-${n}`;
 
 
 // ---------- Leave, birthdays and holidays ----------
-export const LEAVE_TYPES = ["casual", "sick", "unpaid", "other", "wfh"] as const;
+export const LEAVE_TYPES = ["casual", "sick", "unpaid", "other", "wfh", "optional"] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
   casual: "Casual",
@@ -313,6 +313,7 @@ export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
   unpaid: "Unpaid (loss of pay)",
   other: "Other",
   wfh: "Work from home",
+  optional: "Optional holiday",
 };
 export const LEAVE_STATUSES = ["pending", "approved", "declined", "cancelled"] as const;
 export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
@@ -362,7 +363,7 @@ export interface NoticeDoc extends WithId {
 }
 
 /** A holiday closes the office; a festival is only celebrated (a banner on sign-in), so it is not counted as a day off. */
-export type AnnouncementKind = "birthday" | "holiday" | "festival";
+export type AnnouncementKind = "birthday" | "holiday" | "festival" | "optional";
 
 export interface AnnouncementDoc extends WithId {
   kind: AnnouncementKind;
