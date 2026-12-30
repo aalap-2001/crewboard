@@ -1,29 +1,37 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { Link } from "react-router-dom";
 import { CalendarClock, ChevronLeft, ChevronRight, Home, Video } from "lucide-react";
+import { useSignedIn } from "@/auth/AuthProvider";
+import { errorMessage } from "@/lib/api";
+import { deleteEvent, type EventDoc } from "@/lib/huddle";
 import { BIRTHDAY_LEFT, BIRTHDAY_RIGHT, festivalEmoji } from "@/lib/festivals";
 import { formatDate, todayISO } from "@/lib/dates";
 import { firstName } from "@/lib/format";
+import { isSunday } from "@/lib/leave";
 import { meetingTime, useMeetings, type Meeting } from "@/lib/gcal/meetings";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { Avatar } from "../Avatar";
 import { HoverCard } from "../HoverCard";
-import { MeetingDetails, MeetingList } from "../MeetingDetails";
+import { EventModal } from "../huddle/EventModal";
+import { CardActions, MeetingDetails, MeetingList } from "../MeetingDetails";
+import { useToast } from "../Toast";
 import { Button } from "../ui";
+import { EditEntryModal, useRemoveEntry } from "./EntryForm";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const weekday = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-US", { weekday: "long" });
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** The card for a holiday, birthday or someone's day away. */
-function DayDetails({ title, lines, note }: { title: string; lines: string[]; note?: string }) {
+function DayDetails({ title, lines, note, actions }: { title: string; lines: string[]; note?: string; actions?: ReactNode }) {
   return (
     <div className="space-y-1">
       <p className="break-words text-sm font-semibold text-slate-900">{title}</p>
       {lines.map((l) => <p key={l} className="text-xs text-slate-600">{l}</p>)}
       {note && <p className="border-t border-slate-100 pt-2 text-xs text-slate-700">{note}</p>}
+      {actions && <div className="pt-1">{actions}</div>}
     </div>
   );
 }
@@ -31,6 +39,21 @@ function DayDetails({ title, lines, note }: { title: string; lines: string[]; no
 /** A month at a glance: who is on leave, holidays, birthdays and your own meetings. Approved leave is solid; waiting requests are dashed. */
 export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; announcements: AnnouncementDoc[] }) {
   const { byId } = useUsers();
+  const { user, role } = useSignedIn();
+  const toast = useToast();
+  const [entry, setEntry] = useState<AnnouncementDoc | null>(null);
+  const [event, setEvent] = useState<EventDoc | null>(null);
+  const removeEntry = useRemoveEntry();
+  // Admins change holidays and birthdays; whoever made a Huddle event changes that event.
+  const entryActions = (a: AnnouncementDoc) => role === "admin" && <CardActions onEdit={() => setEntry(a)} onRemove={() => void removeEntry(a)} />;
+  const eventActions = (x: Meeting) => {
+    const e = x.event;
+    if (!e || e.createdBy !== user.uid) return {};
+    return {
+      onEdit: () => setEvent(e),
+      onRemove: () => { if (window.confirm(`Delete "${e.title}" for everyone invited?`)) void deleteEvent(e.id).catch((err) => toast(errorMessage(err), "error")); },
+    };
+  };
   const today = todayISO();
   const [ym, setYm] = useState(today.slice(0, 7));
   const [y, m] = ym.split("-").map(Number);
@@ -56,14 +79,16 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
     };
     for (const iso of days) {
       const day = Number(iso.slice(8));
+      // Sunday is the weekly off, so leave and work from home are shown Monday to Saturday only.
+      const present = isSunday(iso) ? [] : leaves;
       perDay.set(iso, {
         holidays: announcements.filter((a) => a.kind === "holiday" && a.date === iso),
         optional: announcements.filter((a) => a.kind === "optional" && a.date === iso),
         birthdays: announcements.filter((a) => a.kind === "birthday" && a.month === m && a.day === day),
-        away: leaves
+        away: present
           .filter((l) => l.type !== "wfh" && (l.status === "approved" || l.status === "pending") && l.startDate <= iso && iso <= l.endDate)
           .map(personOf),
-        wfh: leaves
+        wfh: present
           .filter((l) => l.type === "wfh" && (l.status === "approved" || l.status === "pending") && l.startDate <= iso && iso <= l.endDate)
           .map(personOf),
       });
@@ -117,26 +142,26 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
                 </span>
                 <div className="space-y-0.5">
                   {info.holidays.map((h) => (
-                    <HoverCard key={h.id} focusable label={h.name} card={<DayDetails title={`${festivalEmoji(h.name)} ${h.name}`} lines={[`${weekday(iso)}, ${formatDate(iso)}`, "Company holiday"]} note={h.note} />} className="flex items-center gap-1 font-semibold text-amber-800">
+                    <HoverCard key={h.id} focusable label={h.name} card={<DayDetails title={`${festivalEmoji(h.name)} ${h.name}`} lines={[`${weekday(iso)}, ${formatDate(iso)}`, "Company holiday"]} note={h.note} actions={entryActions(h)} />} className="flex items-center gap-1 font-semibold text-amber-800">
                       <span className="shrink-0 text-xs leading-none" aria-hidden>{festivalEmoji(h.name)}</span>
                       <span className="truncate">{h.name}</span>
                     </HoverCard>
                   ))}
                   {info.optional.map((h) => (
-                    <HoverCard key={h.id} focusable label={`${h.name} (optional holiday)`} card={<DayDetails title={`${festivalEmoji(h.name)} ${h.name}`} lines={[`${weekday(iso)}, ${formatDate(iso)}`, "Optional holiday. Each person can take one a year."]} note={h.note} />} className="flex items-center gap-1 font-semibold text-sky-700">
+                    <HoverCard key={h.id} focusable label={`${h.name} (optional holiday)`} card={<DayDetails title={`${festivalEmoji(h.name)} ${h.name}`} lines={[`${weekday(iso)}, ${formatDate(iso)}`, "Optional holiday. Each person can take one a year."]} note={h.note} actions={entryActions(h)} />} className="flex items-center gap-1 font-semibold text-sky-700">
                       <span className="shrink-0 text-xs leading-none" aria-hidden>{festivalEmoji(h.name)}</span>
                       <span className="truncate">{h.name} (optional)</span>
                     </HoverCard>
                   ))}
                   {info.birthdays.map((b) => (
-                    <HoverCard key={b.id} focusable label={`${b.name}'s birthday`} card={<DayDetails title={`${BIRTHDAY_LEFT} ${b.name}'s birthday`} lines={[`${weekday(iso)}, ${formatDate(iso)}`]} note={b.note} />} className="flex items-center gap-1 truncate font-medium text-pink-700">
+                    <HoverCard key={b.id} focusable label={`${b.name}'s birthday`} card={<DayDetails title={`${BIRTHDAY_LEFT} ${b.name}'s birthday`} lines={[`${weekday(iso)}, ${formatDate(iso)}`]} note={b.note} actions={entryActions(b)} />} className="flex items-center gap-1 truncate font-medium text-pink-700">
                       <span className="shrink-0 text-xs leading-none" aria-hidden>{BIRTHDAY_LEFT}</span>
                       <span className="truncate">{firstName(b.name)}</span>
                       <span className="shrink-0 text-xs leading-none" aria-hidden>{BIRTHDAY_RIGHT}</span>
                     </HoverCard>
                   ))}
                   {met.slice(0, 2).map((x) => (
-                    <HoverCard key={x.id} focusable label={`${meetingTime(x)} ${x.title}`} card={<MeetingDetails meeting={x} />} className="flex items-center gap-1 rounded bg-brand-50 px-1 font-medium text-brand-800 hover:bg-brand-100">
+                    <HoverCard key={x.id} focusable label={`${meetingTime(x)} ${x.title}`} card={<MeetingDetails meeting={x} {...eventActions(x)} />} className="flex items-center gap-1 rounded bg-brand-50 px-1 font-medium text-brand-800 hover:bg-brand-100">
                       <CalendarClock className="h-3 w-3 shrink-0" aria-hidden />
                       <span className="truncate">{x.title}</span>
                     </HoverCard>
@@ -196,7 +221,7 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
             {todays.map((x) => (
               <li key={x.id} className="flex items-center gap-3 py-1.5 text-sm">
                 <span className="w-36 shrink-0 text-xs font-medium tabular-nums text-slate-500">{meetingTime(x)}</span>
-                <HoverCard focusable label={x.title} card={<MeetingDetails meeting={x} />} className="min-w-0 flex-1 truncate font-medium text-slate-800">{x.title}</HoverCard>
+                <HoverCard focusable label={x.title} card={<MeetingDetails meeting={x} {...eventActions(x)} />} className="min-w-0 flex-1 truncate font-medium text-slate-800">{x.title}</HoverCard>
                 {x.joinUrl ? (
                   <a href={x.joinUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"><Video className="h-3.5 w-3.5" aria-hidden />Join</a>
                 ) : x.source === "huddle" ? (
@@ -209,6 +234,8 @@ export function LeaveCalendar({ leaves, announcements }: { leaves: LeaveDoc[]; a
           </ul>
         </section>
       )}
+      <EditEntryModal entry={entry} all={announcements} onClose={() => setEntry(null)} />
+      <EventModal open={!!event} onClose={() => setEvent(null)} day={today} event={event} />
     </div>
   );
 }
