@@ -1,6 +1,6 @@
 import { festivalEmoji } from "../festivals";
 import { addDaysISO } from "../dates";
-import { requestName } from "../leave";
+import { isSunday, requestName } from "../leave";
 import type { AnnouncementDoc, LeaveDoc, TaskDoc } from "../types";
 import type { EventDoc } from "../huddle";
 import type { GEventBody } from "./google";
@@ -37,6 +37,18 @@ export const WINDOW_DAYS = 120;
 
 const allDay = (start: string, endInclusive: string) => ({ start: { date: start }, end: { date: addDaysISO(endInclusive, 1) } });
 
+/** Splits a range at its Sundays (the weekly off): Fri to Tue becomes Fri to Sat, and Mon to Tue. */
+export function weekdayRuns(from: string, to: string): [string, string][] {
+  const runs: [string, string][] = [];
+  for (let d = from, guard = 0; d <= to && guard < 400; d = addDaysISO(d, 1), guard++) {
+    if (isSunday(d)) continue;
+    const last = runs[runs.length - 1];
+    if (last && addDaysISO(last[1], 1) === d) last[1] = d;
+    else runs.push([d, d]);
+  }
+  return runs;
+}
+
 /** Everything that should be on this person's Google Calendar right now. */
 export function wantedEvents(s: Sources): Wanted[] {
   const from = addDaysISO(s.today, -1);
@@ -51,12 +63,14 @@ export function wantedEvents(s: Sources): Wanted[] {
   if (s.enabled.leave) {
     for (const l of s.leaves) {
       if (l.applicantId !== s.uid || l.status !== "approved" || l.endDate < from || l.startDate > to) continue;
-      add(`leave:${l.id}`, {
-        summary: requestName(l.type) + (l.halfDay ? " (half day)" : ""),
-        description: "Added by OneDesk.",
-        ...allDay(l.startDate, l.endDate),
-        colorId: l.type === "wfh" ? "7" : "6",
-      });
+      weekdayRuns(l.startDate, l.endDate).forEach(([start, end], i) =>
+        add(i ? `leave:${l.id}:${start}` : `leave:${l.id}`, {
+          summary: requestName(l.type) + (l.halfDay ? " (half day)" : ""),
+          description: "Added by OneDesk.",
+          ...allDay(start, end),
+          colorId: l.type === "wfh" ? "7" : "6",
+        })
+      );
     }
   }
 
