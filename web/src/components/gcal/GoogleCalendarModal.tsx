@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CalendarCheck, CalendarDays, RefreshCw } from "lucide-react";
+import clsx from "clsx";
+import { CalendarDays, RefreshCw } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { CATEGORIES } from "@/lib/gcal/desired";
@@ -12,15 +13,20 @@ const CLIENT_SUFFIX = ".apps.googleusercontent.com";
 
 const when = (ms: number | null) => (ms ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null);
 
-/** The small button that opens the Google Calendar window. Shows whether it is connected. */
+/** Google's own Calendar icon, served by Google. */
+const ICON = "https://www.gstatic.com/images/branding/product/2x/calendar_2020q4_48dp.png";
+
+/** The Google Calendar icon that opens its window. A small dot shows whether it is connected. */
 export function GoogleCalendarButton({ className }: { className?: string }) {
   const g = useGcal();
   const [open, setOpen] = useState(false);
+  const [noIcon, setNoIcon] = useState(false);
+  const label = `Google Calendar${!g.connected ? "" : g.ready ? " (connected)" : " (needs connecting again)"}`;
   return (
     <>
-      <Button size="sm" variant="secondary" icon={g.connected ? CalendarCheck : CalendarDays} className={className} onClick={() => setOpen(true)}>
-        Google Calendar
-        {g.connected && <span className={g.ready ? "h-2 w-2 rounded-full bg-emerald-500" : "h-2 w-2 rounded-full bg-amber-500"} aria-label={g.ready ? "Connected" : "Needs connecting again"} />}
+      <Button size="sm" variant="secondary" className={clsx("relative w-9 !px-0", className)} aria-label={label} title={label} onClick={() => setOpen(true)}>
+        {noIcon ? <CalendarDays className="h-4 w-4" aria-hidden /> : <img src={ICON} alt="" className="h-5 w-5" referrerPolicy="no-referrer" onError={() => setNoIcon(true)} />}
+        {g.connected && <span className={clsx("absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full ring-2 ring-white", g.ready ? "bg-emerald-500" : "bg-amber-500")} aria-hidden />}
       </Button>
       <GoogleCalendarModal open={open} onClose={() => setOpen(false)} />
     </>
@@ -82,7 +88,7 @@ export function GoogleCalendarModal({ open, onClose }: { open: boolean; onClose:
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Google Calendar" description="Put your OneDesk meetings, leave, holidays and due dates on your own Google Calendar." footer={<Button variant="secondary" onClick={onClose}>Done</Button>}>
+    <Modal open={open} onClose={onClose} title="Google Calendar" description="Your OneDesk meetings, leave, holidays and due dates on Google, and your Google meetings here." footer={<Button variant="secondary" onClick={onClose}>Done</Button>}>
       {!g.loaded ? (
         <div className="grid place-items-center py-8"><Spinner /></div>
       ) : !g.clientId || changing ? (
@@ -99,11 +105,12 @@ export function GoogleCalendarModal({ open, onClose }: { open: boolean; onClose:
             {CATEGORIES.map((c) => (
               <Switch key={c.id} checked={g.enabled[c.id]} onChange={(v) => g.setCategory(c.id, v)} label={c.label} description={c.hint} />
             ))}
+            <Switch checked={g.showMeetings} onChange={g.setShowMeetings} label="Show my Google meetings in OneDesk" description="Meetings from your own Google Calendar appear on your Home and Huddle calendars. Only you see them." />
           </section>
 
           {!g.connected ? (
             <>
-              <p className="text-sm text-slate-600">Only you see these on your own calendar. OneDesk never reads your other events. Switching an item off removes it from Google. Google's window asks once, and you can disconnect any time.</p>
+              <p className="text-sm text-slate-600">OneDesk adds these to your own calendar, and shows your Google meetings to you in OneDesk. They are read in your browser only: never saved, and never shown to anyone else, admins included. Switching an item off removes it. Google's window asks once, and you can disconnect any time.</p>
               <Button loading={busy} onClick={() => void act(g.connect)}>Connect Google Calendar</Button>
             </>
           ) : (
