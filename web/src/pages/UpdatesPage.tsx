@@ -217,6 +217,8 @@ export function UpdatesPage() {
                       <span className="min-w-0 flex-1 truncate font-semibold">{byId.get(l.applicantId)?.displayName ?? "Former teammate"}</span>
                       {l.type === "wfh" ? (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-teal-50 px-1.5 py-0.5 text-xs font-semibold text-teal-700"><Home className="h-3 w-3" aria-hidden />Home</span>
+                      ) : l.type === "optional" ? (
+                        <span className="shrink-0 whitespace-nowrap rounded-md bg-sky-50 px-1.5 py-0.5 text-xs font-semibold text-sky-700">Optional holiday</span>
                       ) : (
                         <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">Leave</span>
                       )}
@@ -280,7 +282,7 @@ export function UpdatesPage() {
           </div>
         )}
       </Modal>
-      <ApplyLeaveModal open={applying} onClose={() => setApplying(false)} holidays={holidays} />
+      <ApplyLeaveModal open={applying} onClose={() => setApplying(false)} holidays={holidays} optionalHolidays={(announcements ?? []).filter((a) => a.kind === "optional")} leaves={leaves ?? []} today={today} />
       {isAdmin && <AttendanceModal open={attendanceOpen} onClose={() => setAttendanceOpen(false)} />}
       {role === "admin" && <AnnouncementsAdmin open={managing} onClose={() => setManaging(false)} announcements={announcements ?? []} />}
     </>
