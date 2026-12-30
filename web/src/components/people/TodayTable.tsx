@@ -89,7 +89,8 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
     const dayOff = isSunday(day) ? "Weekly off" : holidays.has(day) ? "Holiday" : null;
     const byPerson = new Map<string, PunchDoc[]>();
     punches.forEach((p) => byPerson.set(p.userId, [...(byPerson.get(p.userId) ?? []), p]));
-    const approved = leaves.filter((l) => l.status === "approved" && l.startDate <= day && day <= l.endDate);
+    // Sunday is the weekly off, so nobody counts as on leave or at home then.
+    const approved = (isSunday(day) ? [] : leaves).filter((l) => l.status === "approved" && l.startDate <= day && day <= l.endDate);
 
     return users
       .filter((u) => u.active)
@@ -244,7 +245,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         )}
       </div>
       <p className="mt-3 text-xs text-slate-500">
-        Only admins see this. Each day runs from 9:15 AM to 9:15 AM. Leave counts once it is approved.
+        Only admins see this. Each day runs from midnight to midnight. Leave counts once it is approved, Monday to Saturday.
       </p>
     </section>
   );
