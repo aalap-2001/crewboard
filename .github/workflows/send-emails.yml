@@ -3,6 +3,8 @@ name: Send notification emails
 # The free Firebase plan can't run Cloud Functions, so this job sends pending notifications instead:
 # by email (the SMTP_* secrets) and to a Google Chat space (the GOOGLE_CHAT_WEBHOOK secret). Either one is enough.
 # Setting up Google Chat: docs/google-chat.md. To check it works, run this workflow by hand and tick the test box.
+# The Cloudflare Worker (worker/notify.js) starts it the moment something happens and every 5 minutes. GitHub's own timer
+# below is only a backup: in practice it can be hours late.
 on:
   schedule:
     - cron: "*/5 * * * *"
@@ -29,6 +31,7 @@ jobs:
     env:
       APP_URL: ${{ vars.APP_URL }}
       GCLOUD_PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+      DIGEST_TIMEZONE: ${{ vars.DIGEST_TIMEZONE }}
     steps:
       - name: Check configuration
         id: config
