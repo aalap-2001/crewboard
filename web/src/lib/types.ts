@@ -305,7 +305,7 @@ export const ticketKey = (n: number) => `CB-${n}`;
 
 
 // ---------- Leave, birthdays and holidays ----------
-export const LEAVE_TYPES = ["casual", "sick", "unpaid", "other", "wfh", "optional"] as const;
+export const LEAVE_TYPES = ["casual", "sick", "unpaid", "other", "wfh", "optional", "regularize"] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
   casual: "Casual",
@@ -314,6 +314,7 @@ export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
   other: "Other",
   wfh: "Work from home",
   optional: "Optional holiday",
+  regularize: "Regularize attendance",
 };
 export const LEAVE_STATUSES = ["pending", "approved", "declined", "cancelled"] as const;
 export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
@@ -339,6 +340,10 @@ export interface LeaveDoc extends WithId {
   startDate: string;
   endDate: string;
   halfDay: boolean;
+  /** Only when type is "regularize": the hours the person really worked that day, "09:30". checkOut is "" while today is still going. */
+  checkIn?: string;
+  checkOut?: string;
+  place?: "office" | "home";
   status: LeaveStatus;
   cancelRequested: boolean;
   decidedAt: Timestamp | null;

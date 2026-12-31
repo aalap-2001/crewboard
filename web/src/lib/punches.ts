@@ -62,7 +62,7 @@ export interface Session {
 
 /**
  * Pairs each sign-in with the next sign-out. The last sign-in stays open until the person signs out, or OneDesk does it for
- * them after 9 hours (functions/src/attendance/autoCheckout.ts). A sign-in followed by another sign-in was never signed out, and is marked as missed.
+ * them after 9 hours (alerts-script/Code.gs). A sign-in followed by another sign-in was never signed out, and is marked as missed.
  */
 export function sessionsOf(punches: PunchDoc[]): Session[] {
   const out: Session[] = [];

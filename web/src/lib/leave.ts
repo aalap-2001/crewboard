@@ -37,7 +37,7 @@ const newestFirst = (a: LeaveDoc, b: LeaveDoc) => (b.createdAt?.toMillis() ?? Nu
  * Leave requests are private. Admins see every request; everyone else sees only their own and the ones that name them as an
  * approver (the database rules enforce the same, so a member's list can never include anyone else's leave).
  */
-export function watchLeaves(isAdmin: boolean, uid: string, onNext: (l: LeaveDoc[]) => void, onError: OnError): Unsubscribe {
+export function watchRequests(isAdmin: boolean, uid: string, onNext: (l: LeaveDoc[]) => void, onError: OnError): Unsubscribe {
   if (isAdmin) return onSnapshot(query(leavesCol, orderBy("createdAt", "desc"), limit(400)), (s) => onNext(s.docs.map((d) => d.data())), onError);
   const parts = new Map<string, LeaveDoc[]>();
   const keys = ["mine", "asked", "askedMany"];
@@ -62,6 +62,14 @@ export function watchLeaves(isAdmin: boolean, uid: string, onNext: (l: LeaveDoc[
     listen("askedMany", query(leavesCol, where("approverIds", "array-contains", uid), limit(400))),
   ];
   return () => stops.forEach((stop) => stop());
+}
+
+/** A request to correct one day's attendance. It is approved like leave, but nobody is away because of it. */
+export const isRegularize = (l: Pick<LeaveDoc, "type">) => l.type === "regularize";
+
+/** The same without attendance corrections: leave, work from home and optional holidays only. */
+export function watchLeaves(isAdmin: boolean, uid: string, onNext: (l: LeaveDoc[]) => void, onError: OnError): Unsubscribe {
+  return watchRequests(isAdmin, uid, (all) => onNext(all.filter((l) => !isRegularize(l))), onError);
 }
 
 /** Only the applicant, the approver and admins may read this (firestore.rules); others get a permission error. */
@@ -110,7 +118,7 @@ export function leaveBalance(leaves: LeaveDoc[], uid: string, holidays: Set<stri
   let used = 0;
   let pending = 0;
   for (const l of leaves) {
-    if (l.applicantId !== uid || l.type === "unpaid" || l.type === "wfh" || l.type === "optional") continue;
+    if (l.applicantId !== uid || l.type === "unpaid" || l.type === "wfh" || l.type === "optional" || isRegularize(l)) continue;
     if (l.endDate < first || l.startDate > last) continue;
     const days = leaveDays(l.startDate < first ? first : l.startDate, l.endDate > last ? last : l.endDate, l.halfDay, holidays);
     if (l.status === "approved") used += days;
@@ -128,7 +136,7 @@ export function approversOf(l: Pick<LeaveDoc, "approverId" | "approverIds">): st
 /** "Casual leave" or "Work from home". */
 export function requestName(type: LeaveType) {
   if (type === "unpaid") return "LOP (loss of pay)";
-  return type === "wfh" || type === "optional" ? LEAVE_TYPE_LABELS[type] : `${LEAVE_TYPE_LABELS[type]} leave`;
+  return type === "wfh" || type === "optional" || type === "regularize" ? LEAVE_TYPE_LABELS[type] : `${LEAVE_TYPE_LABELS[type]} leave`;
 }
 
 /**
@@ -211,6 +219,49 @@ export async function applyForLeave(uid: string, input: LeaveInput) {
   batch.set(detailsRef(ref.id), { reason: input.reason.trim(), decisionComment: "" });
   if (input.type === "optional") batch.set(optionalMarker(uid, input.startDate), { applicantId: uid, leaveId: ref.id, date: input.startDate });
   for (const a of input.approverIds) notify(batch, uid, ref.id, input, a, "leave_request", input.reason.trim());
+  await batch.commit();
+}
+
+/** "09:30" as "9:30 AM". */
+export function clockLabel(hhmm: string) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** "9:30 AM to 6:30 PM", or "Check-in at 9:30 AM" for a day that is still going. */
+export const workedHours = (l: Pick<LeaveDoc, "checkIn" | "checkOut">) => (l.checkOut ? `${clockLabel(l.checkIn ?? "")} to ${clockLabel(l.checkOut)}` : `Check-in at ${clockLabel(l.checkIn ?? "")}`);
+
+export interface RegularizeInput {
+  approverIds: string[];
+  date: string;
+  checkIn: string;
+  /** "" when the day is today and the person is still working. */
+  checkOut: string;
+  place: "office" | "home";
+  reason: string;
+}
+
+/** Asks for one day's attendance to be corrected. Nothing changes in the attendance until someone approves it. */
+export async function askToRegularize(uid: string, input: RegularizeInput) {
+  const ref = doc(collection(db, "leaves"));
+  const batch = writeBatch(db);
+  const request = { type: "regularize" as const, startDate: input.date, endDate: input.date, halfDay: false };
+  batch.set(ref, {
+    ...request,
+    applicantId: uid,
+    approverId: input.approverIds[0],
+    approverIds: input.approverIds,
+    checkIn: input.checkIn,
+    checkOut: input.checkOut,
+    place: input.place,
+    status: "pending",
+    cancelRequested: false,
+    decidedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(detailsRef(ref.id), { reason: input.reason.trim(), decisionComment: "" });
+  for (const a of input.approverIds) notify(batch, uid, ref.id, request, a, "leave_request", input.reason.trim());
   await batch.commit();
 }
 

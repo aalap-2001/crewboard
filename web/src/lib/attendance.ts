@@ -15,6 +15,7 @@ import {
 } from "./attendanceXlsx";
 import { todayISO } from "./dates";
 import { dayRecord, sessionsOf, type PunchDoc } from "./punches";
+import { clockLabel, isRegularize } from "./leave";
 import type { AnnouncementDoc, LeaveDoc, LeaveType, UserDoc } from "./types";
 
 export { cycleLabel };
@@ -40,6 +41,8 @@ export function recentCycles(count = 12): Cycle[] {
 export interface AttendanceData {
   punches: PunchDoc[];
   leaves: LeaveDoc[];
+  /** Approved corrections, keyed `${uid}_${date}`: the hours someone asked for after forgetting to check in or out. */
+  regularized: Map<string, LeaveDoc>;
   holidays: Map<string, string>;
   /** Hand-entered or imported days, keyed `${uid}_${date}`. They win over everything worked out from sign-ins and leave. */
   records: Map<string, DayCell>;
@@ -54,7 +57,9 @@ export async function fetchAttendanceData(cycle: Cycle): Promise<AttendanceData>
     getDocs(query(collection(db, "attendanceRecords"), where("date", ">=", cycle.start), where("date", "<=", cycle.end))),
   ]);
   const punches = p.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PunchDoc, "id">) }));
-  const leaves = l.docs.map((d) => d.data()).filter((x) => x.status === "approved" && x.startDate <= cycle.end && x.endDate >= cycle.start);
+  const approved = l.docs.map((d) => d.data()).filter((x) => x.status === "approved" && x.startDate <= cycle.end && x.endDate >= cycle.start);
+  const leaves = approved.filter((x) => !isRegularize(x));
+  const regularized = new Map(approved.filter(isRegularize).map((x) => [`${x.applicantId}_${x.startDate}`, x]));
   const holidays = new Map<string, string>();
   for (const x of a.docs.map((d) => d.data())) if (x.kind === "holiday" && x.date >= cycle.start && x.date <= cycle.end) holidays.set(x.date, x.name);
   const records = new Map<string, DayCell>();
@@ -62,17 +67,17 @@ export async function fetchAttendanceData(cycle: Cycle): Promise<AttendanceData>
     const x = d.data() as { userId: string; date: string } & DayCell;
     records.set(`${x.userId}_${x.date}`, { status: x.status, leaveType: x.leaveType, wfh: x.wfh, checkIn: x.checkIn, checkOut: x.checkOut, remarks: x.remarks });
   }
-  return { punches, leaves, holidays, records };
+  return { punches, leaves, regularized, holidays, records };
 }
 
-const LEAVE_COLUMN: Record<LeaveType, string> = { casual: "Casual Leave", sick: "Sick Leave", unpaid: "LOP", other: "Other", wfh: "", optional: "" };
+const LEAVE_COLUMN: Record<LeaveType, string> = { casual: "Casual Leave", sick: "Sick Leave", unpaid: "LOP", other: "Other", wfh: "", optional: "", regularize: "" };
 
 const clock = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 /**
  * One person's day-by-day cells.
  * Sundays are Weekly Off and holidays are Holiday. Approved leave and work from home come next, unless the person
- * actually signed in that day. Days with no sign-in and no approved leave are left blank for the admin to mark.
+ * actually signed in that day. An approved correction (Regularize) replaces that day's times. Days with no sign-in and no approved leave are left blank for the admin to mark.
  */
 export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCell[] {
   const mine = data.punches
@@ -91,18 +96,27 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
     const tagged = (t: Date, place: string | null) => `${clock(t)}${place === "home" ? "[WFH]" : ""}`;
     cell.checkIn = rec.firstIn ? tagged(rec.firstIn, rec.firstInPlace) : "";
     cell.checkOut = rec.firstIn ? (rec.lastOut ? tagged(rec.lastOut, rec.lastOutPlace) : "-") : "";
+    const fix = data.regularized.get(`${uid}_${date}`);
+    if (fix?.checkIn) {
+      const tag = fix.place === "home" ? "[WFH]" : "";
+      cell.checkIn = clockLabel(fix.checkIn) + tag;
+      // Left empty when it was asked for during the day: that day's own check-out still counts.
+      if (fix.checkOut) cell.checkOut = clockLabel(fix.checkOut) + tag;
+      else if (!cell.checkOut) cell.checkOut = "-";
+    }
+    const worked = punches.length > 0 || !!fix;
     const ins = punches.filter((p) => p.kind === "in");
-    const allHome = ins.length > 0 && ins.every((p) => p.place === "home");
+    const allHome = worked && ins.every((p) => p.place === "home") && (!fix || fix.place === "home");
     const leave = myLeaves.find((l) => l.startDate <= date && l.endDate >= date);
     const holiday = data.holidays.get(date);
 
     if (isSundayISO(date)) {
       cell.status = "Weekly Off";
-      if (punches.length) cell.remarks = "Worked on weekly off";
+      if (worked) cell.remarks = "Worked on weekly off";
     } else if (holiday) {
       cell.status = "Holiday";
-      cell.remarks = punches.length ? `${holiday} (worked)` : holiday;
-    } else if (punches.length) {
+      cell.remarks = worked ? `${holiday} (worked)` : holiday;
+    } else if (worked) {
       cell.status = allHome ? "WFH" : "Present";
       cell.wfh = allHome ? "Yes" : "No";
       if (leave && leave.type !== "wfh") cell.remarks = leave.halfDay ? "Half-day leave" : "Approved leave, but checked in";
@@ -125,7 +139,8 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
         if (leave.halfDay) cell.remarks = "Half day";
       }
     }
-    if (rec.auto) cell.remarks = [cell.remarks, "Checked out automatically"].filter(Boolean).join("; ");
+    if (rec.auto && !fix?.checkOut) cell.remarks = [cell.remarks, "Checked out automatically"].filter(Boolean).join("; ");
+    if (fix) cell.remarks = [cell.remarks, "Regularized"].filter(Boolean).join("; ");
     return cell;
   });
 }
