@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import clsx from "clsx";
 import { ImagePlus, Megaphone, Trash2, Users, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { upcoming } from "@/lib/announcements";
@@ -19,9 +20,10 @@ const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6
 
 /**
  * Live announcements for everyone, and a birthday post on the day itself. People who only read it see it as their "Feed";
- * people allowed to post keep the Post button, and admins the "Who can post" switchboard.
+ * people allowed to post keep the Post button, and admins the "Who can post" switchboard. With `fill` it takes the height
+ * it is given on a wide screen, and a long list scrolls inside it.
  */
-export function NoticeBoard({ announcements }: { announcements: AnnouncementDoc[] }) {
+export function NoticeBoard({ announcements, fill = false }: { announcements: AnnouncementDoc[]; fill?: boolean }) {
   const { user, profile, role } = useSignedIn();
   const { users } = useUsers();
   const toast = useToast();
@@ -55,16 +57,17 @@ export function NoticeBoard({ announcements }: { announcements: AnnouncementDoc[
   };
 
   return (
-    <section aria-label={heading} className="surface overflow-hidden rounded-2xl ring-1 ring-brand-200">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 px-4 py-2.5">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Megaphone className="h-4 w-4 text-brand-600" aria-hidden />{heading}</h2>
-        <div className="flex items-center gap-1.5">
-          {isAdmin && <Button variant="secondary" size="sm" icon={Users} onClick={() => setManaging(true)}>Who can post</Button>}
+    <section aria-label={heading} className={clsx("surface flex flex-col overflow-hidden rounded-2xl ring-1 ring-brand-200", fill && "lg:h-full")}>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/70 px-4 py-2.5">
+        <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-900"><Megaphone className="h-4 w-4 shrink-0 text-brand-600" aria-hidden />{heading}</h2>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* Just the icon beside the calendar and on a phone, where there is no room for the words. */}
+          {isAdmin && <Button variant="secondary" size="sm" icon={Users} title="Who can post" onClick={() => setManaging(true)}><span className={clsx(fill && "max-sm:sr-only lg:sr-only")}>Who can post</span></Button>}
           {canPost && <Button size="sm" onClick={() => setPosting(true)}>Post</Button>}
         </div>
       </div>
       {empty && !canPost ? (
-        <div className="grid min-h-[10rem] place-items-center px-6 py-8 text-center">
+        <div className="grid min-h-[10rem] flex-1 place-items-center px-6 py-8 text-center">
           {notices && (
             <div>
               <span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-brand-50"><Megaphone className="h-5 w-5 text-brand-500" aria-hidden /></span>
@@ -76,7 +79,7 @@ export function NoticeBoard({ announcements }: { announcements: AnnouncementDoc[
       ) : empty ? (
         <p className="px-4 py-3 text-sm text-slate-500">Nothing right now. Announcements disappear on their own after {NOTICE_DEFAULT_HOURS} hours, or at the time the poster sets.</p>
       ) : (
-        <ul className="max-h-[26rem] divide-y divide-slate-200/70 overflow-y-auto">
+        <ul className={clsx("max-h-[26rem] min-h-0 divide-y divide-slate-200/70 overflow-y-auto", fill && "lg:max-h-none lg:flex-1")}>
           {birthdays.map((b) => {
             const mine = b.name.trim().toLowerCase() === profile.displayName.trim().toLowerCase();
             return (
