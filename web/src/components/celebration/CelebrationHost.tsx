@@ -6,17 +6,23 @@ import { getAnnouncementsFor, getCelebrationSettings } from "@/lib/celebrations/
 import type { Occasion } from "@/lib/celebrations/types";
 import { todayInZone } from "@/lib/celebrations/us";
 import { useUsers } from "@/lib/users";
+import { themeById } from "@/lib/celebrations/themes";
 import { CelebrationBanner } from "./CelebrationBanner";
+import { PartyPoppers } from "./PartyPoppers";
 
 /**
  * Sits in the top bar. Once a day it works out whether there is a birthday today, or a festival or holiday today or
  * tomorrow (in the person's own time zone), and if so shows the banner for the configured time. A tab left open
  * overnight checks again the next day. After a day's first check it costs nothing more that day.
+ *
+ * Every login starts it afresh, however many there are in a day, and sets off party poppers from the bottom corners.
+ * Refreshing or moving around OneDesk doesn't. A quiet day such as Good Friday has no poppers.
  */
 export function CelebrationHost() {
   const { user, profile } = useSignedIn();
   const { users } = useUsers();
   const [show, setShow] = useState<{ occasions: Occasion[]; durationMs: number } | null>(null);
+  const [poppers, setPoppers] = useState<string[] | null>(null);
   /** The day this tab last checked. */
   const checkedDay = useRef("");
 
@@ -41,7 +47,11 @@ export function CelebrationHost() {
           settings,
         });
         markHandled(key);
-        if (occasions.length) setShow({ occasions, durationMs: settings.durationSec * 1000 });
+        if (!occasions.length) return;
+        setShow({ occasions, durationMs: settings.durationSec * 1000 });
+        const themes = occasions.flatMap((o) => o.themeIds.map((id) => themeById(id))).filter((t) => !!t);
+        // The bright accents only: white paper can't be seen on a light page.
+        if (!themes[0]?.solemn) setPoppers(themes.flatMap((t) => t.colors.slice(2)).filter((c) => !/^#f{3}(f{3})?$/i.test(c)));
       } catch {
         /* A celebration is a nicety: if anything fails, the app simply carries on without it. */
       }
@@ -56,6 +66,10 @@ export function CelebrationHost() {
     };
   }, [user, profile, users]);
 
-  if (!show) return null;
-  return <CelebrationBanner occasions={show.occasions} durationMs={show.durationMs} onDone={() => setShow(null)} />;
+  return (
+    <>
+      {show && <CelebrationBanner occasions={show.occasions} durationMs={show.durationMs} onDone={() => setShow(null)} />}
+      {poppers && <PartyPoppers colors={poppers} onDone={() => setPoppers(null)} />}
+    </>
+  );
 }
