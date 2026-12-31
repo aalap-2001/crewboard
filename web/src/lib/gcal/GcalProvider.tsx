@@ -9,7 +9,8 @@ import { watchEvents, type EventDoc } from "../huddle";
 import { watchLeaves } from "../leave";
 import type { AnnouncementDoc, LeaveDoc, TaskDoc } from "../types";
 import { WINDOW_DAYS, wantedEvents, type GcalCategory } from "./desired";
-import { GoogleAuthError, deleteGoogleEvent, insertEvent, listEvents, listOurEvents, loadGis, patchEvent, requestToken, revokeToken, type GEvent, type GoogleToken } from "./google";
+import { GoogleAuthError, deleteGoogleEvent, insertEvent, listEvents, listOurEvents, loadGis, patchEvent, requestCode, requestToken, revokeToken, type GEvent, type GoogleToken } from "./google";
+import { canKeepConnected, connectWithCode, forgetConnection, renewPass } from "./server";
 
 type Enabled = Record<GcalCategory, boolean>;
 const DEFAULT_ENABLED: Enabled = { meetings: true, leave: true, holidays: true, tasks: true };
@@ -40,6 +41,10 @@ const readToken = (uid: string): GoogleToken | null => {
   }
 };
 
+/** Renewed this long before Google's pass runs out, and tried again this often when that fails. */
+const EARLY = 5 * 60_000;
+const RETRY = 60_000;
+
 /** Several OneDesk tabs share one calendar, so they sync in turn: the next one sees what the last one added. */
 const oneTabAtATime = (job: () => Promise<void>): Promise<void> => (navigator.locks ? navigator.locks.request("onedesk-gcal-sync", job).then(() => undefined) : job());
 
@@ -50,6 +55,10 @@ interface GcalValue {
   connected: boolean;
   /** Connected and Google's one-hour pass is still good. */
   ready: boolean;
+  /** Getting a new pass by itself right now, or finding out whether it can. */
+  renewing: boolean;
+  /** Stays connected until Disconnect, with no more clicks. */
+  lasting: boolean;
   syncing: boolean;
   lastSync: number | null;
   error: string | null;
@@ -76,8 +85,8 @@ export function useGcal() {
 
 /**
  * Keeps one person's Google Calendar in step with OneDesk, only while they have it connected. Each person connects
- * their own calendar; nothing is shared. Google's pass lasts an hour, so syncing runs while OneDesk is open and the
- * pass is good, and one click on "Connect again" renews it.
+ * their own calendar; nothing is shared. Google's pass lasts an hour. Where the site has the Google key (server.ts) it
+ * is renewed in the background until the person disconnects; anywhere else one click on "Connect again" renews it.
  */
 export function GcalProvider({ children }: { children: ReactNode }) {
   const { user, profile } = useSignedIn();
@@ -148,6 +157,54 @@ export function GcalProvider({ children }: { children: ReactNode }) {
     if (connected && !ready) void loadGis().catch(() => undefined);
   }, [connected, ready]);
 
+  // Whether this site can renew the pass by itself. Null until known.
+  const [keeps, setKeeps] = useState<boolean | null>(null);
+  const [needsClick, setNeedsClick] = useState(false);
+  useEffect(() => {
+    if (clientId) void canKeepConnected().then(setKeeps);
+  }, [clientId]);
+
+  // Renews the pass a little before it runs out, with no window. Tabs take turns, and use the one another tab just got.
+  const lastTry = useRef(0);
+  const renewIfDue = useCallback(async () => {
+    const due = () => (readToken(uid)?.expires ?? 0) - EARLY < Date.now();
+    if (!connected || !keeps || needsClick || !due() || Date.now() - lastTry.current < RETRY - 5000) return;
+    lastTry.current = Date.now();
+    const job = async () => {
+      if (!due()) {
+        setToken(readToken(uid));
+        return;
+      }
+      const t = await renewPass(clientId, uid);
+      // Disconnected in the meantime, maybe in another tab.
+      if (!readSaved(uid).on) return;
+      if (t === "reconnect") setNeedsClick(true);
+      else if (t) {
+        localStorage.setItem(tokenKey(uid), JSON.stringify(t));
+        setToken(t);
+        setError(null);
+      }
+      setNow(Date.now());
+    };
+    await (navigator.locks ? navigator.locks.request("onedesk-gcal-renew", job) : job());
+  }, [connected, keeps, needsClick, clientId, uid]);
+  useEffect(() => {
+    if (!connected || !keeps || needsClick) return;
+    const look = () => void renewIfDue().catch(() => undefined);
+    look();
+    // Checked every minute rather than timed, because a sleeping laptop stops timers.
+    const t = window.setInterval(look, RETRY);
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("online", look);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("online", look);
+    };
+  }, [connected, keeps, needsClick, renewIfDue, token]);
+  const renewing = connected && !ready && keeps !== false && !needsClick;
+  const lasting = !!token?.lasting && !needsClick;
+
   const syncing_ = useRef(false);
   const again = useRef(false);
   const run = useCallback(() => oneTabAtATime(async () => {
@@ -205,11 +262,15 @@ export function GcalProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [ready, token, saved.enabled, leaves, announcements, tasks, events, now]);
 
-  // Google's window only ever opens from a click (see connect). When its one-hour pass runs out, the line under the icon
-  // turns red and one click renews it. The pass is shared by every OneDesk tab, so a new tab never has to ask again.
+  // Google's window only ever opens from a click (see connect). The pass is shared by every OneDesk tab, so a new tab
+  // never has to ask again.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === tokenKey(uid)) setToken(readToken(uid));
+      if (e.key === tokenKey(uid)) {
+        const t = readToken(uid);
+        setToken(t);
+        if (t) setNeedsClick(false);
+      }
       if (e.key === storeKey(uid)) setSaved(readSaved(uid));
     };
     window.addEventListener("storage", onStorage);
@@ -220,16 +281,18 @@ export function GcalProvider({ children }: { children: ReactNode }) {
     if (!clientId) return false;
     setError(null);
     try {
-      const t = await requestToken(clientId, profile.email ?? user.email ?? null, saved.on);
+      const email = profile.email ?? user.email ?? null;
+      const t = keeps ? await connectWithCode(clientId, uid, await requestCode(clientId, email)) : await requestToken(clientId, email, saved.on);
       localStorage.setItem(tokenKey(uid), JSON.stringify(t));
       setToken(t);
+      setNeedsClick(false);
       persist({ on: true });
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't connect to Google Calendar.");
       return false;
     }
-  }, [clientId, uid, profile.email, user.email, saved.on, persist]);
+  }, [clientId, keeps, uid, profile.email, user.email, saved.on, persist]);
 
   const disconnect = useCallback(
     async (removeEvents: boolean) => {
@@ -243,10 +306,12 @@ export function GcalProvider({ children }: { children: ReactNode }) {
           setError("Connect again first so OneDesk can remove its events, then disconnect.");
           return;
         }
+        persist({ on: false, lastSync: null });
+        if (keeps) await forgetConnection(clientId, uid);
         if (token) await revokeToken(token.value);
         localStorage.removeItem(tokenKey(uid));
         setToken(null);
-        persist({ on: false, lastSync: null });
+        setNeedsClick(false);
         setLeaves([]);
         setAnnouncements([]);
         setTasks([]);
@@ -255,7 +320,7 @@ export function GcalProvider({ children }: { children: ReactNode }) {
         setError(e instanceof Error ? e.message : "Couldn't disconnect.");
       }
     },
-    [token, uid, persist]
+    [token, uid, clientId, keeps, persist]
   );
 
   const pass = token?.value;
@@ -288,6 +353,8 @@ export function GcalProvider({ children }: { children: ReactNode }) {
       loaded,
       connected,
       ready,
+      renewing,
+      lasting,
       syncing,
       lastSync: saved.lastSync,
       error,
@@ -303,7 +370,7 @@ export function GcalProvider({ children }: { children: ReactNode }) {
       listMeetings,
       saveClientId,
     }),
-    [clientId, loaded, connected, ready, syncing, saved.lastSync, saved.enabled, saved.showMeetings, error, connect, disconnect, run, persist, listMeetings, saveClientId]
+    [clientId, loaded, connected, ready, renewing, lasting, syncing, saved.lastSync, saved.enabled, saved.showMeetings, error, connect, disconnect, run, persist, listMeetings, saveClientId]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

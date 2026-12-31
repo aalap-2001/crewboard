@@ -9,6 +9,11 @@ interface TokenResponse {
   error?: string;
   error_description?: string;
 }
+interface CodeResponse {
+  code?: string;
+  error?: string;
+  error_description?: string;
+}
 interface TokenClient {
   requestAccessToken: (o?: { prompt?: string }) => void;
 }
@@ -22,6 +27,14 @@ interface Gis {
         callback: (r: TokenResponse) => void;
         error_callback?: (e: { type?: string; message?: string }) => void;
       }) => TokenClient;
+      initCodeClient: (c: {
+        client_id: string;
+        scope: string;
+        ux_mode: "popup";
+        login_hint?: string;
+        callback: (r: CodeResponse) => void;
+        error_callback?: (e: { type?: string; message?: string }) => void;
+      }) => { requestCode: () => void };
       revoke: (token: string, done?: () => void) => void;
     };
   };
@@ -54,6 +67,29 @@ export interface GoogleToken {
   value: string;
   /** When it stops working, in ms since 1970. */
   expires: number;
+  /** OneDesk can renew it by itself (see server.ts). */
+  lasting?: boolean;
+}
+
+const windowProblem = (e: { type?: string; message?: string }) =>
+  new Error(e.type === "popup_closed" ? "The Google window was closed before finishing." : e.type === "popup_failed_to_open" ? "Your browser blocked the Google window. Allow pop-ups and try again." : e.message || "Google sign-in failed.");
+const refusal = (r: { error?: string; error_description?: string }) => new Error(r.error === "access_denied" ? "Google Calendar access was not allowed." : r.error_description || r.error || "Google did not give access.");
+
+/** Opens Google's window and returns a one-time code, which api/google.php turns into a connection that lasts. Only from a click. */
+export async function requestCode(clientId: string, email: string | null): Promise<string> {
+  const gis = await loadGis();
+  return new Promise<string>((resolve, reject) => {
+    gis.accounts.oauth2
+      .initCodeClient({
+        client_id: clientId,
+        scope: SCOPE,
+        ux_mode: "popup",
+        ...(email ? { login_hint: email } : {}),
+        callback: (r) => (r.code ? resolve(r.code) : reject(refusal(r))),
+        error_callback: (e) => reject(windowProblem(e)),
+      })
+      .requestCode();
+  });
 }
 
 /**
@@ -69,9 +105,9 @@ export async function requestToken(clientId: string, email: string | null, quiet
       ...(email ? { hint: email } : {}),
       callback: (r) => {
         if (r.access_token) resolve({ value: r.access_token, expires: Date.now() + (r.expires_in ?? 3600) * 1000 - 60_000 });
-        else reject(new Error(r.error === "access_denied" ? "Google Calendar access was not allowed." : r.error_description || r.error || "Google did not give access."));
+        else reject(refusal(r));
       },
-      error_callback: (e) => reject(new Error(e.type === "popup_closed" ? "The Google window was closed before finishing." : e.type === "popup_failed_to_open" ? "Your browser blocked the Google window. Allow pop-ups and try again." : e.message || "Google sign-in failed.")),
+      error_callback: (e) => reject(windowProblem(e)),
     });
     client.requestAccessToken({ prompt: quiet ? "" : "select_account consent" });
   });
