@@ -117,11 +117,12 @@ const WORKDAY = 9 * HOUR;
 const ASK_BEFORE = 10 * 60 * 1000;
 
 /**
- * Ten minutes before someone has been checked in for 9 hours, ask whether they are still working. Yes: ask again 9 hours
- * later. No: check them out. No answer: check them out at exactly 9 hours, and say so.
+ * Ten minutes before it is 9 hours since someone's first check-in of the day, ask whether they are still working. Yes: ask
+ * again 9 hours later. No: check them out. No answer: check them out at exactly 9 hours, and say so. Breaks count, like in
+ * the hours OneDesk shows.
  *
- * In script properties: "work:<person>" for each open check-in (the check-in's id, time, day and place, how many times they said
- * yes, and the question if one is out), and "again:<person>" while a "Check in again" button is out.
+ * In script properties: "work:<person>" for each open check-in (its id, day and place, when their day started, how many times 9
+ * hours have gone by, and the question if one is out), and "again:<person>" while a "Check in again" button is out.
  */
 function checkOuts() {
   const lock = LockService.getScriptLock();
@@ -156,13 +157,16 @@ function scan(store, props) {
   const byPerson = {};
   punches([["day", days]]).forEach((x) => (byPerson[x.userId] = byPerson[x.userId] || []).push(x));
   Object.keys(byPerson).forEach((uid) => {
-    const last = byPerson[uid].pop();
+    const last = byPerson[uid][byPerson[uid].length - 1];
     if (last.kind !== "in" || last.at < Number(props.checkOutsFrom)) return;
     const key = "work:" + uid;
     const before = props[key] ? JSON.parse(props[key]) : {};
-    if (before.id === last.id) return;
+    if (before.id === last.id && before.start) return;
     if (before.message) editCard(before.message, "done", "You've already checked out.");
-    props[key] = JSON.stringify({ id: last.id, at: last.at, day: last.day, place: last.place, yes: 0 });
+    const start = byPerson[uid].find((x) => x.kind === "in" && x.day === last.day).at;
+    // Back after the question would have come (or after an automatic check-out): the next one is 9 hours further on.
+    const yes = Math.floor((last.at + ASK_BEFORE - start) / WORKDAY);
+    props[key] = JSON.stringify({ id: last.id, start, day: last.day, place: last.place, yes });
     store.setProperty(key, props[key]);
   });
   props.scannedAt = String(Date.now());
@@ -170,8 +174,9 @@ function scan(store, props) {
 }
 
 function watchWork(store, uid, w) {
+  if (!w.start) return; // Saved by an earlier version: the next look at the check-ins rewrites it.
   const key = "work:" + uid;
-  const due = w.at + (w.yes + 1) * WORKDAY;
+  const due = w.start + (w.yes + 1) * WORKDAY;
   if (Date.now() < due - ASK_BEFORE) return;
   const keep = (x) => store.setProperty(key, JSON.stringify(x));
 
@@ -181,7 +186,7 @@ function watchWork(store, uid, w) {
     if (!person || !person.active) return store.deleteProperty(key);
     // After an outage the time may be up already: they still get their ten minutes to answer.
     const late = Date.now() > due;
-    const line = "You checked in at " + clock(w.at) + ". If you don't answer" + (late ? " in 10 minutes" : "") + ", you'll be checked out " + (late ? "as of " : "at ") + clock(due) + ".";
+    const line = "You first checked in at " + clock(w.start) + ". If you don't answer" + (late ? " in 10 minutes" : "") + ", you'll be checked out " + (late ? "as of " : "at ") + clock(due) + ".";
     const next = clock(due + WORKDAY - ASK_BEFORE);
     const message = chatCard(person.email, "ask", "Are you still working?", line, [["Yes, still working", "stillWorking", next], ["No, check me out", "checkMeOut"]]);
     if (!message) sendEmail(person.email, "Hi " + person.displayName + ",", { subject: "Are you still working?", heading: "Are you still working?", line, button: "Answer in OneDesk", url: APP + "/updates?still=" + w.id });
@@ -189,7 +194,7 @@ function watchWork(store, uid, w) {
   }
 
   const answer = w.message ? pressed(w.message) : emailAnswer(uid, w);
-  if (answer.said === "yes") return keep({ id: w.id, at: w.at, day: w.day, place: w.place, yes: Math.max(w.yes + 1, Math.floor((Date.now() - w.at) / WORKDAY)) });
+  if (answer.said === "yes") return keep({ id: w.id, start: w.start, day: w.day, place: w.place, yes: Math.max(w.yes + 1, Math.floor((Date.now() - w.start) / WORKDAY)) });
   // They may have checked out in OneDesk while the question was out: take its buttons away.
   if (!stillIn(uid, w)) {
     if (w.message && !answer.said) editCard(w.message, "done", "You've already checked out.");
@@ -210,7 +215,7 @@ function watchWork(store, uid, w) {
   sendEmail(person.email, "Hi " + person.displayName + ",", {
     subject: "You've been checked out at " + clock(due),
     heading: "You've been checked out",
-    line: "You checked in at " + clock(w.at) + " and didn't say you were still working, so OneDesk checked you out at " + clock(due) + ". If you're still working, check in again.",
+    line: "You first checked in at " + clock(w.start) + " and didn't say you were still working, so OneDesk checked you out at " + clock(due) + ". If you're still working, check in again.",
     button: "Open OneDesk",
     url: APP + "/updates",
   });
@@ -233,7 +238,7 @@ function watchAgain(store, uid, a) {
 /** Read again just before asking or checking out: they may have done it themselves a moment ago. */
 function stillIn(uid, w) {
   const days = [];
-  for (let t = w.at; dayOf(t) <= dayOf(Date.now()) && days.length < 10; t += 24 * HOUR) days.push(dayOf(t));
+  for (let t = w.start; dayOf(t) <= dayOf(Date.now()) && days.length < 10; t += 24 * HOUR) days.push(dayOf(t));
   const last = punches([["userId", [uid]], ["day", days]]).pop();
   return !!last && last.id === w.id;
 }
