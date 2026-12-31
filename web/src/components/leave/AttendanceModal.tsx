@@ -55,7 +55,7 @@ export function AttendanceModal({ open, onClose }: { open: boolean; onClose: () 
       open={open}
       onClose={onClose}
       title="Download attendance"
-      description="One sheet per person plus the Master Sheet, in the company format. Days with no sign-in and no approved leave are left blank for you to mark."
+      description="One sheet per person plus the Master Sheet, in the company format. Days with no check-in and no approved leave are left blank for you to mark."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>

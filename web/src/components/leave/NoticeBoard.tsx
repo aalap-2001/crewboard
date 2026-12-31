@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { Megaphone, Trash2, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ImagePlus, Megaphone, Trash2, Users, X } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { upcoming } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
 import { BIRTHDAY_LEFT } from "@/lib/festivals";
 import { firstName } from "@/lib/format";
-import { NOTICE_DEFAULT_HOURS, NOTICE_MAX_DAYS, deleteNotice, isLive, postNotice, setCanAnnounce, watchNotices } from "@/lib/notices";
+import { NOTICE_DEFAULT_HOURS, NOTICE_IMAGE_ACCEPT, NOTICE_MAX_DAYS, deleteNotice, isLive, loadNoticeImage, postNotice, prepareNoticeImage, setCanAnnounce, watchNotices, type NoticeImage } from "@/lib/notices";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, NoticeDoc } from "@/lib/types";
 import { Avatar } from "../Avatar";
@@ -47,7 +47,7 @@ export function NoticeBoard({ announcements }: { announcements: AnnouncementDoc[
 
   const remove = async (n: NoticeDoc) => {
     try {
-      await deleteNotice(n.id);
+      await deleteNotice(n);
       toast("Announcement removed");
     } catch (e) {
       toast(errorMessage(e), "error");
@@ -76,7 +76,7 @@ export function NoticeBoard({ announcements }: { announcements: AnnouncementDoc[
       ) : empty ? (
         <p className="px-4 py-3 text-sm text-slate-500">Nothing right now. Announcements disappear on their own after {NOTICE_DEFAULT_HOURS} hours, or at the time the poster sets.</p>
       ) : (
-        <ul className="max-h-56 divide-y divide-slate-200/70 overflow-y-auto">
+        <ul className="max-h-[26rem] divide-y divide-slate-200/70 overflow-y-auto">
           {birthdays.map((b) => {
             const mine = b.name.trim().toLowerCase() === profile.displayName.trim().toLowerCase();
             return (
@@ -94,6 +94,7 @@ export function NoticeBoard({ announcements }: { announcements: AnnouncementDoc[
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-slate-900">{n.title}</p>
                 {n.body && <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-slate-700">{n.body}</p>}
+                {n.image && <NoticePicture notice={n} size={n.image} />}
                 <p className="mt-1 text-xs text-slate-500">{n.authorName} · until {when(n.expiresAt.toDate())}</p>
               </div>
               {(isAdmin || n.authorId === user.uid) && (
@@ -129,6 +130,41 @@ export function NoticeBoard({ announcements }: { announcements: AnnouncementDoc[
   );
 }
 
+/** The picture under an announcement. A click opens it in full. */
+function NoticePicture({ notice, size }: { notice: NoticeDoc; size: { width: number; height: number } }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let made: string | null = null;
+    loadNoticeImage(notice.id).then(
+      (b) => {
+        if (!live) return;
+        if (b) setUrl((made = URL.createObjectURL(b)));
+        else setFailed(true);
+      },
+      () => live && setFailed(true)
+    );
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [notice.id]);
+  if (failed) return <p className="mt-2 text-xs text-slate-500">The image couldn't be loaded. Refresh the page to try again.</p>;
+  return (
+    <>
+      <button type="button" aria-label={`Open the image of ${notice.title}`} disabled={!url} onClick={() => setOpen(true)} className="mt-2 block max-w-full overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200 hover:ring-brand-300">
+        {/* The size is known before the picture arrives, so the list doesn't jump. */}
+        <img src={url ?? undefined} alt="" width={size.width} height={size.height} className={url ? "h-auto max-h-60 w-auto max-w-full" : "invisible h-auto max-h-60 w-auto max-w-full"} />
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={notice.title} size="lg">
+        {open && url && <img src={url} alt={notice.title} className="mx-auto max-h-[70vh] w-auto max-w-full rounded-lg" />}
+      </Modal>
+    </>
+  );
+}
+
 function PostModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { user, profile } = useSignedIn();
   const toast = useToast();
@@ -138,10 +174,29 @@ function PostModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [until, setUntil] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [image, setImage] = useState<(NoticeImage & { url: string; name: string }) | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+
+  useEffect(() => () => void (image && URL.revokeObjectURL(image.url)), [image]);
+
+  const choose = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setPreparing(true);
+    try {
+      const pic = await prepareNoticeImage(file);
+      setImage({ ...pic, name: file.name, url: URL.createObjectURL(new Blob([pic.bytes as BlobPart], { type: pic.contentType })) });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPreparing(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
-    setTitle(""); setBody(""); setMode("24h"); setError(null);
+    setTitle(""); setBody(""); setMode("24h"); setError(null); setImage(null);
     setUntil(localInput(new Date(Date.now() + NOTICE_DEFAULT_HOURS * 3600_000)));
   }, [open]);
 
@@ -153,7 +208,7 @@ function PostModal({ open, onClose }: { open: boolean; onClose: () => void }) {
     if (expiresAt.getTime() > Date.now() + NOTICE_MAX_DAYS * 86_400_000 - 60_000) return setError(`An announcement can stay up for at most ${NOTICE_MAX_DAYS} days.`);
     setBusy(true);
     try {
-      await postNotice({ uid: user.uid, displayName: profile.displayName }, { title, body, expiresAt });
+      await postNotice({ uid: user.uid, displayName: profile.displayName }, { title, body, expiresAt, image });
       toast("Announcement posted");
       onClose();
     } catch (e) {
@@ -169,7 +224,7 @@ function PostModal({ open, onClose }: { open: boolean; onClose: () => void }) {
       onClose={onClose}
       title="Post an announcement"
       description="Everyone sees it on the Home page until it expires."
-      footer={<><Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void submit()} loading={busy}>Post</Button></>}
+      footer={<><Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void submit()} loading={busy} disabled={preparing}>Post</Button></>}
     >
       <div className="space-y-4">
         {error && <Alert>{error}</Alert>}
@@ -177,6 +232,21 @@ function PostModal({ open, onClose }: { open: boolean; onClose: () => void }) {
         <div>
           <label htmlFor="notice-body" className="mb-1.5 block text-sm font-medium text-slate-700">Message</label>
           <textarea id="notice-body" rows={4} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} className="block w-full rounded-lg border-0 bg-white px-3 py-2.5 text-sm text-slate-900 ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-inset focus:ring-brand-500" />
+        </div>
+        <div>
+          <p className="mb-1.5 text-sm font-medium text-slate-700">Image</p>
+          <input ref={picker} type="file" accept={NOTICE_IMAGE_ACCEPT} className="hidden" aria-label="Choose an image" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
+          {image ? (
+            <div className="flex items-center gap-3 rounded-lg p-2 ring-1 ring-inset ring-slate-300">
+              <img src={image.url} alt="" className="h-16 w-16 shrink-0 rounded-md bg-slate-100 object-contain" />
+              <p className="min-w-0 flex-1 truncate text-sm text-slate-700">{image.name}</p>
+              <Button size="sm" variant="secondary" loading={preparing} onClick={() => picker.current?.click()}>Change</Button>
+              <button type="button" aria-label="Remove image" onClick={() => setImage(null)} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-red-700"><X className="h-4 w-4" aria-hidden /></button>
+            </div>
+          ) : (
+            <Button size="sm" variant="secondary" icon={ImagePlus} loading={preparing} onClick={() => picker.current?.click()}>Add image</Button>
+          )}
+          <p className="mt-1 text-xs text-slate-500">PNG, JPG or JPEG.</p>
         </div>
         <SelectField label="Stays up for" value={mode} onChange={(e) => setMode(e.target.value as "24h" | "custom")}>
           <option value="24h">24 hours (default)</option>
