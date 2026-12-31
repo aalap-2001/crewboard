@@ -21,17 +21,17 @@ export function GoogleCalendarButton({ className }: { className?: string }) {
   const g = useGcal();
   const [open, setOpen] = useState(false);
   const [noIcon, setNoIcon] = useState(false);
-  const label = `Google Calendar (${!g.loaded ? "checking" : !g.connected ? "not connected" : g.ready ? "connected" : "click to connect again"})`;
-  // The usual case after an hour: one click renews the connection, without opening this window. If that fails, it opens to say why.
+  const label = `Google Calendar (${!g.loaded ? "checking" : !g.connected ? "not connected" : g.ready ? "connected" : g.renewing ? "connecting" : "click to connect again"})`;
+  // When only the person can renew the connection, one click does it without opening this window. If that fails, it opens to say why.
   const press = () => {
-    if (g.connected && !g.ready) void g.connect().then((ok) => !ok && setOpen(true));
+    if (g.connected && !g.ready && !g.renewing) void g.connect().then((ok) => !ok && setOpen(true));
     else setOpen(true);
   };
   return (
     <>
       <Button size="sm" variant="secondary" className={clsx("w-9 flex-col !gap-0.5 !px-0", className)} aria-label={label} title={label} onClick={press}>
         {noIcon ? <CalendarDays className="h-4 w-4" aria-hidden /> : <img src={ICON} alt="" className="h-[18px] w-[18px]" referrerPolicy="no-referrer" onError={() => setNoIcon(true)} />}
-        <span className={clsx("h-[3px] w-[18px] rounded-full", !g.loaded ? "bg-slate-200" : g.ready ? "bg-emerald-500" : "bg-red-500")} aria-hidden />
+        <span className={clsx("h-[3px] w-[18px] rounded-full", !g.loaded || g.renewing ? "bg-slate-200" : g.ready ? "bg-emerald-500" : "bg-red-500")} aria-hidden />
       </Button>
       <GoogleCalendarModal open={open} onClose={() => setOpen(false)} />
     </>
@@ -121,18 +121,18 @@ export function GoogleCalendarModal({ open, onClose }: { open: boolean; onClose:
           ) : (
             <div className="space-y-3">
               <p className="flex items-center gap-2 text-sm text-slate-700">
-                {g.syncing ? <><Spinner /> Syncing…</> : g.ready ? <><span className="h-2 w-2 rounded-full bg-emerald-500" /> Connected{g.lastSync ? `, last synced at ${when(g.lastSync)}` : ""}</> : <><span className="h-2 w-2 rounded-full bg-red-500" /> Connected, but Google's one-hour pass ran out. Connect again to carry on syncing.</>}
+                {g.syncing ? <><Spinner /> Syncing…</> : g.ready ? <><span className="h-2 w-2 rounded-full bg-emerald-500" /> Connected{g.lastSync ? `, last synced at ${when(g.lastSync)}` : ""}</> : g.renewing ? <><Spinner /> Connecting to Google…</> : <><span className="h-2 w-2 rounded-full bg-red-500" /> Google needs you to connect again to carry on syncing.</>}
               </p>
               <div className="flex flex-wrap gap-2">
                 {g.ready ? (
                   <Button size="sm" variant="secondary" icon={RefreshCw} loading={g.syncing} onClick={() => void g.syncNow()}>Sync now</Button>
                 ) : (
-                  <Button size="sm" loading={busy} onClick={() => void act(g.connect)}>Connect again</Button>
+                  <Button size="sm" loading={busy || g.renewing} onClick={() => void act(g.connect)}>Connect again</Button>
                 )}
                 <Button size="sm" variant="secondary" loading={busy} onClick={() => void act(async () => { await g.disconnect(false); toast("Disconnected. Events already on your calendar were kept.", "success"); })}>Disconnect</Button>
                 <Button size="sm" variant="danger" loading={busy} onClick={() => { if (window.confirm("Remove every event OneDesk added to your Google Calendar and disconnect?")) void act(async () => { await g.disconnect(true); toast("Disconnected and OneDesk's events removed from Google Calendar.", "success"); }); }}>Disconnect and remove events</Button>
               </div>
-              <p className="text-xs text-slate-500">Syncing runs while OneDesk is open. Events you delete in Google come back at the next sync unless you switch that item off.</p>
+              <p className="text-xs text-slate-500">{g.lasting ? "Stays connected in this browser until you disconnect. " : ""}Syncing runs while OneDesk is open. Events you delete in Google come back at the next sync unless you switch that item off.</p>
             </div>
           )}
 
