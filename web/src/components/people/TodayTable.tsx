@@ -111,8 +111,8 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
           const first = `${time(rec.firstIn!)}${wfh(rec.firstInPlace)}`;
           const last = rec.lastOut ? `${time(rec.lastOut)}${wfh(rec.lastOutPlace)}` : "no check-out";
           const hours = rec.lastOut ? ` \u00b7 ${formatWorked(rec.spanMs)} worked` : "";
-          const count = sessions.length > 1 ? ` \u00b7 ${sessions.length} sign-ins` : "";
-          return { user, status: sessions.every((s) => s.place === "home") ? "home" : "office", detail: `${first} \u2013 ${last}${hours}${count}` };
+          const count = sessions.length > 1 ? ` \u00b7 ${sessions.length} check-ins` : "";
+          return { user, status: sessions.every((s) => s.place === "home") ? "home" : "office", detail: `${first} \u2013 ${last}${rec.auto ? " (automatic)" : ""}${hours}${count}` };
         }
         if (leave) {
           const half = leave.halfDay ? "Half day · " : "";
@@ -128,7 +128,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         }
         if (sessions.length) {
           const last = sessions[sessions.length - 1];
-          return { user, status: "out", detail: `Checked out ${last.end ? time(last.end) : ""} · ${PLACE_LABELS[last.place]}${worked}` };
+          return { user, status: "out", detail: `Checked out ${last.end ? time(last.end) : ""}${last.auto ? " automatically" : ""} · ${PLACE_LABELS[last.place]}${worked}` };
         }
         if (wfh) return { user, status: "home", detail: isToday ? "Work from home approved · not checked in yet" : "Work from home approved · did not check in" };
         if (dayOff) return { user, status: "off", detail: dayOff };
