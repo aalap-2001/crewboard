@@ -36,10 +36,11 @@ export function thanksgiving(year: number): string {
   return iso(year, 11, firstThursday + 21);
 }
 
-/** Look ids of the US holidays that fall on a date (YYYY-MM-DD). */
+/** Look ids of the holidays on a date (YYYY-MM-DD) that need no entry in the calendar: New Year's Day and the US ones. */
 export function usThemesOn(date: string): string[] {
   const year = Number(date.slice(0, 4));
   const out: string[] = [];
+  if (date === iso(year, 1, 1)) out.push("new_year");
   if (date === goodFriday(year)) out.push("good_friday");
   if (date === iso(year, 10, 31)) out.push("halloween");
   if (date === thanksgiving(year)) out.push("thanksgiving");

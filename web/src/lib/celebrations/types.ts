@@ -89,4 +89,6 @@ export interface Occasion {
   themeIds: string[];
   title: string;
   tagline: string;
+  /** It is tomorrow: the celebration starts the day before, for people who won't be in on the day. */
+  eve?: boolean;
 }
