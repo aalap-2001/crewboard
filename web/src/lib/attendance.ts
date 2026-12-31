@@ -125,6 +125,7 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
         if (leave.halfDay) cell.remarks = "Half day";
       }
     }
+    if (rec.auto) cell.remarks = [cell.remarks, "Checked out automatically"].filter(Boolean).join("; ");
     return cell;
   });
 }

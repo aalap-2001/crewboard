@@ -26,6 +26,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { commentSnippet, diffTask } from "./activity";
+import { parseMentions } from "./mentions";
 import { ITEM_PREFIX, WORKSPACE_ID, itemTypeOf } from "./items";
 import {
   DEFAULT_COLUMNS,
@@ -317,6 +318,7 @@ export interface NewTask {
   ownerId?: string;
   assigneeIds?: string[];
   dueDate?: string | null;
+  /** People @mentioned in it are told about it. */
   description?: string;
   attachments?: Attachment[];
   /** Stories: the use cases it covers. */
@@ -356,6 +358,7 @@ export async function createTask(uid: string, t: NewTask) {
 async function commitNewTask(uid: string, t: NewTask, prefix: string, number: number, counter: ReturnType<typeof doc>) {
   const ref = doc(collection(db, "tasks"));
   const assigneeIds = (t.assigneeIds ?? []).filter((id) => t.board.memberIds.includes(id)).slice(0, 20);
+  const mentioned = parseMentions(t.description ?? "", t.board.memberIds).slice(0, 100);
   const batch = writeBatch(db);
   batch.set(ref, {
     boardId: t.board.id,
@@ -367,7 +370,7 @@ async function commitNewTask(uid: string, t: NewTask, prefix: string, number: nu
     labelIds: [],
     dueDate: t.dueDate ?? null,
     assigneeIds,
-    mentionedUserIds: [],
+    mentionedUserIds: mentioned,
     memberIds: t.board.memberIds,
     checklist: [],
     attachments: t.attachments ?? [],
@@ -396,11 +399,15 @@ async function commitNewTask(uid: string, t: NewTask, prefix: string, number: nu
       ...(t.useCases ?? []).map((u) => ({ field: "useCases" as const, action: "added" as const, text: u.title })),
     ],
   });
-  if (assigneeIds.length) {
-    addNotifications(batch, uid, { taskId: ref.id, boardId: t.board.id, taskTitle: t.title, boardName: t.board.name }, { assigned: assigneeIds, source: "task" });
-  }
+  const more = addNotifications(
+    batch,
+    uid,
+    { taskId: ref.id, boardId: t.board.id, taskTitle: t.title, boardName: t.board.name },
+    { assigned: assigneeIds, mentioned, source: "description", snippet: mentioned.length ? commentSnippet(t.description ?? "") : "" }
+  );
   batch.set(counter, { next: number + 1 });
   await batch.commit();
+  await more();
   return ref.id;
 }
 
@@ -620,6 +627,7 @@ export type TaskPatch = Partial<
 export async function updateTask(uid: string, taskId: string, patch: TaskPatch, before?: TaskDoc, boardName?: string, parentTitle?: string) {
   const batch = writeBatch(db);
   batch.update(doc(db, "tasks", taskId), { ...patch, updatedBy: uid, updatedAt: serverTimestamp() });
+  const more: (() => Promise<void>)[] = [];
   if (before) {
     const changes = diffTask(before, { ...before, ...patch } as TaskDoc).map((c) =>
       c.field === "parent" && c.to && parentTitle ? { ...c, text: parentTitle.slice(0, 200) } : c
@@ -627,17 +635,16 @@ export async function updateTask(uid: string, taskId: string, patch: TaskPatch, 
     if (changes.length) logActivity(batch, uid, taskId, { type: "updated", changes });
     // Notify people newly assigned, or newly @mentioned in the description.
     const assigned = patch.assigneeIds ? patch.assigneeIds.filter((id) => !before.assigneeIds.includes(id)) : [];
-    const mentioned =
-      patch.mentionedUserIds && patch.description !== undefined
-        ? patch.mentionedUserIds.filter((id) => !before.mentionedUserIds.includes(id))
-        : [];
+    // Compared with the old description, so someone mentioned earlier in a comment still hears about this one.
+    const already = parseMentions(before.description, before.memberIds);
+    const mentioned = patch.description !== undefined ? parseMentions(patch.description, before.memberIds).filter((id) => !already.includes(id)) : [];
     if (assigned.length || mentioned.length) {
-      addNotifications(
+      more.push(addNotifications(
         batch,
         uid,
         { taskId, boardId: before.boardId, taskTitle: patch.title ?? before.title, boardName: boardName ?? "" },
         { assigned, mentioned, source: "description", snippet: mentioned.length ? commentSnippet(patch.description ?? "") : "" }
-      );
+      ));
     }
     // Notify whoever a checklist item was just assigned to.
     if (patch.checklist) {
@@ -655,6 +662,7 @@ export async function updateTask(uid: string, taskId: string, patch: TaskPatch, 
     }
   }
   await batch.commit();
+  for (const m of more) await m();
 }
 
 /** Renumbers a column's tasks evenly when fractional positions get too close. */
@@ -764,24 +772,26 @@ export interface NotifyContext {
   boardName: string;
 }
 
+/** Most alerts saved together with the change itself. */
 const MAX_NOTIFY = 10;
 
 /**
  * Queues "assigned" / "mentioned" notifications in a batch. Never notifies the actor themself;
  * someone both assigned and mentioned gets one notification.
+ * One write can only hold so many, so run what it returns once the batch is saved: it tells everyone else (say, after @all).
  */
 function addNotifications(
   batch: WriteBatch,
   uid: string,
   ctx: NotifyContext,
   opts: { assigned?: string[]; mentioned?: string[]; source: "task" | "description" | "comment" | "checklist"; snippet?: string; commentId?: string | null }
-) {
+): () => Promise<void> {
   const assigned = new Set((opts.assigned ?? []).filter((id) => id !== uid));
   const mentioned = new Set((opts.mentioned ?? []).filter((id) => id !== uid));
-  const recipients = [...new Set([...assigned, ...mentioned])].slice(0, MAX_NOTIFY);
-  for (const r of recipients) {
+  const recipients = [...new Set([...assigned, ...mentioned])];
+  const add = (w: WriteBatch, r: string) => {
     const isAssigned = assigned.has(r);
-    batch.set(doc(collection(db, "notifications")), {
+    w.set(doc(collection(db, "notifications")), {
       recipientId: r,
       type: isAssigned ? "assigned" : "mentioned",
       alsoMentioned: isAssigned && mentioned.has(r),
@@ -795,11 +805,20 @@ function addNotifications(
       snippet: (opts.snippet ?? "").slice(0, 300),
       read: false,
       readAt: null,
-      // "pending" asks the "Send notification emails" workflow to email it; only mentions are emailed.
-      emailStatus: mentioned.has(r) ? "pending" : "skipped",
+      // "pending" asks for a Google Chat message and an email.
+      emailStatus: "pending",
       createdAt: serverTimestamp(),
     });
-  }
+  };
+  recipients.slice(0, MAX_NOTIFY).forEach((r) => add(batch, r));
+  return async () => {
+    for (let i = MAX_NOTIFY; i < recipients.length; i += MAX_NOTIFY) {
+      const w = writeBatch(db);
+      recipients.slice(i, i + MAX_NOTIFY).forEach((r) => add(w, r));
+      // The change itself is saved by now, so a missed alert must not look like a failed save.
+      await w.commit().catch(() => undefined);
+    }
+  };
 }
 
 /** People @mentioned in a comment also count as "mentioned" on the task, so it shows in their My Tasks. */
@@ -821,9 +840,10 @@ export async function addComment(uid: string, taskId: string, body: string, ment
     updatedAt: serverTimestamp(),
   });
   logActivity(batch, uid, taskId, { type: "commented", commentId: ref.id, changes: [{ field: "comment", text: commentSnippet(body) }] });
-  if (ctx) addNotifications(batch, uid, ctx, { mentioned: mentionedUserIds, source: "comment", snippet: commentSnippet(body), commentId: ref.id });
+  const more = ctx && addNotifications(batch, uid, ctx, { mentioned: mentionedUserIds, source: "comment", snippet: commentSnippet(body), commentId: ref.id });
   rememberMentions(batch, uid, taskId, mentionedUserIds);
   await batch.commit();
+  await more?.();
 }
 
 export async function editComment(
@@ -845,9 +865,10 @@ export async function editComment(
   logActivity(batch, uid, taskId, { type: "comment_edited", commentId, changes: [{ field: "comment", text: commentSnippet(body) }] });
   // Only people newly @mentioned by the edit are notified.
   const added = mentionedUserIds.filter((id) => !previouslyMentioned.includes(id));
-  if (ctx && added.length) addNotifications(batch, uid, ctx, { mentioned: added, source: "comment", snippet: commentSnippet(body), commentId });
+  const more = ctx && added.length ? addNotifications(batch, uid, ctx, { mentioned: added, source: "comment", snippet: commentSnippet(body), commentId }) : undefined;
   rememberMentions(batch, uid, taskId, added);
   await batch.commit();
+  await more?.();
 }
 
 export async function deleteComment(uid: string, taskId: string, commentId: string, body: string) {

@@ -104,10 +104,27 @@ function notify(
     snippet: (opts.snippet ?? "").slice(0, 300),
     read: false,
     readAt: null,
-    // "pending" asks the "Send notification emails" workflow to email it; only mentions are emailed.
-    emailStatus: type === "mentioned" ? "pending" : "skipped",
+    // "pending" asks for a Google Chat message and an email.
+    emailStatus: type === "fixed" ? "skipped" : "pending",
     createdAt: serverTimestamp(),
   });
+}
+
+/** Most mentions saved together with the change itself (the database limits how much it checks in one write). */
+const MAX_MENTIONS = 5;
+
+/** Tells the people @mentioned. Run what it returns once the change is saved: it tells everyone past the first few. */
+function notifyMentioned(w: Writer, uid: string, ticket: { id: string; number: number; title: string }, ids: string[], opts: Parameters<typeof notify>[5]): () => Promise<void> {
+  const people = [...new Set(ids)].filter((id) => id !== uid);
+  people.slice(0, MAX_MENTIONS).forEach((m) => notify(w, uid, ticket, m, "mentioned", opts));
+  return async () => {
+    for (let i = MAX_MENTIONS; i < people.length; i += MAX_MENTIONS) {
+      const batch = writeBatch(db);
+      people.slice(i, i + MAX_MENTIONS).forEach((m) => notify(batch, uid, ticket, m, "mentioned", opts));
+      // The change itself is saved by now, so a missed alert must not look like a failed save.
+      await batch.commit().catch(() => undefined);
+    }
+  };
 }
 
 // ---------- create ----------
@@ -125,6 +142,7 @@ export interface NewTicket {
 /** Creates a ticket with the next CB-number (a transaction keeps numbers unique). Returns its id. */
 export async function createTicket(uid: string, t: NewTicket): Promise<string> {
   const ref = doc(collection(db, "tickets"));
+  let more = async () => {};
   await runTransaction(db, async (tx) => {
     const c = await tx.get(counterRef);
     const number = c.exists() ? (c.data().next as number) : 1;
@@ -151,8 +169,9 @@ export async function createTicket(uid: string, t: NewTicket): Promise<string> {
     logTicketActivity(tx, uid, ref.id, "created", []);
     const info = { id: ref.id, number, title: t.title };
     if (t.assigneeId) notify(tx, uid, info, t.assigneeId, "assigned");
-    t.mentioned.filter((m) => m !== t.assigneeId).slice(0, 10).forEach((m) => notify(tx, uid, info, m, "mentioned", { snippet: commentSnippet(t.description) }));
+    more = notifyMentioned(tx, uid, info, t.mentioned.filter((m) => m !== t.assigneeId), { snippet: commentSnippet(t.description) });
   });
+  await more();
   return ref.id;
 }
 
@@ -166,6 +185,7 @@ export async function convertTaskToTicket(uid: string, task: TaskDoc, t: NewTick
   const ref = doc(collection(db, "tickets"));
   const taskRef = doc(db, "tasks", task.id);
   let number = 0;
+  let more = async () => {};
   await runTransaction(db, async (tx) => {
     const c = await tx.get(counterRef);
     const current = await tx.get(taskRef);
@@ -204,8 +224,9 @@ export async function convertTaskToTicket(uid: string, task: TaskDoc, t: NewTick
     });
     const info = { id: ref.id, number, title: t.title };
     if (t.assigneeId) notify(tx, uid, info, t.assigneeId, "assigned");
-    t.mentioned.filter((m) => m !== t.assigneeId).slice(0, 10).forEach((m) => notify(tx, uid, info, m, "mentioned", { snippet: commentSnippet(t.description) }));
+    more = notifyMentioned(tx, uid, info, t.mentioned.filter((m) => m !== t.assigneeId), { snippet: commentSnippet(t.description) });
   });
+  await more();
   return { id: ref.id, number };
 }
 
@@ -281,11 +302,10 @@ export async function updateTicket(uid: string, before: TicketDoc, patch: Ticket
   const info = { id: before.id, number: before.number, title: after.title };
   if (after.assigneeId && after.assigneeId !== before.assigneeId) notify(batch, uid, info, after.assigneeId, "assigned");
   if (after.status === "fixed" && before.status !== "fixed") notify(batch, uid, info, after.ownerId ?? before.reporterId, "fixed");
-  mentioned
-    .filter((m) => m !== after.assigneeId)
-    .slice(0, 10)
-    .forEach((m) => notify(batch, uid, info, m, "mentioned", { snippet: commentSnippet(after.description) }));
+  // Someone assigned in this same change is told once.
+  const more = notifyMentioned(batch, uid, info, mentioned.filter((m) => m !== after.assigneeId || after.assigneeId === before.assigneeId), { snippet: commentSnippet(after.description) });
   await batch.commit();
+  await more();
 }
 
 // ---------- comments ----------
@@ -295,8 +315,9 @@ export async function addTicketComment(uid: string, ticket: TicketDoc, body: str
   batch.set(ref, { authorId: uid, body, mentionedUserIds: mentioned.slice(0, 100), edited: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
   logTicketActivity(batch, uid, ticket.id, "commented", [{ field: "comment", text: commentSnippet(body) }], ref.id);
   const info = { id: ticket.id, number: ticket.number, title: ticket.title };
-  mentioned.slice(0, 10).forEach((m) => notify(batch, uid, info, m, "mentioned", { source: "comment", snippet: commentSnippet(body), commentId: ref.id }));
+  const more = notifyMentioned(batch, uid, info, mentioned, { source: "comment", snippet: commentSnippet(body), commentId: ref.id });
   await batch.commit();
+  await more();
 }
 
 export async function editTicketComment(uid: string, ticket: TicketDoc, comment: CommentDoc, body: string, mentioned: string[]) {
@@ -304,11 +325,9 @@ export async function editTicketComment(uid: string, ticket: TicketDoc, comment:
   batch.update(doc(db, "tickets", ticket.id, "comments", comment.id), { body, mentionedUserIds: mentioned.slice(0, 100), edited: true, updatedAt: serverTimestamp() });
   logTicketActivity(batch, uid, ticket.id, "comment_edited", [{ field: "comment", text: commentSnippet(body) }], comment.id);
   const info = { id: ticket.id, number: ticket.number, title: ticket.title };
-  mentioned
-    .filter((m) => !comment.mentionedUserIds.includes(m))
-    .slice(0, 10)
-    .forEach((m) => notify(batch, uid, info, m, "mentioned", { source: "comment", snippet: commentSnippet(body), commentId: comment.id }));
+  const more = notifyMentioned(batch, uid, info, mentioned.filter((m) => !comment.mentionedUserIds.includes(m)), { source: "comment", snippet: commentSnippet(body), commentId: comment.id });
   await batch.commit();
+  await more();
 }
 
 export async function deleteTicketComment(uid: string, ticket: TicketDoc, comment: CommentDoc) {

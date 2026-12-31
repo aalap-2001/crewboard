@@ -224,17 +224,21 @@ export function checkAttachments(files: File[]): string | null {
 
 const escapeRe = (t: string) => t.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
 
-/** Most Google Chat alerts one message can start. The database counts every lookup in one write, so this stays small. */
+/** An alert for every member of a channel (@all). It is saved once; the notification job writes to each person. */
+export const EVERYONE = "everyone";
+
+/** Most alerts for named people one message can start. The database counts every lookup in one write, so this stays small. */
 const MAX_ALERTS = 3;
 
 /**
- * Who gets a Google Chat ping for a message: the other person in a direct message, and in a channel the
+ * Who is told about a message: the other person in a direct message, and in a channel everyone for "@all", or the
  * members named as "@Full Name" (or "@FirstName" when only one member has that first name).
  */
 export function alertRecipients(uid: string, channel: ChannelDoc, text: string, people: { uid: string; displayName: string; active: boolean }[]) {
   const others = channel.memberIds.filter((id) => id !== uid);
   if (channel.kind === "dm") return others.slice(0, 1).map((id) => ({ id, mention: false }));
   const lower = text.toLowerCase();
+  if (others.length && /(^|[^\p{L}\p{N}@._-])@(all|everyone)(?![\p{L}\p{N}])/u.test(lower)) return [{ id: EVERYONE, mention: true }];
   const members = others.map((id) => people.find((p) => p.uid === id)).filter((p): p is (typeof people)[number] => !!p?.active && !!p.displayName);
   const named = (n: string) => new RegExp(`@${escapeRe(n.toLowerCase())}(?![\\p{L}\\p{N}])`, "u").test(lower);
   return members
@@ -249,7 +253,7 @@ export function alertRecipients(uid: string, channel: ChannelDoc, text: string, 
 
 /**
  * Saves a message (with any files) and moves the conversation to the top, in one write. It also leaves a short alert
- * for each person it is for; the notification job turns those into a Google Chat message, with no message text in it.
+ * for each person it is for, which becomes a Google Chat message and an email. Neither has any message text in it.
  */
 export async function sendMessage(uid: string, channel: ChannelDoc, body: string, files: File[] = [], people: { uid: string; displayName: string; active: boolean }[] = []) {
   const channelId = channel.id;

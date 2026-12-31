@@ -13,6 +13,8 @@ export interface PunchDoc {
   /** The calendar day this event belongs to. A sign-out is filed on the same day as the sign-in it ends. */
   day: string;
   at: Timestamp | null;
+  /** A check-out OneDesk made 9 hours after the check-in, because the person hadn't. */
+  auto?: boolean;
 }
 
 const col = collection(db, "punches");
@@ -54,11 +56,13 @@ export interface Session {
   place: PunchPlace;
   /** Never signed out: the person's next event was another sign-in. It is over, but nobody knows when. */
   missed?: boolean;
+  /** Checked out by OneDesk after 9 hours. */
+  auto?: boolean;
 }
 
 /**
- * Pairs each sign-in with the next sign-out. Nobody is ever signed out by the app: the last sign-in stays open until the
- * person signs out. A sign-in followed by another sign-in was never signed out, and is marked as missed.
+ * Pairs each sign-in with the next sign-out. The last sign-in stays open until the person signs out, or OneDesk does it for
+ * them after 9 hours (functions/src/attendance/autoCheckout.ts). A sign-in followed by another sign-in was never signed out, and is marked as missed.
  */
 export function sessionsOf(punches: PunchDoc[]): Session[] {
   const out: Session[] = [];
@@ -68,7 +72,10 @@ export function sessionsOf(punches: PunchDoc[]): Session[] {
       const last = out[out.length - 1];
       if (last && !last.end) last.missed = true;
       out.push({ day: p.day, start: at, end: null, place: p.place });
-    } else if (out.length && !out[out.length - 1].end) out[out.length - 1].end = at;
+    } else if (out.length && !out[out.length - 1].end) {
+      out[out.length - 1].end = at;
+      if (p.auto) out[out.length - 1].auto = true;
+    }
   }
   return out;
 }
@@ -92,6 +99,8 @@ export interface DayRecord {
   open: boolean;
   /** The day's last sign-in was never signed out, so its hours aren't known. */
   missed: boolean;
+  /** The last sign-out was made by OneDesk after 9 hours. */
+  auto: boolean;
   spanMs: number;
   sessions: Session[];
 }
@@ -106,6 +115,7 @@ export function dayRecord(sessions: Session[], now = Date.now()): DayRecord {
     lastOutPlace: last?.end ? last.place : null,
     open: !!last && last.end === null && !last.missed,
     missed: !!last?.missed,
+    auto: !!last?.auto,
     spanMs: first && !last.missed ? Math.max(0, (last.end?.getTime() ?? now) - first.start.getTime()) : 0,
     sessions,
   };
