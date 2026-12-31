@@ -131,6 +131,8 @@ export const THEMES: Theme[] = [
   T("thanksgiving", "Thanksgiving", US, [], "thanksgiving|thanksgiving day|thanksgiving holiday|turkey day|thanksgiving festival", "#78350f,#c2410c,#fed7aa,#fbbf24,#b91c1c,#a16207", "light", "cornucopia,turkey,pumpkin,leaf", "leaf", "Grateful for the harvest, our team and the good things in life.", { title: "Happy Thanksgiving!" }),
   T("christmas", "Christmas", US, [], "christmas|xmas|christmas day|merry christmas|christmas eve|christmas festival|noel|christmas holiday|x-mas|navidad", "#14532d,#991b1b,#fff,#fde047,#fca5a5,#bbf7d0", "light", "tree,bauble,gift,candycane,snowflake,star", "snow", "Wishing you peace, joy and a very happy holiday season.", { title: "Merry Christmas!" }),
 
+  // ---------- New Year's Day (1 January only, see detect.ts) ----------
+  T("new_year", "New Year", "general", [], "new year|new years|new years day|new year day|happy new year|english new year", "#1e1b4b,#7c3aed,#fde047,#fff,#38bdf8,#f472b6,#fb923c", "light", "firework,popper,star,balloons,streamers,sparkle", "spark", "Wishing you a wonderful year ahead."),
   // ---------- birthdays and the general look ----------
   T("birthday", "Birthday", "birthday", [], "birthday|happy birthday|bday|birth day", "#be185d,#7c3aed,#fde047,#38bdf8,#f472b6,#34d399,#fb923c", "light", "cake,balloons,popper,gift,streamers,star", "confetti", "Wishing you a wonderful year ahead."),
   T("festive", "General festive", "general", [], "festival|festive|celebration|general festive", "#6d28d9,#db2777,#fde047,#fff,#fb923c,#38bdf8", "light", "lantern,star,marigold,streamers", "confetti", "Wishing you and your loved ones a joyful celebration."),

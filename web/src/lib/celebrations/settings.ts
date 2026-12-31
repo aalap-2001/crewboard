@@ -1,5 +1,6 @@
 import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, type FirestoreError, type Unsubscribe } from "firebase/firestore";
 import { collection, getDocs, query, where } from "firebase/firestore";
+import { addDaysISO } from "../dates";
 import { db } from "../firebase";
 import { normalizeSettings, type AnnouncementLite } from "./detect";
 import { DEFAULT_SETTINGS, type CelebrationSettings } from "./types";
@@ -24,13 +25,13 @@ export function saveCelebrationSettings(uid: string, s: CelebrationSettings) {
   return setDoc(ref(), { ...s, updatedBy: uid, updatedAt: serverTimestamp() });
 }
 
-/** Only today's entries are read (a handful of documents), not the whole calendar. */
+/** Only today's and tomorrow's entries are read (a handful of documents), not the whole calendar. */
 export async function getAnnouncementsFor(today: string): Promise<AnnouncementLite[]> {
   const col = collection(db, "announcements");
   const month = Number(today.slice(5, 7));
   const day = Number(today.slice(8, 10));
   const [dated, birthdays] = await Promise.all([
-    getDocs(query(col, where("date", "==", today))),
+    getDocs(query(col, where("date", "in", [today, addDaysISO(today, 1)]))),
     getDocs(query(col, where("month", "==", month), where("day", "==", day))),
   ]);
   const seen = new Set<string>();
