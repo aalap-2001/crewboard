@@ -82,6 +82,21 @@
   from { transform: scaleX(1); }
   to { transform: scaleX(0); }
 }
+/* The two party poppers in the bottom corners at login (PartyPoppers.tsx): they pop up, kick with each round, then drop away. */
+@keyframes popper-pop {
+  0% { transform: translateY(120%) scale(0.7); }
+  5% { transform: none; }
+  7%, 23%, 45% { transform: translate(-7px, 8px) scale(0.93); }
+  13%, 30%, 55%, 100% { transform: none; }
+}
+@keyframes popper-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(110%); }
+}
+.popper-corner { animation: popper-pop 3.6s ease-out both; filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.3)); }
+.popper-corner.popper-out { animation: popper-out 0.5s ease-in both; }
+/* The drawing points up and to the right, so the right-hand one is mirrored. */
+.popper-right > svg { transform: scaleX(-1); }
 .cele-in { animation: cele-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .cele-out { animation: cele-out 0.5s ease-in both; }
 .cele-bar { animation: cele-bar linear both; }
