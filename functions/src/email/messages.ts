@@ -34,28 +34,41 @@ export function passwordResetEmail(p: { name: string; resetUrl: string }): Rende
   });
 }
 
-const PREFS_FOOTNOTE = "You can change which emails you get under Profile and notifications in OneDesk.";
-
 export function assignmentEmail(p: {
   name: string;
   actorName: string;
   taskTitle: string;
+  /** Empty for a ticket. */
   boardName: string;
   snippet: string;
   alsoMentioned: boolean;
-  taskUrl: string;
+  /** It is one checklist item (the snippet), not the whole task. */
+  checklist: boolean;
+  url: string;
 }): RenderedEmail {
+  const where = p.boardName ? ` on the ${p.boardName} board` : "";
+  const what = p.checklist ? `a checklist item on “${p.taskTitle}”${where}` : `to “${p.taskTitle}”${where}${p.alsoMentioned ? " and mentioned you" : ""}`;
   return renderEmail({
-    subject: `${p.actorName} assigned you: ${p.taskTitle}`,
-    preheader: `On ${p.boardName}${p.alsoMentioned ? " — and mentioned you" : ""}.`,
-    heading: "You've been assigned a task",
-    paragraphs: [
-      `Hi ${p.name},`,
-      `${p.actorName} assigned you to “${p.taskTitle}” on the ${p.boardName} board${p.alsoMentioned ? " and mentioned you" : ""}.`,
-    ],
+    subject: p.checklist ? `${p.actorName} assigned you a checklist item: ${p.taskTitle}` : `${p.actorName} assigned you: ${p.taskTitle}`,
+    preheader: p.snippet || `${p.actorName} assigned you in OneDesk.`,
+    heading: p.checklist ? "You've been assigned a checklist item" : "You've been assigned",
+    paragraphs: [`Hi ${p.name},`, `${p.actorName} assigned you ${what}.`],
     quote: p.snippet || undefined,
-    cta: { label: "View task", url: p.taskUrl },
-    footnote: PREFS_FOOTNOTE,
+    cta: { label: "Open it in OneDesk", url: p.url },
+  });
+}
+
+/** A Huddle message they haven't seen. Huddle can be private, so it never says what was written. */
+export function huddleEmail(p: { name: string; actorName: string; direct: boolean; channel: string | null; count: number; url: string }): RenderedEmail {
+  const what = p.direct
+    ? `sent you ${p.count > 1 ? `${p.count} messages` : "a message"}`
+    : `mentioned you in ${p.channel ? `#${p.channel}` : "a private channel"}${p.count > 1 ? ` (${p.count} times)` : ""}`;
+  return renderEmail({
+    subject: `${p.actorName} ${what} in OneDesk Huddle`,
+    preheader: "Open Huddle to read it and reply.",
+    heading: `${p.actorName} ${p.direct ? "sent you a message" : "mentioned you"}`,
+    paragraphs: [`Hi ${p.name},`, `${p.actorName} ${what} in OneDesk Huddle.`],
+    cta: { label: "Open Huddle", url: p.url },
   });
 }
 
@@ -135,6 +148,25 @@ export function leaveDecisionEmail(p: {
     paragraphs: [`Hi ${p.name},`, `${p.approverName} ${p.decision} your request: ${summary}.`],
     quote: p.comment || undefined,
     cta: { label: "View request", url: p.url },
+  });
+}
+
+// ---------- attendance ----------
+/** To someone who was still checked in 9 hours after checking in. */
+export function autoCheckoutEmail(p: { name: string; out: Date; url: string }): RenderedEmail {
+  const timeZone = process.env.DIGEST_TIMEZONE || "Asia/Kolkata";
+  const time = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+  const day = p.out.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone });
+  return renderEmail({
+    subject: `You didn't check out, so OneDesk checked you out at ${time(p.out)}`,
+    preheader: "You had been checked in for 9 hours.",
+    heading: "You were checked out automatically",
+    paragraphs: [
+      `Hi ${p.name},`,
+      `You hadn't checked out 9 hours after checking in, so OneDesk checked you out at ${time(p.out)} on ${day}.`,
+      "Still working? Open OneDesk and press Check-In again. If the time is wrong, tell your admin.",
+    ],
+    cta: { label: "Open OneDesk", url: p.url },
   });
 }
 
