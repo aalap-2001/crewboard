@@ -105,7 +105,7 @@ export function planDays(cycle: Cycle, uid: string, data: AttendanceData): DayCe
     } else if (punches.length) {
       cell.status = allHome ? "WFH" : "Present";
       cell.wfh = allHome ? "Yes" : "No";
-      if (leave && leave.type !== "wfh") cell.remarks = leave.halfDay ? "Half-day leave" : "Approved leave, but signed in";
+      if (leave && leave.type !== "wfh") cell.remarks = leave.halfDay ? "Half-day leave" : "Approved leave, but checked in";
     } else if (leave) {
       if (leave.type === "wfh") {
         cell.status = "WFH";

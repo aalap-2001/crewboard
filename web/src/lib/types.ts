@@ -360,6 +360,8 @@ export interface NoticeDoc extends WithId {
   authorName: string;
   createdAt: Timestamp | null;
   expiresAt: Timestamp;
+  /** Set when it has a picture; the picture itself is in notices/{id}/image/main. */
+  image?: { width: number; height: number };
 }
 
 /** A holiday closes the office; a festival is only celebrated (a banner on sign-in), so it is not counted as a day off. */
