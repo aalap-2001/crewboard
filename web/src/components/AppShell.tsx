@@ -63,7 +63,7 @@ function UserMenu() {
             </Link>
           )}
           <button role="menuitem" onClick={() => void signOut()} className={item}>
-            <LogOut className="h-4 w-4" aria-hidden /> Sign out
+            <LogOut className="h-4 w-4" aria-hidden /> Log-Out
           </button>
         </div>
       )}

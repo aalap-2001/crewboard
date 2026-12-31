@@ -15,8 +15,8 @@ import { useToast } from "./Toast";
 const LIMIT = 30;
 
 function describe(n: NotificationDoc) {
-  if (n.type === "punch_in") return "signed in \u00b7";
-  if (n.type === "punch_out") return "signed out \u00b7";
+  if (n.type === "punch_in") return "checked in \u00b7";
+  if (n.type === "punch_out") return "checked out \u00b7";
   if (n.type === "leave_request") return "asked you to approve";
   if (n.type === "leave_decision") return "updated your request:";
   if (n.type === "leave_cancel") return "sent you a request update:";
