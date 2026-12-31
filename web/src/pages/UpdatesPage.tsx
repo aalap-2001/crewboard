@@ -348,7 +348,7 @@ export function UpdatesPage() {
         open={!!asked}
         onClose={() => setAsked(null)}
         title="Are you still working?"
-        description={mySession ? `You checked in at ${timeOf(mySession.start)}. If you don't answer, you'll be checked out 9 hours after that.` : "You're already checked out. If you're still working, check in again."}
+        description={mySession ? "If you don't answer, you'll be checked out 9 hours after your first check-in of the day." : "You're already checked out. If you're still working, check in again."}
         footer={
           mySession ? (
             <>
