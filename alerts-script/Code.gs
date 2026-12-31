@@ -1,17 +1,19 @@
 /**
- * OneDesk alerts: a Google Apps Script in the company's Google Workspace. It emails people, and posts to Google Chat, the
- * moment something happens in OneDesk. How to set it up: docs/instant-alerts.md
+ * OneDesk alerts: a Google Apps Script in the company's Google Workspace. It tells people the
+ * moment something happens in OneDesk: by email, and in a private Google Chat from the OneDesk app. How to set it up: docs/instant-alerts.md
  *
  *  - OneDesk calls doPost() right after someone creates a notification. The call carries nothing and is only a nudge:
  *    the script looks in the database for what is waiting, so a stranger calling it can't make it send anything.
  *  - A timer runs sendAlerts() every minute for anything that didn't nudge.
  *
- * Script property GOOGLE_CHAT_WEBHOOK (optional, typed in by hand, never in this file): the Chat space to post in.
+ * Alerts are personal, so they are never posted in a shared Chat space, where everyone would read everyone's.
+ * Someone who hasn't added the OneDesk app in Google Chat gets the email only.
  */
 const DB = "projects/crewboard-42ded/databases/(default)/documents";
 const API = "https://firestore.googleapis.com/v1/" + DB;
 const APP = "https://onedesk.kairosccl.ai";
 const MAX_AGE = 3 * 24 * 60 * 60 * 1000; // After a long outage, don't surprise people with old news.
+const CHAT_APP = "onedesk-chat@crewboard-42ded.iam.gserviceaccount.com"; // The OneDesk app in Google Chat. It has no key and no other access.
 const EVERYONE = "everyone"; // The recipient of an @all in a Huddle channel.
 
 function doPost() {
@@ -52,7 +54,7 @@ function sendAlerts() {
     const fresh = waiting.filter((n) => Date.now() - n.at < MAX_AGE);
     save(waiting.filter((n) => !fresh.includes(n)).map((n) => [n, { emailStatus: "skipped" }]));
     const people = get(fresh.flatMap((n) => ["users/" + n.recipientId, "users/" + n.actorId]));
-    const counts = { emails: 0, chat: 0, nothing: 0 };
+    const counts = { emails: 0, chats: 0, nothing: 0 };
 
     // Several Huddle messages from one person are told as one; the newest speaks for the others.
     const bursts = {};
@@ -60,7 +62,6 @@ function sendAlerts() {
       const key = n.type === "huddle" ? [n.recipientId, n.actorId, n.taskId, n.alsoMentioned].join() : n.id;
       (bursts[key] = bursts[key] || []).push(n);
     });
-    const posts = {};
     const cache = CacheService.getScriptCache();
     Object.values(bursts).forEach((list) => {
       list.sort((a, b) => b.at - a.at);
@@ -78,22 +79,10 @@ function sendAlerts() {
       if (news && !seen && wants(to, n)) {
         result = sendEmail(to.email, "Hi " + to.displayName + ",", news) ? "sent" : "failed";
         counts.emails++;
-      } else counts.nothing++;
+      } else if (!news || seen) counts.nothing++;
       // Written down straight away, one by one: a later problem can't send this one again.
       save(list.map((x, i) => [x, { emailStatus: i ? "skipped" : result }]));
-      // One comment that mentions four people is one Chat post that tags all four.
-      if (news && !seen && list.some((x) => !x.chatStatus)) {
-        const key = JSON.stringify([news.chat, n.at]);
-        const p = (posts[key] = posts[key] || { text: news.chat, tags: [], notes: [] });
-        p.tags.push("<users/" + to.email + ">");
-        p.notes.push(...list.filter((x) => !x.chatStatus));
-      }
-    });
-    Object.values(posts).forEach((p) => {
-      const ok = postToChat(p.tags.join(" ") + " " + p.text);
-      if (ok === null) return;
-      save(p.notes.map((x) => [x, { chatStatus: ok ? "sent" : "failed" }]));
-      if (ok) counts.chat++;
+      if (news && !seen && sendChat(to.email, news)) counts.chats++;
     });
     console.log(JSON.stringify(counts));
   } catch (e) {
@@ -104,16 +93,10 @@ function sendAlerts() {
   }
 }
 
-/** An @all in a Huddle channel is saved once. Post it to Chat once (public channels only: a list of names would show who is in a private one) and make an alert for each member. */
+/** An @all in a Huddle channel is saved once. Make an alert for each member. */
 function spreadToEveryone(n) {
   const channel = get(["channels/" + n.taskId])["channels/" + n.taskId];
   const members = channel && channel.kind === "channel" && channel.memberIds.includes(n.actorId) ? channel.memberIds.filter((id) => id !== n.actorId) : [];
-  if (members.length && n.boardName === "public" && !n.chatStatus) {
-    const people = get([n.actorId].concat(members).map((id) => "users/" + id));
-    const tags = members.map((id) => people["users/" + id]).filter((u) => u && u.active).map((u) => "<users/" + u.email + ">");
-    const who = (people["users/" + n.actorId] || {}).displayName || "A teammate";
-    postToChat(tags.join(" ") + " *" + clean(who, 60) + "* mentioned everyone in *#" + clean(n.taskTitle, 40) + "* in OneDesk Huddle.\n" + APP + "/huddle");
-  }
   const writes = members.map((id) => ({
     update: { name: DB + "/notifications/" + n.id + "_" + id, fields: Object.assign({}, n.raw, { recipientId: { stringValue: id }, chatStatus: { stringValue: "skipped" } }) },
   }));
@@ -121,14 +104,13 @@ function spreadToEveryone(n) {
 }
 
 // ---------- what to say ----------
-/** { subject, heading, line, quote, button, url, chat } for a notification, or null when there is nothing to tell. */
+/** { subject, heading, line, quote, button, url } for a notification, or null when there is nothing to tell. */
 function describe(n, actor, count) {
-  const who = "*" + clean(actor, 60) + "*";
   if (n.type === "huddle") {
     // Huddle can be private: never what was written, and never the name of a private channel.
     const channel = n.boardName === "public" && n.taskTitle ? "#" + n.taskTitle : "a private channel";
     const what = n.alsoMentioned ? "mentioned you in " + channel + (count > 1 ? " (" + count + " times)" : "") : "sent you " + (count > 1 ? count + " messages" : "a message");
-    return { subject: actor + " " + what + " in OneDesk Huddle", heading: actor + (n.alsoMentioned ? " mentioned you" : " sent you a message"), line: actor + " " + what + " in OneDesk Huddle.", button: "Open Huddle", url: APP + "/huddle", chat: who + " " + clean(what) + " in OneDesk Huddle.\n" + APP + "/huddle" };
+    return { subject: actor + " " + what + " in OneDesk Huddle", heading: actor + (n.alsoMentioned ? " mentioned you" : " sent you a message"), line: actor + " " + what + " in OneDesk Huddle.", button: "Open Huddle", url: APP + "/huddle" };
   }
   if (n.type === "mentioned" || n.type === "assigned") {
     const url = APP + (n.ticketId ? "/tickets/" + n.ticketId : "/boards/" + n.boardId + "/tasks/" + n.taskId);
@@ -137,7 +119,7 @@ function describe(n, actor, count) {
       n.type === "mentioned" ? (n.commentId ? "mentioned you in a comment on" : "mentioned you in")
       : n.source === "checklist" ? "assigned you a checklist item on"
       : n.alsoMentioned ? "assigned you and mentioned you in" : "assigned you to";
-    return { subject: actor + " " + what + " " + n.taskTitle, heading: actor + (n.type === "mentioned" ? " mentioned you" : " assigned you"), line: actor + " " + what + " “" + n.taskTitle + "”" + (board ? " on the " + board + " board" : "") + ".", quote: n.snippet, button: "Open it in OneDesk", url, chat: who + " " + what + " *" + clean(n.taskTitle, 120) + "*" + (board ? " (" + clean(board, 60) + ")" : "") + (n.snippet ? "\n> " + clean(n.snippet) : "") + "\n" + url };
+    return { subject: actor + " " + what + " " + n.taskTitle, heading: actor + (n.type === "mentioned" ? " mentioned you" : " assigned you"), line: actor + " " + what + " “" + n.taskTitle + "”" + (board ? " on the " + board + " board" : "") + ".", quote: n.snippet, button: "Open it in OneDesk", url };
   }
   if ((n.type === "leave_request" || n.type === "leave_decision") && n.leaveId) {
     // The request itself, not the text the browser put in the notification.
@@ -149,9 +131,9 @@ function describe(n, actor, count) {
     const dates = day(l.startDate) + (l.startDate === l.endDate ? "" : " to " + day(l.endDate));
     const kind = ({ casual: "Casual leave", sick: "Sick leave", unpaid: "LOP (loss of pay)", other: "Other leave", wfh: "Work from home", optional: "Optional holiday" }[l.type] || "Leave") + (l.halfDay ? " (half day)" : "");
     const url = APP + "/updates";
-    if (n.type === "leave_request") return { subject: actor + " asked for approval: " + kind + ", " + dates, heading: "A request needs your approval", line: actor + " asked you to approve: " + kind + ", " + dates + ".", quote: info.reason, button: "Review request", url, chat: who + " asked for leave: " + dates + " (" + clean(kind, 40) + "). It is waiting for your decision.\n" + url };
+    if (n.type === "leave_request") return { subject: actor + " asked for approval: " + kind + ", " + dates, heading: "A request needs your approval", line: actor + " asked you to approve: " + kind + ", " + dates + ".", quote: info.reason, button: "Review request", url };
     const comment = l.status === "cancelled" ? "" : info.decisionComment;
-    return { subject: "Your request was " + l.status + ": " + kind + ", " + dates, heading: "Your request was " + l.status, line: actor + " " + l.status + " your request: " + kind + ", " + dates + ".", quote: comment, button: "View request", url, chat: who + " " + clean(l.status, 20) + " your leave request for " + dates + ".\n" + url };
+    return { subject: "Your request was " + l.status + ": " + kind + ", " + dates, heading: "Your request was " + l.status, line: actor + " " + l.status + " your request: " + kind + ", " + dates + ".", quote: comment, button: "View request", url };
   }
   return null;
 }
@@ -193,23 +175,64 @@ function sendEmail(to, hello, m) {
   }
 }
 
-/** True when it was posted, false when Google refused it, null when no Chat space is set up. */
-function postToChat(text) {
-  const url = (PropertiesService.getScriptProperties().getProperty("GOOGLE_CHAT_WEBHOOK") || "").trim();
-  if (url.indexOf("https://chat.googleapis.com/v1/spaces/") !== 0) return null;
-  let code = 0;
-  for (let i = 0; i < 3 && (code === 0 || code === 429 || code >= 500); i++) {
-    if (i) Utilities.sleep(2000 * i);
-    code = UrlFetchApp.fetch(url, { method: "post", contentType: "application/json; charset=UTF-8", payload: JSON.stringify({ text }), muteHttpExceptions: true }).getResponseCode();
+/** A private Google Chat message from the OneDesk app. False when that person hasn't added the app, or Chat has a problem: they still have the email. */
+function sendChat(email, m) {
+  try {
+    const space = privateChat(email);
+    if (!space) return false;
+    const text = "**" + clean(m.line) + "**" + (m.quote ? "\n\n> " + clean(m.quote) : "") + "\n\n[" + m.button + "](" + m.url + ")";
+    const r = chatApi("post", space + "/messages", { text });
+    if (r.code === 200) return true;
+    // They removed the app: look for the chat again next time.
+    if (r.code === 403 || r.code === 404) PropertiesService.getScriptProperties().deleteProperty("chat:" + email);
+    console.error("Google Chat said " + r.code + ": " + r.body.slice(0, 200));
+  } catch (e) {
+    console.error("Google Chat: " + e);
   }
-  if (code >= 300) console.error("Google Chat said " + code);
-  return code < 300;
+  return false;
 }
 
-/** Text that came from a person, made safe to paste into a Chat message. */
-function clean(text, max) {
-  const t = String(text || "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
-  return t.length > (max || 200) ? t.slice(0, (max || 200) - 1).trimEnd() + "…" : t;
+/** The private chat between the OneDesk app and this person, or "" if they haven't added the app. */
+function privateChat(email) {
+  const props = PropertiesService.getScriptProperties();
+  const known = props.getProperty("chat:" + email);
+  if (known) return known;
+  // An app has to ask for people by number, not by email address. The company directory knows the numbers.
+  let id = props.getProperty("id:" + email);
+  if (!id) {
+    const found = google("get", "https://people.googleapis.com/v1/people:searchDirectoryPeople?readMask=emailAddresses&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&query=" + encodeURIComponent(email));
+    if (found.code !== 200) throw new Error("the directory said " + found.code + ": " + found.body.slice(0, 200));
+    const same = (p) => (p.emailAddresses || []).some((a) => String(a.value).toLowerCase() === email.toLowerCase());
+    const person = (JSON.parse(found.body).people || []).find(same);
+    if (!person) return "";
+    id = person.resourceName.split("/").pop();
+    props.setProperty("id:" + email, id);
+  }
+  const r = chatApi("get", "spaces:findDirectMessage?name=users/" + id);
+  if (r.code === 404) return "";
+  if (r.code !== 200) throw new Error("finding a chat gave " + r.code + ": " + r.body.slice(0, 200));
+  const name = JSON.parse(r.body).name;
+  props.setProperty("chat:" + email, name);
+  return name;
+}
+
+/** A call to Google Chat as the OneDesk app, with a pass that Google makes on the spot and that ends by itself. */
+function chatApi(method, path, body) {
+  const cache = CacheService.getScriptCache();
+  let pass = cache.get("chatPass");
+  if (!pass) {
+    const r = google("post", "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/" + CHAT_APP + ":generateAccessToken", { scope: ["https://www.googleapis.com/auth/chat.bot"], lifetime: "3600s" });
+    if (r.code !== 200) throw new Error("no pass for the app, " + r.code + ": " + r.body.slice(0, 200));
+    pass = JSON.parse(r.body).accessToken;
+    cache.put("chatPass", pass, 3000);
+  }
+  return google(method, "https://chat.googleapis.com/v1/" + path, body, pass);
+}
+
+/** Text that came from a person, made safe to paste into a Chat message (which is Markdown). */
+function clean(text) {
+  const t = String(text || "").replace(/[<>*`~[\]]/g, "").replace(/\s+/g, " ").trim();
+  return t.length > 300 ? t.slice(0, 299).trimEnd() + "…" : t;
 }
 
 function day(iso) {
@@ -218,9 +241,16 @@ function day(iso) {
 
 // ---------- the database ----------
 function call(url, body) {
-  const r = UrlFetchApp.fetch(url, { method: "post", contentType: "application/json", headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken(), "x-goog-user-project": "crewboard-42ded" }, payload: JSON.stringify(body), muteHttpExceptions: true });
-  if (r.getResponseCode() !== 200) throw new Error("Database " + r.getResponseCode() + ": " + r.getContentText().slice(0, 300));
-  return JSON.parse(r.getContentText());
+  const r = google("post", url, body);
+  if (r.code !== 200) throw new Error("Database " + r.code + ": " + r.body.slice(0, 300));
+  return JSON.parse(r.body);
+}
+
+/** A call to a Google service, as the person who set this script up unless another pass is given. */
+function google(method, url, body, pass) {
+  const headers = pass ? { Authorization: "Bearer " + pass } : { Authorization: "Bearer " + ScriptApp.getOAuthToken(), "x-goog-user-project": "crewboard-42ded" };
+  const r = UrlFetchApp.fetch(url, Object.assign({ method, headers, muteHttpExceptions: true }, body ? { contentType: "application/json", payload: JSON.stringify(body) } : {}));
+  return { code: r.getResponseCode(), body: r.getContentText() };
 }
 
 function value(v) {
