@@ -1,3 +1,4 @@
+import { addDaysISO } from "../dates";
 import { matchThemes, nameKey } from "./names";
 import { FALLBACK_THEME, themeById } from "./themes";
 import type { CalendarChoice, CelebrationPerson, CelebrationSettings, Occasion } from "./types";
@@ -91,10 +92,11 @@ const titleCase = (name: string) => {
 };
 
 /**
- * What should be celebrated for this person today.
- * `announcements` are the entries on today's date (festivals and holidays) and today's birthdays.
- * Order: the person's own birthday, then the calendar they follow first, then the other. At most three,
- * so the banner never turns into clutter.
+ * What should be celebrated for this person today: today's festivals, and tomorrow's as well, so people who won't be in on
+ * the day still get them. A birthday is only ever on its own day.
+ * `announcements` are the entries on today's and tomorrow's dates (festivals and holidays) and today's birthdays.
+ * Order: the person's own birthday, then what is today, then what is tomorrow, each with the calendar they follow first.
+ * At most three, so the banner never turns into clutter.
  */
 export function detectOccasions(input: {
   today: string;
@@ -115,8 +117,6 @@ export function detectOccasions(input: {
     group === "us" ? settings.calendars.us && prefs.calendar !== "india" : group === "india" ? settings.calendars.india && prefs.calendar !== "us" : true;
 
   const birthday: Occasion[] = [];
-  const india: Occasion[] = [];
-  const us: Occasion[] = [];
   const seen = new Set<string>();
 
   if (settings.birthdays && !off.has("birthday")) {
@@ -132,36 +132,54 @@ export function detectOccasions(input: {
     }
   }
 
-  for (const a of announcements) {
-    if ((a.kind !== "festival" && a.kind !== "holiday") || a.date !== today) continue;
-    const chosen = settings.lookOverrides[nameKey(a.name)];
-    const matches = chosen && themeById(chosen) ? [themeById(chosen)!] : matchThemes(a.name).map((m) => m.theme);
-    // Office holidays with no special look (such as a company day) get no animation; an unmatched festival gets the general festive look.
-    const themes = matches.length ? matches : a.kind === "festival" ? [FALLBACK_THEME] : [];
-    const usable = themes.filter((t) => !off.has(t.id) && groupOk(t.group) && regionOk(t.regions));
-    if (!usable.length) continue;
-    const key = usable.map((t) => t.id).sort().join("+");
-    if (seen.has(key) || usable.every((t) => seen.has(t.id))) continue;
-    usable.forEach((t) => seen.add(t.id));
-    seen.add(key);
-    const primary = usable[0];
-    const occasion: Occasion = {
-      key,
-      kind: primary.group === "us" ? "us" : primary.group === "india" ? "india" : "general",
-      themeIds: usable.map((t) => t.id),
-      title: primary.title ?? `Happy ${titleCase(a.name)}!`,
-      tagline: primary.tagline,
-    };
-    (occasion.kind === "us" ? us : india).push(occasion);
-  }
+  // Tomorrow's: "Happy Diwali in advance!", unless the look has its own quiet heading.
+  const inAdvance = (o: Occasion, name: string): Occasion => ({
+    ...o,
+    eve: true,
+    title: /^happy .*!$/i.test(o.title) ? o.title.replace(/!$/, " in advance!") : o.title,
+    tagline: `${name} is tomorrow. ${o.tagline}`,
+  });
 
-  for (const id of usThemesOn(today)) {
-    const t = themeById(id);
-    if (!t || seen.has(id) || off.has(id) || !groupOk(t.group)) continue;
-    seen.add(id);
-    us.push({ key: id, kind: "us", themeIds: [id], title: t.title ?? `Happy ${t.name}!`, tagline: t.tagline });
-  }
+  const on = (date: string, eve: boolean) => {
+    const india: Occasion[] = [];
+    const us: Occasion[] = [];
+    const add = (list: Occasion[], o: Occasion, name: string) => list.push(eve ? inAdvance(o, name) : o);
 
-  const ordered = prefs.calendar === "us" ? [...birthday, ...us, ...india] : [...birthday, ...india, ...us];
+    for (const a of announcements) {
+      if ((a.kind !== "festival" && a.kind !== "holiday") || a.date !== date) continue;
+      const chosen = settings.lookOverrides[nameKey(a.name)];
+      const matches = chosen && themeById(chosen) ? [themeById(chosen)!] : matchThemes(a.name).map((m) => m.theme);
+      // Many calendars have a new year; the fireworks look is for 1 January.
+      const known = matches.filter((t) => t.id !== "new_year" || date.endsWith("-01-01"));
+      // Office holidays with no special look (such as a company day) get no animation; an unmatched festival gets the general festive look.
+      const themes = known.length ? known : a.kind === "festival" ? [FALLBACK_THEME] : [];
+      const usable = themes.filter((t) => !off.has(t.id) && groupOk(t.group) && regionOk(t.regions));
+      if (!usable.length) continue;
+      const key = usable.map((t) => t.id).sort().join("+");
+      // Also skips tomorrow's entry when it is another day of what is already being celebrated today.
+      if (seen.has(key) || usable.every((t) => seen.has(t.id))) continue;
+      usable.forEach((t) => seen.add(t.id));
+      seen.add(key);
+      const primary = usable[0];
+      const occasion: Occasion = {
+        key,
+        kind: primary.group === "us" ? "us" : primary.group === "india" ? "india" : "general",
+        themeIds: usable.map((t) => t.id),
+        title: primary.title ?? (primary.id === "new_year" ? "Happy New Year!" : `Happy ${titleCase(a.name)}!`),
+        tagline: primary.tagline,
+      };
+      add(occasion.kind === "us" ? us : india, occasion, titleCase(a.name));
+    }
+
+    for (const id of usThemesOn(date)) {
+      const t = themeById(id);
+      if (!t || seen.has(id) || off.has(id) || !groupOk(t.group)) continue;
+      seen.add(id);
+      add(us, { key: id, kind: t.group === "us" ? "us" : "general", themeIds: [id], title: t.title ?? `Happy ${t.name}!`, tagline: t.tagline }, t.id === "new_year" ? "New Year's Day" : t.name);
+    }
+    return prefs.calendar === "us" ? [...us, ...india] : [...india, ...us];
+  };
+
+  const ordered = [...birthday, ...on(today, false), ...on(addDaysISO(today, 1), true)];
   return ordered.slice(0, MAX_OCCASIONS);
 }

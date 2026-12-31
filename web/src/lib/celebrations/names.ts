@@ -158,6 +158,8 @@ export function sameOccasion(a: string, b: string): boolean {
   // Holidays that go by two quite different names.
   const plain = (s: string) => s.replace(/\bmay\s*day\b|\bworkers['’]?s?\s*day\b/i, "Labour Day").replace(/\bx-?mas\b/i, "Christmas");
   [a, b] = [plain(a), plain(b)];
+  // "New Year's Eve" is not "New Year's Day".
+  if (/\beve\b/i.test(a) !== /\beve\b/i.test(b)) return false;
   const [x, y] = [nameKey(a), nameKey(b)];
   if (!x || !y) return false;
   if (x === y) return true;
