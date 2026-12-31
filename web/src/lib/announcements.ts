@@ -248,7 +248,7 @@ const weekdayOf = (iso: string) => WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCD
 /** A short greeting for a festival or holiday, used as its note when the sheet has none. */
 export function wishFor(name: string): string {
   const best = matchThemes(name)[0];
-  if (best && best.confidence >= 0.8) {
+  if (best && best.confidence >= 0.8 && best.theme.id !== "new_year") {
     const t = best.theme;
     return /happy|wish|greet/i.test(t.tagline) ? t.tagline : `${t.title ?? `Happy ${t.name}!`} ${t.tagline}`.slice(0, 200);
   }
