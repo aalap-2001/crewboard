@@ -113,7 +113,7 @@ export function CelebrationAdmin({ open, onClose, announcements }: { open: boole
       onClose={onClose}
       size="lg"
       title="Celebrations"
-      description="The banner people see once when they sign in on a birthday, festival or holiday. Changes apply from the next sign-in."
+      description="The banner people see once when they log in on a birthday, festival or holiday. Changes apply from the next login."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
