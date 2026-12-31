@@ -5,7 +5,7 @@ import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { todayISO } from "@/lib/dates";
 import { relativeTime } from "@/lib/format";
-import { approversOf, askToCancelLeave, cancelApprovedLeave, decideLeave, formatDays, formatRange, leaveDays, requestName, watchLeaveDetails, withdrawLeave } from "@/lib/leave";
+import { approversOf, askToCancelLeave, cancelApprovedLeave, decideLeave, formatDays, formatRange, isRegularize, leaveDays, requestName, watchLeaveDetails, withdrawLeave, workedHours } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import { LEAVE_STATUS_LABELS, type LeaveDetails, type LeaveDoc, type LeaveStatus } from "@/lib/types";
 import { Avatar } from "../Avatar";
@@ -61,6 +61,7 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
     }
   };
 
+  const fix = isRegularize(leave);
   const days = leaveDays(leave.startDate, leave.endDate, leave.halfDay, holidays);
   const over = leave.endDate < todayISO();
   // Once any of its days has passed, the person on leave can no longer cancel it (firestore.rules checks this too).
@@ -72,9 +73,15 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
       <Avatar name={name} url={applicant?.avatarUrl} seed={leave.applicantId} size="md" />
       <div className="min-w-0 flex-1">
         <p className="text-sm text-slate-800">
-          <strong className="font-semibold text-slate-900">{isApplicant ? "You" : name}</strong> requested{" "}
-          <strong className="font-semibold text-slate-900">{formatDays(days)}</strong> of {requestName(leave.type).toLowerCase()}
-          {leave.halfDay ? " (half day)" : ""}
+          <strong className="font-semibold text-slate-900">{isApplicant ? "You" : name}</strong>{" "}
+          {fix ? (
+            <>asked to regularize attendance: <strong className="font-semibold text-slate-900">{workedHours(leave)}</strong> · {leave.place === "home" ? "Work from home" : "Office"}</>
+          ) : (
+            <>
+              requested <strong className="font-semibold text-slate-900">{formatDays(days)}</strong> of {requestName(leave.type).toLowerCase()}
+              {leave.halfDay ? " (half day)" : ""}
+            </>
+          )}
         </p>
         <p className="mt-0.5 text-sm text-slate-600">
           {formatRange(leave.startDate, leave.endDate)}
@@ -119,9 +126,9 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
                 size="sm"
                 variant={deciding === "declined" ? "danger" : "primary"}
                 loading={busy}
-                onClick={() => void run(() => decideLeave(user.uid, leave, deciding, comment), deciding === "approved" ? "Leave approved." : "Leave declined.")}
+                onClick={() => void run(() => decideLeave(user.uid, leave, deciding, comment), deciding === "approved" ? `${fix ? "Attendance" : "Leave"} approved.` : fix ? "Request declined." : "Leave declined.")}
               >
-                {deciding === "approved" ? "Approve leave" : "Decline leave"}
+                {deciding === "approved" ? (fix ? "Approve" : "Approve leave") : fix ? "Decline" : "Decline leave"}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setDeciding(null)}>Back</Button>
             </div>
@@ -139,17 +146,17 @@ export function LeaveRow({ leave, holidays, actions = true }: { leave: LeaveDoc;
                 Withdraw request
               </Button>
             )}
-            {isApplicant && leave.status === "approved" && !leave.cancelRequested && !started && (
+            {isApplicant && leave.status === "approved" && !leave.cancelRequested && !started && !fix && (
               <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => askToCancelLeave(user.uid, leave), "Your approvers have been asked to cancel it.")}>
                 Ask to cancel
               </Button>
             )}
-            {(isApprover || role === "admin") && leave.status === "approved" && !over && !(isApplicant && started) && (
-              <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => cancelApprovedLeave(user.uid, leave), "Leave cancelled.")}>
-                Cancel this leave
+            {(isApprover || role === "admin") && leave.status === "approved" && (fix ? !isApplicant : !over && !(isApplicant && started)) && (
+              <Button size="sm" variant="secondary" loading={busy} onClick={() => void run(() => cancelApprovedLeave(user.uid, leave), fix ? "Approval undone." : "Leave cancelled.")}>
+                {fix ? "Undo approval" : "Cancel this leave"}
               </Button>
             )}
-            {isApplicant && leave.status === "approved" && started && !over && (
+            {isApplicant && leave.status === "approved" && started && !over && !fix && (
               <p className="text-xs text-slate-500">This leave has started, so you can't cancel it. Your approvers still can.</p>
             )}
           </div>
@@ -165,7 +172,7 @@ const PAGE = 20;
 /** `actionsElsewhere` lists requests whose buttons are already shown in the "Waiting for you" card. */
 export function LeaveFeed({ leaves, holidays, actionsElsewhere }: { leaves: LeaveDoc[]; holidays: Set<string>; actionsElsewhere?: Set<string> }) {
   const [max, setMax] = useState(PAGE);
-  if (!leaves.length) return <p className="px-4 py-8 text-center text-sm text-slate-500">No leave requests yet.</p>;
+  if (!leaves.length) return <p className="px-4 py-8 text-center text-sm text-slate-500">No requests yet.</p>;
   return (
     <>
       <ul className="divide-y divide-slate-200/70">

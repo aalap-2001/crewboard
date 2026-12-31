@@ -9,13 +9,12 @@ import { LEAVE_TYPE_LABELS, type AnnouncementDoc, type LeaveDoc, type LeaveType 
 import { DateButton } from "../DateButton";
 import { Modal } from "../Modal";
 import { useToast } from "../Toast";
-import { Avatar } from "../Avatar";
+import { ApproverPicker } from "./ApproverPicker";
 import { Alert, Button, RequiredMark, SelectField, Switch } from "../ui";
 
 const dateCls =
   "h-10 rounded-lg bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400";
 
-const MAX_APPROVERS = 8;
 /** The types people can ask for. Older requests may also be sick or other leave, and those still show as they were. */
 const LEAVE_KINDS: LeaveType[] = ["casual", "unpaid"];
 
@@ -36,7 +35,7 @@ export function ApplyLeaveModal({
   today: string;
 }) {
   const { user } = useSignedIn();
-  const { users } = useUsers();
+  const { byId } = useUsers();
   const toast = useToast();
   const [kind, setKind] = useState<"leave" | "wfh" | "optional">("leave");
   const [type, setType] = useState<LeaveType>("casual");
@@ -62,11 +61,6 @@ export function ApplyLeaveModal({
     setError(null);
   }, [open]);
 
-  // Anyone active except yourself can approve.
-  const approvers = useMemo(
-    () => (users ?? []).filter((u) => u.active && u.uid !== user.uid).sort((a, b) => a.displayName.localeCompare(b.displayName)),
-    [users, user.uid]
-  );
   const wfh = kind === "wfh";
   const optional = kind === "optional";
   // Optional holidays still to come, minus any year in which this person already has theirs (waiting or approved).
@@ -79,8 +73,6 @@ export function ApplyLeaveModal({
   );
   const thisYearTaken = optionalHolidayTaken(leaves, user.uid, Number(today.slice(0, 4)));
   const chosen = choices.find((a) => a.id === optionalId) ?? null;
-  const toggleApprover = (uid: string) =>
-    setApproverIds((cur) => (cur.includes(uid) ? cur.filter((x) => x !== uid) : cur.length >= MAX_APPROVERS ? cur : [...cur, uid]));
   const sameDay = !!start && start === end;
   const days = start && end && end >= start ? leaveDays(start, end, sameDay && half, holidays) : null;
 
@@ -92,7 +84,7 @@ export function ApplyLeaveModal({
       setBusy(true);
       try {
         await applyForLeave(user.uid, { approverIds, type: "optional", startDate: chosen.date, endDate: chosen.date, halfDay: false, reason });
-        const names = approverIds.map((id) => approvers.find((a) => a.uid === id)?.displayName.split(" ")[0] ?? "").filter(Boolean);
+        const names = approverIds.map((id) => byId.get(id)?.displayName.split(" ")[0] ?? "").filter(Boolean);
         toast(`Optional holiday request sent to ${names.join(", ") || "your approvers"}.`, "success");
         onClose();
       } catch (e) {
@@ -109,7 +101,7 @@ export function ApplyLeaveModal({
     setBusy(true);
     try {
       await applyForLeave(user.uid, { approverIds, type: wfh ? "wfh" : type, startDate: start, endDate: end, halfDay: sameDay && half, reason });
-      const names = approverIds.map((id) => approvers.find((a) => a.uid === id)?.displayName.split(" ")[0] ?? "").filter(Boolean);
+      const names = approverIds.map((id) => byId.get(id)?.displayName.split(" ")[0] ?? "").filter(Boolean);
       toast(`${wfh ? "Work from home" : "Leave"} request sent to ${names.join(", ") || "your approvers"}.`, "success");
       onClose();
     } catch (e) {
@@ -123,7 +115,7 @@ export function ApplyLeaveModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="New request"
+      title="Apply for leave or work from home"
       description="The people you choose are asked to approve it, and any one of them can say yes. Only you, the people you choose and admins can see this request, the reason and what is decided."
       footer={
         <>
@@ -151,35 +143,7 @@ export function ApplyLeaveModal({
             </button>
           ))}
         </div>
-        <fieldset>
-          <legend className="mb-1.5 flex w-full items-baseline justify-between text-sm font-medium text-slate-700">
-            <span>Approvers<RequiredMark /></span>
-            <span className="text-xs font-normal text-slate-500">
-              {approverIds.length ? `${approverIds.length} chosen` : "Choose one or more"} · any one can approve
-            </span>
-          </legend>
-          <ul className="max-h-44 divide-y divide-slate-200/70 overflow-y-auto rounded-lg bg-white ring-1 ring-inset ring-slate-300">
-            {approvers.map((u) => {
-              const on = approverIds.includes(u.uid);
-              const full = !on && approverIds.length >= MAX_APPROVERS;
-              return (
-                <li key={u.uid}>
-                  <label className={clsx("flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-slate-50", on && "bg-brand-50/70", full && "cursor-not-allowed opacity-50")}>
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      disabled={full}
-                      onChange={() => toggleApprover(u.uid)}
-                      className="h-4 w-4 shrink-0 rounded border-slate-300 accent-brand-600 focus:ring-brand-500"
-                    />
-                    <Avatar name={u.displayName} url={u.avatarUrl} seed={u.uid} size="sm" />
-                    <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{u.displayName}</span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </fieldset>
+        <ApproverPicker value={approverIds} onChange={setApproverIds} />
         {optional && (
           <div className="space-y-3">
             <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800">

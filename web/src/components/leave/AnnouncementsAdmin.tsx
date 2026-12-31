@@ -153,7 +153,7 @@ export function AnnouncementsAdmin({ open, onClose, announcements }: { open: boo
         </section>
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Optional holidays ({optionals.length})</h3>
-          <p className="mt-0.5 text-xs text-slate-500">Working days unless someone takes one. Each person can request one of these a year, in Leaves, New request.</p>
+          <p className="mt-0.5 text-xs text-slate-500">Working days unless someone takes one. Each person can request one of these a year, in Request, Apply for leave or WFH.</p>
           {optionals.length ? <ul className="mt-1 divide-y divide-slate-200/70">{optionals.map(row)}</ul> : <p className="mt-1 text-sm text-slate-500">None yet.</p>}
         </section>
         <section>
