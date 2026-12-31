@@ -45,12 +45,16 @@ export function asUpdate<T extends ActivityDoc>(a: T): T | null {
 
 /** The most recent comment or status change on a task, or null if there's none yet. */
 export async function latestUpdate(taskId: string): Promise<ActivityDoc | null> {
-  const s = await getDocs(
-    query(collection(db, "tasks", taskId, "activity").withConverter(idConverter<ActivityDoc>()), orderBy("createdAt", "desc"), limit(40))
-  );
-  for (const d of s.docs) {
-    const u = asUpdate(d.data());
-    if (u) return u;
+  // Nearly always among the newest few, so look there first: every entry read counts towards the database's daily limit.
+  for (const max of [4, 40]) {
+    const s = await getDocs(
+      query(collection(db, "tasks", taskId, "activity").withConverter(idConverter<ActivityDoc>()), orderBy("createdAt", "desc"), limit(max))
+    );
+    for (const d of s.docs) {
+      const u = asUpdate(d.data());
+      if (u) return u;
+    }
+    if (s.size < max) return null;
   }
   return null;
 }
