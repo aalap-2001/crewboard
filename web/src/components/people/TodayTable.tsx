@@ -4,7 +4,7 @@ import { AlertTriangle, Search } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { holidaySet, watchAnnouncements } from "@/lib/announcements";
 import { addDaysISO, formatDate } from "@/lib/dates";
-import { formatRange, isSunday, watchLeaves } from "@/lib/leave";
+import { formatRange, isRegularize, isSunday, watchRequests, workedHours } from "@/lib/leave";
 import { PLACE_LABELS, dayRecord, formatWorked, sessionsOf, watchPunches, type PunchDoc } from "@/lib/punches";
 import { LEAVE_TYPE_LABELS, type AnnouncementDoc, type LeaveDoc, type UserDoc } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
@@ -80,7 +80,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
 
   // For today, yesterday too: someone still signed in from before midnight is still signed in. An earlier day uses only its own events.
   useEffect(() => watchPunches(isToday ? [day, addDaysISO(day, -1)] : day, null, setPunches, (e) => setError(errorMessage(e))), [day, isToday]);
-  useEffect(() => watchLeaves(true, "", setLeaves, (e) => setError(errorMessage(e))), []);
+  useEffect(() => watchRequests(true, "", setLeaves, (e) => setError(errorMessage(e))), []);
   useEffect(() => watchAnnouncements(setAnnouncements, () => setAnnouncements([])), []);
 
   const rows = useMemo<Row[] | null>(() => {
@@ -90,7 +90,10 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
     const byPerson = new Map<string, PunchDoc[]>();
     punches.forEach((p) => byPerson.set(p.userId, [...(byPerson.get(p.userId) ?? []), p]));
     // Sunday is the weekly off, so nobody counts as on leave or at home then.
-    const approved = (isSunday(day) ? [] : leaves).filter((l) => l.status === "approved" && l.startDate <= day && day <= l.endDate);
+    const approved = (isSunday(day) ? [] : leaves).filter((l) => !isRegularize(l) && l.status === "approved" && l.startDate <= day && day <= l.endDate);
+
+    // Approved corrections for this day: the hours someone asked for after forgetting to check in or out.
+    const fixes = new Map(leaves.filter((l) => isRegularize(l) && l.status === "approved" && l.startDate === day).map((l) => [l.applicantId, l]));
 
     return users
       .filter((u) => u.active)
@@ -105,6 +108,11 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
         const open = rec.open;
         const worked = sessions.length ? ` · ${formatWorked(rec.spanMs)} worked` : "";
 
+        const fix = fixes.get(user.uid);
+        // While today is still going, the live check-in below says more.
+        if (fix && (!isToday || !open)) {
+          return { user, status: fix.place === "home" ? "home" : "office", detail: `${workedHours(fix)} · Regularized` };
+        }
         if (!isToday && sessions.length) {
           // An earlier day: the first sign-in, the last sign-out and the hours between them.
           const wfh = (p: string | null) => (p === "home" ? " [WFH]" : "");
