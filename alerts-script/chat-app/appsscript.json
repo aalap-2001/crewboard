@@ -1,0 +1,13 @@
+{
+  "timeZone": "Asia/Kolkata",
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8",
+  "oauthScopes": [],
+  "addOns": {
+    "common": {
+      "name": "OneDesk",
+      "logoUrl": "https://onedesk.kairosccl.ai/apple-touch-icon.png"
+    },
+    "chat": {}
+  }
+}
