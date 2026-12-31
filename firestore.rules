@@ -796,7 +796,14 @@ service cloud.firestore {
     // ---------- notifications ----------
     // Created by Cloud Functions only. Recipients can read theirs and mark them read.
     match /notifications/{notificationId} {
-      allow read: if isActive() && resource.data.recipientId == request.auth.uid;
+      // The person it is for, and the person who caused it (so their app can have it sent straight away).
+      allow read: if isActive() && (resource.data.recipientId == request.auth.uid || resource.data.actorId == request.auth.uid);
+      // Sending it to Google Chat (worker/notify.js, acting for the person who caused it): claim it once, then say how it went.
+      allow update: if isActive()
+        && resource.data.actorId == request.auth.uid
+        && changedKeys().hasOnly(['chatStatus'])
+        && ((!('chatStatus' in resource.data) && request.resource.data.chatStatus == 'sending')
+            || (resource.data.get('chatStatus', '') == 'sending' && request.resource.data.chatStatus in ['sent', 'failed', 'retry']));
       allow update: if isActive()
         && resource.data.recipientId == request.auth.uid
         && changedKeys().hasOnly(['read', 'readAt'])
@@ -831,8 +838,8 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // A Huddle alert (it only pings Google Chat). It must come in the same write as the message it is about,
-    // between two members of that conversation, and it never carries any message text.
+    // A Huddle alert. It must come in the same write as the message it is about, from a member of that conversation to
+    // another one (or, in a channel, to "everyone" in it), and it never carries any message text.
     function notifyHuddleOk(d) {
       let c = getAfter(/databases/$(database)/documents/channels/$(d.taskId)).data;
       return d.source == 'huddle'
@@ -843,7 +850,8 @@ service cloud.firestore {
         && d.boardName == (c.kind == 'dm' ? 'dm' : (c.private ? 'private' : 'public'))
         && (c.kind == 'channel' && c.private == false || d.taskTitle == '')
         && c.lastMessageBy == request.auth.uid && c.lastMessageAt == request.time
-        && request.auth.uid in c.memberIds && d.recipientId in c.memberIds;
+        && request.auth.uid in c.memberIds
+        && (d.recipientId in c.memberIds || (d.recipientId == 'everyone' && c.kind == 'channel' && d.alsoMentioned == true));
     }
 
     function notifyTicketOk(d) {
