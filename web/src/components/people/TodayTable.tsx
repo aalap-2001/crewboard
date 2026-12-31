@@ -17,12 +17,12 @@ const STATUS_LABEL: Record<Status, string> = {
   office: "In the office",
   home: "Working from home",
   leave: "On leave",
-  out: "Signed out",
-  none: "Not signed in yet",
+  out: "Checked out",
+  none: "Not checked in yet",
   off: "Day off",
 };
 /** Wording for a day that has already passed. */
-const PAST_LABEL: Partial<Record<Status, string>> = { none: "Did not sign in" };
+const PAST_LABEL: Partial<Record<Status, string>> = { none: "Did not check in" };
 
 // Each status has its own calm colour so the table can be scanned quickly.
 const STATUS_STYLE: Record<Status, string> = {
@@ -109,7 +109,7 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
           // An earlier day: the first sign-in, the last sign-out and the hours between them.
           const wfh = (p: string | null) => (p === "home" ? " [WFH]" : "");
           const first = `${time(rec.firstIn!)}${wfh(rec.firstInPlace)}`;
-          const last = rec.lastOut ? `${time(rec.lastOut)}${wfh(rec.lastOutPlace)}` : "no sign-out";
+          const last = rec.lastOut ? `${time(rec.lastOut)}${wfh(rec.lastOutPlace)}` : "no check-out";
           const hours = rec.lastOut ? ` \u00b7 ${formatWorked(rec.spanMs)} worked` : "";
           const count = sessions.length > 1 ? ` \u00b7 ${sessions.length} sign-ins` : "";
           return { user, status: sessions.every((s) => s.place === "home") ? "home" : "office", detail: `${first} \u2013 ${last}${hours}${count}` };
@@ -123,16 +123,16 @@ export function TodayTable({ users }: { users: UserDoc[] }) {
           return {
             user,
             status: s.place === "home" ? "home" : "office",
-            detail: s.day < day ? `Still signed in from ${formatDate(s.day)}, ${time(s.start)} · ${PLACE_LABELS[s.place]}` : `Signed in ${time(s.start)} · ${PLACE_LABELS[s.place]}${worked}`,
+            detail: s.day < day ? `Still checked in from ${formatDate(s.day)}, ${time(s.start)} · ${PLACE_LABELS[s.place]}` : `Checked in ${time(s.start)} · ${PLACE_LABELS[s.place]}${worked}`,
           };
         }
         if (sessions.length) {
           const last = sessions[sessions.length - 1];
-          return { user, status: "out", detail: `Signed out ${last.end ? time(last.end) : ""} · ${PLACE_LABELS[last.place]}${worked}` };
+          return { user, status: "out", detail: `Checked out ${last.end ? time(last.end) : ""} · ${PLACE_LABELS[last.place]}${worked}` };
         }
-        if (wfh) return { user, status: "home", detail: isToday ? "Work from home approved · not signed in yet" : "Work from home approved · did not sign in" };
+        if (wfh) return { user, status: "home", detail: isToday ? "Work from home approved · not checked in yet" : "Work from home approved · did not check in" };
         if (dayOff) return { user, status: "off", detail: dayOff };
-        return { user, status: "none", detail: isToday ? "No sign-in today" : "No sign-in" };
+        return { user, status: "none", detail: isToday ? "No check-in today" : "No check-in" };
       })
       .sort((a, b) => a.user.displayName.localeCompare(b.user.displayName));
   }, [punches, leaves, announcements, users, day, isToday, now]);
