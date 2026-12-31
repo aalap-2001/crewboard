@@ -15,7 +15,6 @@ import { NewBoardModal } from "@/components/board/NewBoardModal";
 import { BoardCardMenu } from "@/components/board/BoardCardMenu";
 import { Badge, Button, Spinner, StateMessage } from "@/components/ui";
 import { PageHeader } from "@/components/PageHeader";
-import { BoardsUpcoming } from "@/components/leave/UpcomingPanel";
 
 /** Live "open" and "overdue" task counts for each board card. */
 function useBoardCounts(boards: BoardDoc[] | null, uid: string) {
@@ -76,7 +75,6 @@ export function BoardsPage() {
         actions={canCreate && <Button icon={Plus} onClick={() => setCreating(true)}>New board</Button>}
       />
 
-      <BoardsUpcoming />
 
       <div>
         {error ? (

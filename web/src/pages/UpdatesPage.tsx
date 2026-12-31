@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import clsx from "clsx";
 import { AlertTriangle, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
-import { downloadHolidayCalendar, holidaySet, upcoming, watchAnnouncements } from "@/lib/announcements";
+import { downloadHolidayCalendar, holidaySet, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, formatDate, todayISO } from "@/lib/dates";
 import { PLACE_LABELS, dayRecord, formatWorked, openSession, punch, sessionsOf, watchPunches, type PunchDoc, type PunchPlace } from "@/lib/punches";
@@ -17,7 +18,6 @@ import { NoticeBoard } from "@/components/leave/NoticeBoard";
 import { RequestMenu } from "@/components/leave/RequestMenu";
 import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
 import { LeaveFeed, LeaveRow } from "@/components/leave/LeaveFeed";
-import { UpcomingPanel } from "@/components/leave/UpcomingPanel";
 import { Avatar } from "@/components/Avatar";
 import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/Toast";
@@ -54,7 +54,32 @@ function Card({
   );
 }
 
-/** Leave requests and decisions, who is away, and upcoming birthdays and holidays, for the whole team. */
+/** Admins: attendance and who is away, one at a time in the same panel. `short` leaves room for another card above it. */
+function TeamToday({ tabs, short }: { short: boolean; tabs: { label: string; count: number; title: string; body: React.ReactNode }[] }) {
+  const [open, setOpen] = useState(0);
+  return (
+    <section aria-label="Team today" className="surface flex min-h-0 flex-col overflow-hidden rounded-2xl">
+      <div role="tablist" aria-label="Team today" className="flex shrink-0 gap-1 border-b border-slate-200/70 p-1.5">
+        {tabs.map((t, i) => (
+          <button
+            key={t.label}
+            type="button"
+            role="tab"
+            aria-selected={open === i}
+            title={t.title}
+            onClick={() => setOpen(i)}
+            className={clsx("flex-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition", open === i ? "bg-brand-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900")}
+          >
+            {t.label} · {t.count}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" aria-label={tabs[open].label} className={clsx("h-[17rem] overflow-y-auto", short && "lg:h-[10rem]")}>{tabs[open].body}</div>
+    </section>
+  );
+}
+
+/** Home: the team calendar, attendance, leave requests waiting for a decision, and announcements. */
 export function UpdatesPage() {
   const { user, role } = useSignedIn();
   const { byId } = useUsers();
@@ -122,7 +147,6 @@ export function UpdatesPage() {
   useEffect(() => watchAnnouncements(setAnnouncements, (e) => setError(errorMessage(e))), []);
 
   const holidays = useMemo(() => holidaySet(announcements ?? []), [announcements]);
-  const items = useMemo(() => upcoming(announcements ?? [], today), [announcements, today]);
   const waiting = useMemo(
     () => (leaves ?? []).filter((l) => approversOf(l).includes(user.uid) && (l.status === "pending" || (l.status === "approved" && l.cancelRequested && l.endDate >= today))),
     [leaves, user.uid, today]
@@ -150,6 +174,47 @@ export function UpdatesPage() {
   const awayToday = useMemo(
     () => (isSunday(today) ? [] : leaves ?? []).filter((l) => l.status === "approved" && l.startDate <= today && today <= l.endDate),
     [leaves, today]
+  );
+  const attendanceList = byPerson.length ? (
+    <ul className="divide-y divide-slate-200/70 px-4 text-sm text-slate-800">
+      {byPerson.map(({ uid, sessions, rec }) => (
+        <li key={uid} className="py-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-2 font-medium">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${rec.open ? "bg-emerald-500" : "bg-slate-300"}`} aria-hidden />
+              <span className="truncate">{uid === user.uid ? "You" : byId.get(uid)?.displayName ?? "Someone"}</span>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{formatWorked(rec.spanMs)}</span>
+          </div>
+          <ul className="mt-0.5 space-y-0.5 pl-4 text-xs text-slate-500">
+            {sessions.map((s, k) => (
+              <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : s.missed ? "no check-out" : "now"} · {PLACE_LABELS[s.place]}{s.auto ? " · checked out automatically" : ""}{s.day < calDay ? ` · since ${formatDate(s.day)}` : ""}</li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <p className="px-4 py-3 text-sm text-slate-500">{isAdmin ? "Nobody has checked in yet." : "You haven't checked in yet."}</p>
+  );
+  const awayList = awayToday.length ? (
+    <ul className="px-4 py-2 text-sm text-slate-800">
+      {awayToday.map((l) => (
+        <li key={l.id} className="flex items-center gap-2 py-1">
+          <Avatar name={byId.get(l.applicantId)?.displayName ?? "?"} url={byId.get(l.applicantId)?.avatarUrl} seed={l.applicantId} size="sm" />
+          <span className="min-w-0 flex-1 truncate font-semibold">{byId.get(l.applicantId)?.displayName ?? "Former teammate"}</span>
+          {l.type === "wfh" ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-teal-50 px-1.5 py-0.5 text-xs font-semibold text-teal-700"><Home className="h-3 w-3" aria-hidden />Home</span>
+          ) : l.type === "optional" ? (
+            <span className="shrink-0 whitespace-nowrap rounded-md bg-sky-50 px-1.5 py-0.5 text-xs font-semibold text-sky-700">Optional holiday</span>
+          ) : (
+            <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">Leave</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <p className="px-4 py-3 text-sm text-slate-500">{isSunday(today) ? "Today is the weekly off." : "Everyone is in today."}</p>
   );
   const downloadHolidays = () => void downloadHolidayCalendar(announcements ?? []).catch((e) => toast(errorMessage(e), "error"));
 
@@ -185,87 +250,44 @@ export function UpdatesPage() {
       ) : !leaves || !announcements ? (
         <div className="grid place-items-center py-16"><Spinner /></div>
       ) : (
-        <div className="space-y-4">
-          {/* Row 1: four small cards about today. Each one scrolls inside itself, so the row stays short. */}
-          <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
-            <Card title={isAdmin ? "Attendance today" : "Your attendance today"} subtitle={isAdmin ? `${byPerson.filter((x) => x.rec.open).length} checked in now \u00b7 first check-in to last check-out` : "First check-in to last check-out"} scroll="max-h-[8.5rem]">
-              {byPerson.length ? (
-                <ul className="divide-y divide-slate-200/70 px-4 text-sm text-slate-800">
-                  {byPerson.map(({ uid, sessions, rec }) => (
-                    <li key={uid} className="py-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex min-w-0 items-center gap-2 font-medium">
-                          <span className={`h-2 w-2 shrink-0 rounded-full ${rec.open ? "bg-emerald-500" : "bg-slate-300"}`} aria-hidden />
-                          <span className="truncate">{uid === user.uid ? "You" : byId.get(uid)?.displayName ?? "Someone"}</span>
-                        </span>
-                        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{formatWorked(rec.spanMs)}</span>
-                      </div>
-                      <ul className="mt-0.5 space-y-0.5 pl-4 text-xs text-slate-500">
-                        {sessions.map((s, k) => (
-                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : s.missed ? "no check-out" : "now"} · {PLACE_LABELS[s.place]}{s.auto ? " · checked out automatically" : ""}{s.day < calDay ? ` · since ${formatDate(s.day)}` : ""}</li>
-                        ))}
-                      </ul>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="px-4 py-3 text-sm text-slate-500">{isAdmin ? "Nobody has checked in yet." : "You haven't checked in yet."}</p>
-              )}
-            </Card>
-            {isAdmin && (
-            <Card title="Away or at home today" scroll="max-h-[8.5rem]">
-              {awayToday.length ? (
-                <ul className="px-4 py-2 text-sm text-slate-800">
-                  {awayToday.map((l) => (
-                    <li key={l.id} className="flex items-center gap-2 py-1">
-                      <Avatar name={byId.get(l.applicantId)?.displayName ?? "?"} url={byId.get(l.applicantId)?.avatarUrl} seed={l.applicantId} size="sm" />
-                      <span className="min-w-0 flex-1 truncate font-semibold">{byId.get(l.applicantId)?.displayName ?? "Former teammate"}</span>
-                      {l.type === "wfh" ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-teal-50 px-1.5 py-0.5 text-xs font-semibold text-teal-700"><Home className="h-3 w-3" aria-hidden />Home</span>
-                      ) : l.type === "optional" ? (
-                        <span className="shrink-0 whitespace-nowrap rounded-md bg-sky-50 px-1.5 py-0.5 text-xs font-semibold text-sky-700">Optional holiday</span>
-                      ) : (
-                        <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">Leave</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="px-4 py-3 text-sm text-slate-500">{isSunday(today) ? "Today is the weekly off." : "Everyone is in today."}</p>
-              )}
-            </Card>
-            )}
-            <Card title="Upcoming" subtitle="Birthdays and holidays, next 30 days" scroll="max-h-[8.5rem]">
-              <UpcomingPanel items={items} />
+        // The calendar on the left; everything else beside it, ending level with it. Announcements take whatever height is left.
+        <div className="grid gap-4 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-8 lg:self-start">
+            <Card
+              title="Team calendar"
+              subtitle="Photo: on leave · House: at home · Dashed: waiting"
+              action={
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button variant="secondary" size="sm" icon={Download} className="w-9 !px-0" aria-label="Holiday calendar (PDF)" title="Holiday calendar (PDF)" onClick={downloadHolidays} />
+                  <GoogleCalendarButton />
+                  {isAdmin && <Button variant="secondary" size="sm" onClick={() => setManaging(true)}>Add +</Button>}
+                </div>
+              }
+            >
+              <LeaveCalendar leaves={leaves} announcements={announcements} />
             </Card>
           </div>
-
-          {/* Row 2: the calendar, and the requests next to it (the ones waiting for you first). */}
-          <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
-            <div className="min-w-0 lg:col-span-7">
-              <Card
-                title="Team calendar"
-                subtitle="Photo: on leave · House: at home · Dashed: waiting"
-                action={
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Button variant="secondary" size="sm" icon={Download} className="w-9 !px-0" aria-label="Holiday calendar (PDF)" title="Holiday calendar (PDF)" onClick={downloadHolidays} />
-                    <GoogleCalendarButton />
-                    {isAdmin && <Button variant="secondary" size="sm" onClick={() => setManaging(true)}>Add +</Button>}
-                  </div>
-                }
-              >
-                <LeaveCalendar leaves={leaves} announcements={announcements} />
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-4">
+            {waiting.length > 0 && (
+              <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Open Leaves, then Requests & decisions, to see them all." scroll="max-h-64">
+                <ul className="divide-y divide-slate-200/70">
+                  {waiting.map((l) => <LeaveRow key={l.id} leave={l} holidays={holidays} />)}
+                </ul>
               </Card>
-            </div>
-            <div className="min-w-0 space-y-4 lg:col-span-5">
-              {waiting.length > 0 && (
-                <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Open Leaves, then Requests & decisions, to see them all." scroll="max-h-64">
-                  <ul className="divide-y divide-slate-200/70">
-                    {waiting.map((l) => <LeaveRow key={l.id} leave={l} holidays={holidays} />)}
-                  </ul>
-                </Card>
-              )}
-              <NoticeBoard announcements={announcements ?? []} />
+            )}
+            {isAdmin ? (
+              <TeamToday
+                short={waiting.length > 0}
+                tabs={[
+                  { label: "Attendance", count: byPerson.filter((x) => x.rec.open).length, title: "Checked in now. The list shows first check-in to last check-out.", body: attendanceList },
+                  { label: "Away or at home", count: awayToday.length, title: "On leave or working from home today", body: awayList },
+                ]}
+              />
+            ) : (
+              <Card title="Your attendance today" subtitle="First check-in to last check-out" scroll="max-h-[8.5rem]">{attendanceList}</Card>
+            )}
+            <div className="lg:relative lg:min-h-[11rem] lg:flex-1">
+              <div className="lg:absolute lg:inset-0"><NoticeBoard announcements={announcements} fill /></div>
             </div>
           </div>
         </div>
