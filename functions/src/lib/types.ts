@@ -172,7 +172,7 @@ export interface PunchDoc {
 }
 
 // ---------- Leave ----------
-export type LeaveType = "casual" | "sick" | "unpaid" | "other" | "wfh" | "optional";
+export type LeaveType = "casual" | "sick" | "unpaid" | "other" | "wfh" | "optional" | "regularize";
 export type LeaveStatus = "pending" | "approved" | "declined" | "cancelled";
 
 /** /leaves/{leaveId} (the fields emails need) */
