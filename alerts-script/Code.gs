@@ -4,7 +4,7 @@
  *
  *  - OneDesk calls doPost() right after someone creates a notification. The call carries nothing and is only a nudge:
  *    the script looks in the database for what is waiting, so a stranger calling it can't make it send anything.
- *  - A timer runs sendAlerts() every minute for anything that didn't nudge.
+ *  - A timer runs everyMinute(): alerts that didn't nudge, and the check-out after 9 hours (checkOuts).
  *
  * Alerts are personal, so they are never posted in a shared Chat space, where everyone would read everyone's.
  * Someone who hasn't added the OneDesk app in Google Chat gets the email only.
@@ -31,8 +31,16 @@ function doPost() {
 /** Run once by hand after pasting this in: it asks for permission, starts the timer and sends what is waiting. */
 function setUp() {
   ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger("sendAlerts").timeBased().everyMinutes(1).create();
+  ScriptApp.newTrigger("everyMinute").timeBased().everyMinutes(1).create();
+  // Only check-ins made after this is switched on are ever checked out automatically.
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty("checkOutsFrom")) props.setProperty("checkOutsFrom", String(Date.now()));
+  everyMinute();
+}
+
+function everyMinute() {
   sendAlerts();
+  checkOuts();
 }
 
 function sendAlerts() {
@@ -103,6 +111,165 @@ function spreadToEveryone(n) {
   commit(writes.concat(change(n, { emailStatus: "skipped" })));
 }
 
+// ---------- check-out after 9 hours ----------
+const HOUR = 60 * 60 * 1000;
+const WORKDAY = 9 * HOUR;
+const ASK_BEFORE = 10 * 60 * 1000;
+
+/**
+ * Ten minutes before someone has been checked in for 9 hours, ask whether they are still working. Yes: ask again 9 hours
+ * later. No: check them out. No answer: check them out at exactly 9 hours, and say so.
+ *
+ * In script properties: "work:<person>" for each open check-in (the check-in's id, time, day and place, how many times they said
+ * yes, and the question if one is out), and "again:<person>" while a "Check in again" button is out.
+ */
+function checkOuts() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) return;
+  try {
+    const store = PropertiesService.getScriptProperties();
+    const props = store.getProperties();
+    if (!props.checkOutsFrom) return;
+    // Who is checked in changes slowly and nobody is due for hours, so look every 20 minutes: each look reads three days of check-ins.
+    if (Date.now() - Number(props.scannedAt || 0) > 20 * 60 * 1000) scan(store, props);
+    Object.keys(props).filter((k) => k.startsWith("work:")).forEach((k) => attempt(() => watchWork(store, k.slice(5), JSON.parse(props[k]))));
+    Object.keys(props).filter((k) => k.startsWith("again:")).forEach((k) => attempt(() => watchAgain(store, k.slice(6), JSON.parse(props[k]))));
+  } catch (e) {
+    console.error("Check-outs: " + e);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** One person's problem must not stop the others. The next minute tries again. */
+function attempt(job) {
+  try {
+    job();
+  } catch (e) {
+    console.error("Check-outs: " + e);
+  }
+}
+
+/** Brings the "work:" notes up to date with the check-ins and check-outs in the database. */
+function scan(store, props) {
+  const days = [0, 1, 2].map((n) => dayOf(Date.now() - n * 24 * HOUR));
+  const byPerson = {};
+  punches([["day", days]]).forEach((x) => (byPerson[x.userId] = byPerson[x.userId] || []).push(x));
+  Object.keys(byPerson).forEach((uid) => {
+    const last = byPerson[uid].pop();
+    if (last.kind !== "in" || last.at < Number(props.checkOutsFrom)) return;
+    const key = "work:" + uid;
+    const before = props[key] ? JSON.parse(props[key]) : {};
+    if (before.id === last.id) return;
+    if (before.message) editCard(before.message, "done", "You've already checked out.");
+    props[key] = JSON.stringify({ id: last.id, at: last.at, day: last.day, place: last.place, yes: 0 });
+    store.setProperty(key, props[key]);
+  });
+  props.scannedAt = String(Date.now());
+  store.setProperty("scannedAt", props.scannedAt);
+}
+
+function watchWork(store, uid, w) {
+  const key = "work:" + uid;
+  const due = w.at + (w.yes + 1) * WORKDAY;
+  if (Date.now() < due - ASK_BEFORE) return;
+  const keep = (x) => store.setProperty(key, JSON.stringify(x));
+
+  if (!w.asked) {
+    if (!stillIn(uid, w)) return store.deleteProperty(key);
+    const person = get(["users/" + uid])["users/" + uid];
+    if (!person || !person.active) return store.deleteProperty(key);
+    // After an outage the time may be up already: they still get their ten minutes to answer.
+    const late = Date.now() > due;
+    const line = "You checked in at " + clock(w.at) + ". If you don't answer" + (late ? " in 10 minutes" : "") + ", you'll be checked out " + (late ? "as of " : "at ") + clock(due) + ".";
+    const next = clock(due + WORKDAY - ASK_BEFORE);
+    const message = chatCard(person.email, "ask", "Are you still working?", line, [["Yes, still working", "stillWorking", next], ["No, check me out", "checkMeOut"]]);
+    if (!message) sendEmail(person.email, "Hi " + person.displayName + ",", { subject: "Are you still working?", heading: "Are you still working?", line, button: "Answer in OneDesk", url: APP + "/updates?still=" + w.id });
+    return keep(Object.assign({}, w, { asked: Date.now(), message: message || "" }));
+  }
+
+  const answer = w.message ? pressed(w.message) : emailAnswer(uid, w);
+  if (answer.said === "yes") return keep({ id: w.id, at: w.at, day: w.day, place: w.place, yes: Math.max(w.yes + 1, Math.floor((Date.now() - w.at) / WORKDAY)) });
+  // They may have checked out in OneDesk while the question was out: take its buttons away.
+  if (!stillIn(uid, w)) {
+    if (w.message && !answer.said) editCard(w.message, "done", "You've already checked out.");
+    return store.deleteProperty(key);
+  }
+  if (answer.said !== "no" && Date.now() < Math.max(due, w.asked + ASK_BEFORE)) return;
+  if (answer.said === "no") {
+    addPunch("chat_" + w.id, uid, "out", w.day, w.place, answer.at);
+    return store.deleteProperty(key);
+  }
+  addPunch("auto_" + w.id, uid, "out", w.day, w.place, due, true);
+  store.deleteProperty(key);
+  if (w.message) editCard(w.message, "done", "No answer by " + clock(Math.max(due, w.asked + ASK_BEFORE)) + ".");
+  const person = get(["users/" + uid])["users/" + uid];
+  const title = "You've been checked out at " + clock(due) + ".";
+  const message = chatCard(person.email, "out", title, "If you're still working, you can check in again.", [["Check in again", "checkInAgain"]]);
+  if (message) store.setProperty("again:" + uid, JSON.stringify({ message, place: w.place, until: Date.now() + 3 * HOUR }));
+  sendEmail(person.email, "Hi " + person.displayName + ",", {
+    subject: "You've been checked out at " + clock(due),
+    heading: "You've been checked out",
+    line: "You checked in at " + clock(w.at) + " and didn't say you were still working, so OneDesk checked you out at " + clock(due) + ". If you're still working, check in again.",
+    button: "Open OneDesk",
+    url: APP + "/updates",
+  });
+}
+
+/** Looks whether "Check in again" was pressed. The button goes away after three hours, or once they have checked in themselves. */
+function watchAgain(store, uid, a) {
+  const answer = pressed(a.message);
+  if (answer.said !== "again" && Date.now() < a.until) return;
+  store.deleteProperty("again:" + uid);
+  const today = dayOf(Date.now());
+  const last = punches([["userId", [uid]], ["day", [today, dayOf(Date.now() - 24 * HOUR)]]]).pop();
+  const isIn = last && last.kind === "in";
+  if (answer.said !== "again") return editCard(a.message, "done", "To check in again, open OneDesk.");
+  if (isIn) return editCard(a.message, "done", "You're already checked in.");
+  addPunch("again_" + a.message.split("/").pop(), uid, "in", dayOf(answer.at), a.place, answer.at);
+  store.deleteProperty("scannedAt"); // The new check-in needs its own nine hours.
+}
+
+/** Read again just before asking or checking out: they may have done it themselves a moment ago. */
+function stillIn(uid, w) {
+  const days = [];
+  for (let t = w.at; dayOf(t) <= dayOf(Date.now()) && days.length < 10; t += 24 * HOUR) days.push(dayOf(t));
+  const last = punches([["userId", [uid]], ["day", days]]).pop();
+  return !!last && last.id === w.id;
+}
+
+/** Someone without the OneDesk app in Google Chat answers from the email, on the Home page. */
+function emailAnswer(uid, w) {
+  const said = get(["stillWorking/" + uid])["stillWorking/" + uid];
+  return said && said.checkInId === w.id && Date.parse(said.at) >= w.asked - 60000 ? { said: "yes" } : {};
+}
+
+/** Check-ins and check-outs that match every [field, one of these values], oldest first. */
+function punches(match) {
+  const filters = match.map(([field, values]) => ({ fieldFilter: { field: { fieldPath: field }, op: "IN", value: { arrayValue: { values: values.map((v) => ({ stringValue: v })) } } } }));
+  const rows = call(API + ":runQuery", { structuredQuery: { from: [{ collectionId: "punches" }], where: { compositeFilter: { op: "AND", filters } } } });
+  return rows
+    .filter((r) => r.document)
+    .map((r) => { const f = fields(r.document.fields); return Object.assign(f, { id: r.document.name.split("/").pop(), at: Date.parse(f.at) }); })
+    .sort((a, b) => a.at - b.at);
+}
+
+/** Saved under an id made from the check-in, so it can never be saved twice. */
+function addPunch(id, userId, kind, day, place, at, auto) {
+  const fields = { userId: { stringValue: userId }, kind: { stringValue: kind }, day: { stringValue: day }, place: { stringValue: place }, at: { timestampValue: new Date(at).toISOString() } };
+  if (auto) fields.auto = { booleanValue: true };
+  const r = google("post", API + ":commit", { writes: [{ update: { name: DB + "/punches/" + id, fields }, currentDocument: { exists: false } }] });
+  if (r.code !== 200 && r.code !== 409) throw new Error("Database " + r.code + ": " + r.body.slice(0, 300));
+}
+
+function dayOf(ms) {
+  return Utilities.formatDate(new Date(ms), "Asia/Kolkata", "yyyy-MM-dd");
+}
+/** "6:30 PM", or "3:20 AM on Jan 5" when it isn't today. */
+function clock(ms) {
+  return Utilities.formatDate(new Date(ms), "Asia/Kolkata", "h:mm a") + (dayOf(ms) === dayOf(Date.now()) ? "" : " on " + Utilities.formatDate(new Date(ms), "Asia/Kolkata", "MMM d"));
+}
+
 // ---------- what to say ----------
 /** { subject, heading, line, quote, button, url } for a notification, or null when there is nothing to tell. */
 function describe(n, actor, count) {
@@ -129,11 +296,14 @@ function describe(n, actor, count) {
     const info = docs[path + "/details/info"] || {};
     if (!l || (n.type === "leave_request") !== (l.status === "pending")) return null;
     const dates = day(l.startDate) + (l.startDate === l.endDate ? "" : " to " + day(l.endDate));
-    const kind = ({ casual: "Casual leave", sick: "Sick leave", unpaid: "LOP (loss of pay)", other: "Other leave", wfh: "Work from home", optional: "Optional holiday" }[l.type] || "Leave") + (l.halfDay ? " (half day)" : "");
+    const kind = ({ casual: "Casual leave", sick: "Sick leave", unpaid: "LOP (loss of pay)", other: "Other leave", wfh: "Work from home", optional: "Optional holiday", regularize: "Regularize attendance" }[l.type] || "Leave") + (l.halfDay ? " (half day)" : "");
     const url = APP + "/updates";
-    if (n.type === "leave_request") return { subject: actor + " asked for approval: " + kind + ", " + dates, heading: "A request needs your approval", line: actor + " asked you to approve: " + kind + ", " + dates + ".", quote: info.reason, button: "Review request", url };
+    // Correcting a day's attendance: the hours matter as much as the date.
+    const hhmm = (t) => (Number(t.slice(0, 2)) % 12 || 12) + t.slice(2) + (t < "12" ? " AM" : " PM");
+    const hours = l.type === "regularize" ? (l.checkOut ? hhmm(l.checkIn) + " to " + hhmm(l.checkOut) : "check-in at " + hhmm(l.checkIn)) + " (" + (l.place === "home" ? "work from home" : "office") + ")" : "";
+    if (n.type === "leave_request") return { subject: actor + " asked for approval: " + kind + ", " + dates, heading: "A request needs your approval", line: actor + " asked you to approve: " + kind + ", " + dates + (hours ? ", " + hours : "") + ".", quote: info.reason, button: "Review request", url };
     const comment = l.status === "cancelled" ? "" : info.decisionComment;
-    return { subject: "Your request was " + l.status + ": " + kind + ", " + dates, heading: "Your request was " + l.status, line: actor + " " + l.status + " your request: " + kind + ", " + dates + ".", quote: comment, button: "View request", url };
+    return { subject: "Your request was " + l.status + ": " + kind + ", " + dates, heading: "Your request was " + l.status, line: actor + " " + l.status + " your request: " + kind + ", " + dates + (hours ? ", " + hours : "") + ".", quote: comment, button: "View request", url };
   }
   return null;
 }
@@ -190,6 +360,41 @@ function sendChat(email, m) {
     console.error("Google Chat: " + e);
   }
   return false;
+}
+
+/**
+ * A private message with buttons. Pressing one runs that function in the "OneDesk Chat app" script (alerts-script/chat-app), which
+ * changes the card; pressed() reads it from there. Returns the message's name, or "" when the person can't be reached in Chat.
+ */
+function chatCard(email, id, title, line, buttons) {
+  try {
+    const space = privateChat(email);
+    if (!space) return "";
+    const list = buttons.map(([text, fn, next], i) => ({ text, type: i ? "OUTLINED" : "FILLED", onClick: { action: { function: fn, parameters: next ? [{ key: "next", value: next }] : [] } } }));
+    const widgets = [{ textParagraph: { text: "<b>" + title + "</b><br>" + line } }, { buttonList: { buttons: list } }];
+    const r = chatApi("post", space + "/messages", { fallbackText: title, cardsV2: [{ cardId: id, card: { sections: [{ widgets }] } }] });
+    if (r.code === 200) return JSON.parse(r.body).name;
+    if (r.code === 403 || r.code === 404) PropertiesService.getScriptProperties().deleteProperty("chat:" + email);
+    console.error("Google Chat said " + r.code + ": " + r.body.slice(0, 200));
+  } catch (e) {
+    console.error("Google Chat: " + e);
+  }
+  return "";
+}
+
+/** What was pressed on a card, and when: the Chat app leaves it in the card's id, like "no-1798712345678". */
+function pressed(message) {
+  const r = chatApi("get", message);
+  if (r.code === 404) return {}; // They deleted the message.
+  if (r.code !== 200) throw new Error("reading a chat message gave " + r.code + ": " + r.body.slice(0, 200));
+  const id = ((JSON.parse(r.body).cardsV2 || [])[0] || {}).cardId || "";
+  const [said, at] = id.split("-");
+  return ["yes", "no", "again"].includes(said) ? { said, at: Math.min(Number(at) || Date.now(), Date.now()) } : {};
+}
+
+/** Replaces a card's text and takes its buttons away. */
+function editCard(message, id, text) {
+  chatApi("patch", message + "?updateMask=cardsV2", { cardsV2: [{ cardId: id, card: { sections: [{ widgets: [{ textParagraph: { text } }] }] } }] });
 }
 
 /** The private chat between the OneDesk app and this person, or "" if they haven't added the app. */
