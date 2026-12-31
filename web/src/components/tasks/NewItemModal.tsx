@@ -16,6 +16,7 @@ import { UseCaseEditor } from "@/components/task/UseCases";
 import { Modal } from "@/components/Modal";
 import { DateButton } from "@/components/DateButton";
 import { ITEM_TYPE_STYLES } from "@/components/ItemType";
+import { MentionTextarea } from "@/components/MentionTextarea";
 import { useToast } from "@/components/Toast";
 import { Button, SelectField, TextField } from "@/components/ui";
 import { PickerField } from "@/components/ItemPicker";
@@ -250,7 +251,7 @@ export function NewItemModal({ open, onClose, defaultType = "epic", productId, d
 
           <div>
             <label htmlFor="ni-desc" className="mb-1.5 block text-sm font-medium text-slate-700">Description{isStory && <span aria-hidden className="ml-0.5 text-red-600">*</span>}</label>
-            <textarea id="ni-desc" rows={3} required={isStory} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200" />
+            <MentionTextarea id="ni-desc" rows={3} required={isStory} maxLength={20000} value={description} onChange={setDescription} people={people} placeholder="Type @ to mention someone" className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200" />
           </div>
 
           {isStory && <UseCaseEditor items={useCases} onChange={setUseCases} />}
