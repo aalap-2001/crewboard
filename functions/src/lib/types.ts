@@ -128,7 +128,7 @@ export type NotificationType =
   | "assigned" | "mentioned" | "fixed"
   | "leave_request" | "leave_decision" | "leave_cancel"
   | "punch_in" | "punch_out"
-  /** A message or @mention in Huddle. Only pings Google Chat: it has no text and is never emailed. */
+  /** A message or @mention in Huddle. It never has any of the message in it. recipientId "everyone" is an @all in a channel. */
   | "huddle";
 
 /** /notifications/{id} — created by the web app with the change it's about; recipient may toggle `read`. */
@@ -155,9 +155,20 @@ export interface NotificationDoc {
   read: boolean;
   readAt: Ts;
   emailStatus: "pending" | "sent" | "skipped" | "failed";
-  /** Set by the server when the Google Chat post for this notification has been handled. */
-  chatStatus?: "sent" | "skipped" | "failed";
+  /** How the Google Chat post went: "sending" while one sender has it, "retry" when the next run should try again. */
+  chatStatus?: "sending" | "sent" | "skipped" | "failed" | "retry";
   createdAt: Ts;
+}
+
+// ---------- Attendance ----------
+/** /punches/{id} — a check-in or check-out. `auto` marks a check-out made after 9 hours (see attendance/autoCheckout.ts). */
+export interface PunchDoc {
+  userId: string;
+  kind: "in" | "out";
+  place: "office" | "home";
+  day: string;
+  at: Timestamp;
+  auto?: boolean;
 }
 
 // ---------- Leave ----------
