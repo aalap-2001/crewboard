@@ -9,37 +9,51 @@ import { useUsers } from "@/lib/users";
 import { CelebrationBanner } from "./CelebrationBanner";
 
 /**
- * Sits in the top bar. Once per sign-in it looks at today's date (in the person's own time zone), works out whether
- * a birthday, festival or holiday applies, and if so shows the banner for the configured time. When nothing is
- * stored for today it costs two small reads, and after the first check of a sign-in it costs nothing.
+ * Sits in the top bar. Once a day it works out whether there is a birthday today, or a festival or holiday today or
+ * tomorrow (in the person's own time zone), and if so shows the banner for the configured time. A tab left open
+ * overnight checks again the next day. After a day's first check it costs nothing more that day.
  */
 export function CelebrationHost() {
   const { user, profile } = useSignedIn();
   const { users } = useUsers();
   const [show, setShow] = useState<{ occasions: Occasion[]; durationMs: number } | null>(null);
-  const started = useRef(false);
+  /** The day this tab last checked. */
+  const checkedDay = useRef("");
 
   useEffect(() => {
-    if (started.current || !user || !profile || !users?.length) return;
-    started.current = true;
-    const key = sessionKeyFor(user.uid, user.metadata.lastSignInTime);
-    if (alreadyHandled(key)) return;
-    (async () => {
-      const settings = await getCelebrationSettings();
-      const today = todayInZone(personPrefs(settings, user.uid).timezone);
-      const announcements = settings.enabled ? await getAnnouncementsFor(today) : [];
-      const occasions = detectOccasions({
-        today,
-        announcements,
-        user: { uid: user.uid, displayName: profile.displayName || user.displayName || "" },
-        everyone: (users ?? []).map((u) => ({ uid: u.uid, displayName: u.displayName })),
-        settings,
-      });
-      markHandled(key);
-      if (occasions.length) setShow({ occasions, durationMs: settings.durationSec * 1000 });
-    })().catch(() => {
-      /* A celebration is a nicety: if anything fails, the app simply carries on without it. */
-    });
+    if (!user || !profile || !users?.length) return;
+    const check = async () => {
+      const day = todayInZone("");
+      // A hidden tab waits until the person comes back to it, so the banner isn't played to nobody.
+      if (document.visibilityState !== "visible" || checkedDay.current === day) return;
+      checkedDay.current = day;
+      const key = sessionKeyFor(user.uid, user.metadata.lastSignInTime, day);
+      if (alreadyHandled(key)) return;
+      try {
+        const settings = await getCelebrationSettings();
+        const today = todayInZone(personPrefs(settings, user.uid).timezone);
+        const announcements = settings.enabled ? await getAnnouncementsFor(today) : [];
+        const occasions = detectOccasions({
+          today,
+          announcements,
+          user: { uid: user.uid, displayName: profile.displayName || user.displayName || "" },
+          everyone: users.map((u) => ({ uid: u.uid, displayName: u.displayName })),
+          settings,
+        });
+        markHandled(key);
+        if (occasions.length) setShow({ occasions, durationMs: settings.durationSec * 1000 });
+      } catch {
+        /* A celebration is a nicety: if anything fails, the app simply carries on without it. */
+      }
+    };
+    const run = () => void check();
+    run();
+    document.addEventListener("visibilitychange", run);
+    const timer = window.setInterval(run, 10 * 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", run);
+      window.clearInterval(timer);
+    };
   }, [user, profile, users]);
 
   if (!show) return null;
