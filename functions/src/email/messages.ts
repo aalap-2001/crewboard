@@ -105,6 +105,7 @@ const LEAVE_NAMES: Record<LeaveType, string> = {
   other: "Other leave",
   wfh: "Work from home",
   optional: "Optional holiday",
+  regularize: "Regularize attendance",
 };
 
 function fullDate(iso: string): string {
