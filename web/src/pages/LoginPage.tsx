@@ -31,7 +31,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Sign in" subtitle="Welcome back. Sign in to see your boards and tasks.">
+    <AuthLayout title="Log in" subtitle="Welcome back. Log in to see your boards and tasks.">
       <form onSubmit={onSubmit} className="space-y-5" noValidate>
         {error && <Alert>{error}</Alert>}
         <TextField label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -49,7 +49,7 @@ export function LoginPage() {
           </Link>
         </div>
         <Button type="submit" loading={busy} disabled={!email || !password} className="w-full">
-          Sign in
+          Log in
         </Button>
         <p className="text-center text-sm text-slate-600 dark:text-slate-400">
           New to OneDesk?{" "}

@@ -240,7 +240,7 @@ export function AdminUsersPage() {
         open={!!confirmTarget}
         onClose={() => setConfirmTarget(null)}
         title={`Deactivate ${confirmTarget?.displayName ?? ""}?`}
-        description="They'll be signed out everywhere and can't sign in until you reactivate them. Their tasks and comments stay."
+        description="They'll be logged out everywhere and can't log in until you reactivate them. Their tasks and comments stay."
         footer={
           <>
             <Button variant="secondary" onClick={() => setConfirmTarget(null)}>Cancel</Button>
@@ -365,7 +365,7 @@ function InviteModal({ open, onClose, users, adminUid }: { open: boolean; onClos
       open={open}
       onClose={() => !busy && onClose()}
       title="Invite someone to OneDesk"
-      description="They get an email with a link to choose their password. Once they've set it, they can sign in. Add them to boards from each board's settings."
+      description="They get an email with a link to choose their password. Once they've set it, they can log in. Add them to boards from each board's settings."
     >
       <form onSubmit={submit} className="space-y-4">
         <TextField

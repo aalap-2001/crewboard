@@ -163,8 +163,8 @@ export function UpdatesPage() {
             <RequestMenu count={requestBadge} onNew={() => setApplying(true)} onList={openRequests} />
             {isAdmin && <Button variant="secondary" icon={Download} onClick={() => setAttendanceOpen(true)}>Attendance</Button>}
             {signedIn && (
-              <Button variant="danger" icon={LogOut} onClick={() => void doPunch("out")} disabled={punching} title={fromEarlier ? `Signed in since ${formatDate(mySession!.day)}, ${timeOf(mySession!.start)}` : undefined}>
-                {fromEarlier ? `Sign out of ${formatDate(mySession!.day).replace(/, \d{4}$/, "")}` : "Sign out"}
+              <Button variant="danger" icon={LogOut} onClick={() => void doPunch("out")} disabled={punching} title={fromEarlier ? `Checked in since ${formatDate(mySession!.day)}, ${timeOf(mySession!.start)}` : undefined}>
+                {fromEarlier ? `Check-Out of ${formatDate(mySession!.day).replace(/, \d{4}$/, "")}` : "Check-Out"}
               </Button>
             )}
             {(!signedIn || fromEarlier) && (
@@ -173,7 +173,7 @@ export function UpdatesPage() {
                   <option value="office">Office</option>
                   <option value="home">Work from home</option>
                 </InlineSelect>
-                <Button variant="success" icon={LogIn} onClick={() => void doPunch("in")} disabled={punching}>{fromEarlier ? "Sign in for today" : "Sign in"}</Button>
+                <Button variant="success" icon={LogIn} onClick={() => void doPunch("in")} disabled={punching}>{fromEarlier ? "Check-In for today" : "Check-In"}</Button>
               </>
             )}
           </>
@@ -188,7 +188,7 @@ export function UpdatesPage() {
         <div className="space-y-4">
           {/* Row 1: four small cards about today. Each one scrolls inside itself, so the row stays short. */}
           <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
-            <Card title={isAdmin ? "Attendance today" : "Your attendance today"} subtitle={isAdmin ? `${byPerson.filter((x) => x.rec.open).length} signed in now \u00b7 first sign-in to last sign-out` : "First sign-in to last sign-out"} scroll="max-h-[8.5rem]">
+            <Card title={isAdmin ? "Attendance today" : "Your attendance today"} subtitle={isAdmin ? `${byPerson.filter((x) => x.rec.open).length} checked in now \u00b7 first check-in to last check-out` : "First check-in to last check-out"} scroll="max-h-[8.5rem]">
               {byPerson.length ? (
                 <ul className="divide-y divide-slate-200/70 px-4 text-sm text-slate-800">
                   {byPerson.map(({ uid, sessions, rec }) => (
@@ -202,14 +202,14 @@ export function UpdatesPage() {
                       </div>
                       <ul className="mt-0.5 space-y-0.5 pl-4 text-xs text-slate-500">
                         {sessions.map((s, k) => (
-                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : s.missed ? "no sign-out" : "now"} · {PLACE_LABELS[s.place]}{s.day < calDay ? ` · since ${formatDate(s.day)}` : ""}</li>
+                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : s.missed ? "no check-out" : "now"} · {PLACE_LABELS[s.place]}{s.day < calDay ? ` · since ${formatDate(s.day)}` : ""}</li>
                         ))}
                       </ul>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="px-4 py-3 text-sm text-slate-500">{isAdmin ? "Nobody has signed in yet." : "You haven't signed in yet."}</p>
+                <p className="px-4 py-3 text-sm text-slate-500">{isAdmin ? "Nobody has checked in yet." : "You haven't checked in yet."}</p>
               )}
             </Card>
             {isAdmin && (

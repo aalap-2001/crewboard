@@ -40,7 +40,7 @@ export function VerifyEmailPage() {
         <Button className="w-full" loading={busy === "check"} onClick={() => void act("check")}>I've verified, continue</Button>
         <Button className="w-full" variant="secondary" loading={busy === "resend"} onClick={() => void act("resend")}>Resend email</Button>
         <button type="button" onClick={() => void signOut()} className="block w-full text-center text-sm font-semibold text-brand-600 dark:text-brand-400">
-          Sign out
+          Log-Out
         </button>
       </div>
     </AuthLayout>

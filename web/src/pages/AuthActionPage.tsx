@@ -111,7 +111,7 @@ export function AuthActionPage() {
           error={mismatch ? "Passwords don't match." : null}
         />
         <Button type="submit" loading={busy} disabled={password.length < MIN_LENGTH || password !== confirm} className="w-full">
-          {isSetup ? "Set password and sign in" : "Save password and sign in"}
+          {isSetup ? "Set password and log in" : "Save password and log in"}
         </Button>
       </form>
     </AuthLayout>

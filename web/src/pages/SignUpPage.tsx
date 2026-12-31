@@ -34,7 +34,7 @@ export function SignUpPage() {
       const code = (err as { code?: string }).code;
       setError(
         code === "auth/email-already-in-use"
-          ? "An account with this email already exists. Sign in or reset your password."
+          ? "An account with this email already exists. Log in or reset your password."
           : code === "crewboard/domain"
             ? "Enter a valid email address."
             : errorMessage(err)
@@ -79,7 +79,7 @@ export function SignUpPage() {
         <Button type="submit" loading={busy} disabled={!ok} className="w-full">Create account</Button>
         <p className="text-center text-sm text-slate-600 dark:text-slate-400">
           Already have an account?{" "}
-          <Link to="/login" className="font-semibold text-brand-600 dark:text-brand-400">Sign in</Link>
+          <Link to="/login" className="font-semibold text-brand-600 dark:text-brand-400">Log in</Link>
         </p>
       </form>
     </AuthLayout>

@@ -42,7 +42,7 @@ export function ForgotPasswordPage() {
             If <strong>{email.trim()}</strong> has a OneDesk account, a reset link is on its way. The link works for 1 hour.
           </p>
         </div>
-        <Link to="/login" className="mt-6 inline-block text-sm font-semibold text-brand-600 dark:text-brand-400">Back to sign in</Link>
+        <Link to="/login" className="mt-6 inline-block text-sm font-semibold text-brand-600 dark:text-brand-400">Back to log in</Link>
       </AuthLayout>
     );
   }
@@ -53,7 +53,7 @@ export function ForgotPasswordPage() {
         {error && <Alert>{error}</Alert>}
         <TextField label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <Button type="submit" loading={busy} disabled={!email.trim()} className="w-full">Send reset link</Button>
-        <Link to="/login" className="block text-center text-sm font-semibold text-brand-600 dark:text-brand-400">Back to sign in</Link>
+        <Link to="/login" className="block text-center text-sm font-semibold text-brand-600 dark:text-brand-400">Back to log in</Link>
       </form>
     </AuthLayout>
   );
