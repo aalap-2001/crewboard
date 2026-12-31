@@ -87,12 +87,22 @@ export function MessagePane({
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  // Looking at it marks it read.
+  // Looking at it marks it read. Not while the tab is in the background: then nobody has seen it yet.
   const newest = messages?.length ? messages[messages.length - 1].createdAt?.toMillis() ?? 0 : 0;
   useEffect(() => {
     if (!isMember && channel.kind === "channel") return;
-    const t = setTimeout(() => void markRead(user.uid, channel.id).catch(() => undefined), 400);
-    return () => clearTimeout(t);
+    let t: number | undefined;
+    const look = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", look);
+      t = window.setTimeout(() => void markRead(user.uid, channel.id).catch(() => undefined), 400);
+    };
+    document.addEventListener("visibilitychange", look);
+    look();
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.clearTimeout(t);
+    };
   }, [channel.id, newest, user.uid, isMember, channel.kind]);
 
   async function send() {
@@ -339,7 +349,7 @@ export function MessagePane({
             />
             <Button type="submit" size="sm" icon={SendHorizontal} loading={sending} disabled={!text.trim() && !files.length} aria-label="Send message"><span className="max-sm:sr-only">Send</span></Button>
           </div>
-          <p className="mt-1 px-1 text-[11px] text-slate-400">Enter to send, Shift+Enter for a new line. Attach up to 3 files, 5 MB each.</p>
+          <p className="mt-1 px-1 text-[11px] text-slate-400">Enter to send, Shift+Enter for a new line. {channel.kind === "channel" && "Type @name or @all to alert people. "}Attach up to 3 files, 5 MB each.</p>
         </form>
       ) : (
         <div className="flex items-center justify-between gap-3 border-t border-slate-200/70 bg-slate-50 px-4 py-3">
