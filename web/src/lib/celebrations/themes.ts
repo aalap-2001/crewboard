@@ -133,6 +133,9 @@ export const THEMES: Theme[] = [
 
   // ---------- New Year's Day (1 January only, see detect.ts) ----------
   T("new_year", "New Year", "general", [], "new year|new years|new years day|new year day|happy new year|english new year", "#1e1b4b,#7c3aed,#fde047,#fff,#38bdf8,#f472b6,#fb923c", "light", "firework,popper,star,balloons,streamers,sparkle", "spark", "Wishing you a wonderful year ahead."),
+  // ---------- national days ----------
+  T("republic_day", "Republic Day", IN, [], "republic day|indian republic day|india republic day|gantantra diwas|gantantra divas", "#ea580c,#166534,#fff,#fdba74,#4ade80,#60a5fa", "light", "balloons,star,streamers,popper,sparkle", "confetti", "Proud to celebrate it together."),
+  T("labour_day", "Labour Day", "general", [], "labour day|international labour day|international workers day|kamgar din", "#1e3a8a,#0e7490,#fde047,#fff,#fb923c,#38bdf8", "light", "tools,star,balloons,streamers", "confetti", "Thank you for everything you do."),
   // ---------- birthdays and the general look ----------
   T("birthday", "Birthday", "birthday", [], "birthday|happy birthday|bday|birth day", "#be185d,#7c3aed,#fde047,#38bdf8,#f472b6,#34d399,#fb923c", "light", "cake,balloons,popper,gift,streamers,star", "confetti", "Wishing you a wonderful year ahead."),
   T("festive", "General festive", "general", [], "festival|festive|celebration|general festive", "#6d28d9,#db2777,#fde047,#fff,#fb923c,#38bdf8", "light", "lantern,star,marigold,streamers", "confetti", "Wishing you and your loved ones a joyful celebration."),

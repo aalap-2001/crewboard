@@ -7,7 +7,7 @@ import { usThemesOn } from "./us";
 
 /** The fields of an announcement the engine needs (a Firestore document has more). */
 export interface AnnouncementLite {
-  kind: "birthday" | "holiday" | "festival";
+  kind: "birthday" | "holiday" | "festival" | "optional";
   name: string;
   date: string;
   month: number;
@@ -146,7 +146,7 @@ export function detectOccasions(input: {
     const add = (list: Occasion[], o: Occasion, name: string) => list.push(eve ? inAdvance(o, name) : o);
 
     for (const a of announcements) {
-      if ((a.kind !== "festival" && a.kind !== "holiday") || a.date !== date) continue;
+      if (a.kind === "birthday" || a.date !== date) continue;
       const chosen = settings.lookOverrides[nameKey(a.name)];
       const matches = chosen && themeById(chosen) ? [themeById(chosen)!] : matchThemes(a.name).map((m) => m.theme);
       // Many calendars have a new year; the fireworks look is for 1 January.

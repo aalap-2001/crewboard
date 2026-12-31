@@ -26,6 +26,7 @@ export const THEME_EMOJI: Record<string, string> = {
   // US
   good_friday: "\u271D\uFE0F", halloween: "\u{1F383}", thanksgiving: "\u{1F983}", christmas: "\u{1F384}",
   // people and the general look
+  republic_day: "\u{1F1EE}\u{1F1F3}", labour_day: "\u{1F6E0}\uFE0F",
   new_year: "\u{1F386}",
   birthday: "\u{1F382}", festive: "\u{1F389}",
 };
