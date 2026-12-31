@@ -1,0 +1,4 @@
+# The Google key file is only for google.php; nobody can open it from the web.
+<Files ".ht*">
+  Require all denied
+</Files>
