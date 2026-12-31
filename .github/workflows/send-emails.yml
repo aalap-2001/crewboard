@@ -3,11 +3,9 @@ name: Send notification emails
 # The free Firebase plan can't run Cloud Functions, so this job sends pending notifications instead:
 # by email (the SMTP_* secrets) and to a Google Chat space (the GOOGLE_CHAT_WEBHOOK secret). Either one is enough.
 # Setting up Google Chat: docs/google-chat.md. To check it works, run this workflow by hand and tick the test box.
-# The Cloudflare Worker (worker/notify.js) starts it the moment something happens and every 5 minutes. GitHub's own timer
-# below is only a backup: in practice it can be hours late.
+# This is the spare: the Google Apps Script in alerts-script/ sends alerts within seconds (docs/instant-alerts.md).
+# Start this by hand if the script is ever down. It has no timer, so that nobody gets the same email twice.
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       test_chat:
@@ -98,5 +96,5 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
-          GOOGLE_CHAT_WEBHOOK: ${{ secrets.GOOGLE_CHAT_WEBHOOK }}
+          # No GOOGLE_CHAT_WEBHOOK here: alerts are personal, so they never go to a shared Chat space.
         run: node functions/lib/notifications/sendPending.js
