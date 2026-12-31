@@ -79,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const signedInAt = Date.parse(user.metadata.lastSignInTime ?? "") || Date.now();
     const check = () => {
       if (Date.now() - signedInAt < SESSION_MS) return;
-      setNotice(`Your session ended after ${SESSION_HOURS} hours. Please sign in again.`);
+      setNotice(`Your session ended after ${SESSION_HOURS} hours. Please log in again.`);
       void fbSignOut(auth);
     };
     check();
@@ -115,7 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await user.getIdToken(true); // make sure the token carries email_verified
             await createMyProfile(user.uid, user.email, user.displayName ?? "");
           } catch {
-            await kickOut("We couldn't create your OneDesk profile. Try signing in again.");
+            await kickOut("We couldn't create your OneDesk profile. Try logging in again.");
           }
           return;
         }
