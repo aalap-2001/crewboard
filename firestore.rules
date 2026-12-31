@@ -903,22 +903,40 @@ service cloud.firestore {
     // the chosen approver and admins.
     function validLeave(d) {
       return d.keys().hasOnly(['applicantId', 'approverId', 'approverIds', 'decidedBy', 'type', 'startDate', 'endDate', 'halfDay', 'status',
-                               'cancelRequested', 'decidedAt', 'createdAt', 'updatedAt'])
+                               'cancelRequested', 'decidedAt', 'createdAt', 'updatedAt', 'checkIn', 'checkOut', 'place'])
         && d.applicantId is string && d.approverId is string
         // Several approvers: the list holds the first one, never the applicant, and at most 8 people.
         && (!('approverIds' in d)
             || (d.approverIds is list && d.approverIds.size() >= 1 && d.approverIds.size() <= 8
                 && d.approverIds.hasAll([d.approverId]) && !d.approverIds.hasAny([d.applicantId])))
         && (!('decidedBy' in d) || d.decidedBy is string)
-        && d.type in ['casual', 'sick', 'unpaid', 'other', 'wfh', 'optional']
+        && d.type in ['casual', 'sick', 'unpaid', 'other', 'wfh', 'optional', 'regularize']
         && d.startDate is string && d.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.endDate is string && d.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.endDate >= d.startDate
         && d.halfDay is bool && (!d.halfDay || d.startDate == d.endDate)
         // An optional holiday is a single whole day.
         && (d.type != 'optional' || (d.startDate == d.endDate && d.halfDay == false))
+        // Correcting attendance: one day, with the hours worked. Nothing else carries hours.
+        && (d.type == 'regularize' ? validHours(d) : !d.keys().hasAny(['checkIn', 'checkOut', 'place']))
         && d.status in ['pending', 'approved', 'declined', 'cancelled']
         && d.cancelRequested is bool;
+    }
+
+    // The hours of an attendance correction, "09:30" to "18:30". The end is '' when the day is not over yet.
+    function validHours(d) {
+      return d.startDate == d.endDate && d.halfDay == false
+        && d.checkIn is string && d.checkIn.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && d.checkOut is string && (d.checkOut == '' || (d.checkOut.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') && d.checkOut > d.checkIn))
+        && d.place in ['office', 'home'];
+    }
+
+    // The first day of the attendance sheet that is still open: sheets run from the 26th to the 25th.
+    function sheetStartInIndia() {
+      let t = request.time + duration.value(330, 'm');
+      let y = (t.day() < 26 && t.month() == 1) ? t.year() - 1 : t.year();
+      let m = t.day() >= 26 ? t.month() : (t.month() == 1 ? 12 : t.month() - 1);
+      return string(y) + (m < 10 ? '-0' : '-') + string(m) + '-26';
     }
 
     // One of the people chosen to approve this request (older requests only have approverId).
@@ -954,12 +972,16 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
         && existsAfter(/databases/$(database)/documents/leaves/$(leaveId)/details/info)
+        // Attendance can be corrected up to today, and only while its sheet is open. Only today's may still be missing its end.
+        && (request.resource.data.type != 'regularize'
+            || (request.resource.data.startDate <= todayInIndia() && request.resource.data.startDate >= sheetStartInIndia()
+                && (request.resource.data.checkOut != '' || request.resource.data.startDate == todayInIndia())))
         // An optional holiday is saved together with that year's marker document (see optionalUse below).
         && (request.resource.data.type != 'optional'
             || existsAfter(/databases/$(database)/documents/optionalUse/$(request.auth.uid + '_' + request.resource.data.startDate.split('-')[0])));
       allow update: if isActive()
         && validLeave(request.resource.data)
-        && !changedKeys().hasAny(['applicantId', 'approverId', 'approverIds', 'type', 'startDate', 'endDate', 'halfDay', 'createdAt'])
+        && !changedKeys().hasAny(['applicantId', 'approverId', 'approverIds', 'type', 'startDate', 'endDate', 'halfDay', 'createdAt', 'checkIn', 'checkOut', 'place'])
         && request.resource.data.updatedAt == request.time
         && (
           // the applicant withdraws a request nobody has decided yet
@@ -1160,6 +1182,16 @@ service cloud.firestore {
         && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.at == request.time;
       allow update, delete: if false;
+    }
+
+    // "Yes, still working", answered from the reminder email. Only the alerts script reads it (alerts-script/Code.gs).
+    match /stillWorking/{uid} {
+      allow read: if isActive() && uid == request.auth.uid;
+      allow create, update: if isActive() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['checkInId', 'at'])
+        && request.resource.data.checkInId is string && request.resource.data.checkInId.size() <= 100
+        && request.resource.data.at == request.time;
+      allow delete: if false;
     }
 
     // The earlier once-a-day check-ins are kept for admins and their owners; no new ones are made.
