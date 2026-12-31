@@ -111,8 +111,11 @@ jobs:
   # Publishes the web app to GoDaddy at https://onedesk.kairosccl.ai
   # Needs the repository secrets GODADDY_FTP_HOST, GODADDY_FTP_USER and GODADDY_FTP_PASS. Until they are set, it does nothing.
   # The FTP account's home folder must be public_html/onedesk.kairosccl.ai, so it can't touch the other sites.
+  # The optional secret GOOGLE_CLIENT_SECRET keeps Google Calendar connected (web/public/api/google.php).
+  # Skipped when the commit title contains [pages only]: that version goes to GitHub Pages alone.
   godaddy:
     needs: deploy
+    if: ${{ !contains(github.event.head_commit.message, '[pages only]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -164,8 +167,16 @@ jobs:
           FTP_HOST: ${{ secrets.GODADDY_FTP_HOST }}
           FTP_USER: ${{ secrets.GODADDY_FTP_USER }}
           FTP_PASS: ${{ secrets.GODADDY_FTP_PASS }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           cd web/dist
+          # Only GoDaddy gets the Google key. Its web server never shows files whose names start with .ht
+          if [[ "$GOOGLE_CLIENT_SECRET" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            printf "<?php return '%s';\n" "$GOOGLE_CLIENT_SECRET" > api/.ht-google.php
+          elif [ -n "$GOOGLE_CLIENT_SECRET" ]; then
+            echo "::warning::GOOGLE_CLIENT_SECRET doesn't look like a Google client secret, so it was not used"
+          fi
+
           # The login goes to curl on stdin, so it never shows up in the process list. TLS is required.
           ftp() {
             local login="$FTP_USER:$FTP_PASS"
