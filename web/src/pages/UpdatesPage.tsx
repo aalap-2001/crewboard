@@ -202,7 +202,7 @@ export function UpdatesPage() {
                       </div>
                       <ul className="mt-0.5 space-y-0.5 pl-4 text-xs text-slate-500">
                         {sessions.map((s, k) => (
-                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : s.missed ? "no check-out" : "now"} · {PLACE_LABELS[s.place]}{s.day < calDay ? ` · since ${formatDate(s.day)}` : ""}</li>
+                          <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : s.missed ? "no check-out" : "now"} · {PLACE_LABELS[s.place]}{s.auto ? " · checked out automatically" : ""}{s.day < calDay ? ` · since ${formatDate(s.day)}` : ""}</li>
                         ))}
                       </ul>
                     </li>
