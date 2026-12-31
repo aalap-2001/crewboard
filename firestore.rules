@@ -1043,19 +1043,37 @@ service cloud.firestore {
       return isAdmin() || get(userPath(request.auth.uid)).data.get('canAnnounce', false) == true;
     }
     function validNotice(d) {
-      return d.keys().hasOnly(['title', 'body', 'authorId', 'authorName', 'createdAt', 'expiresAt'])
+      return d.keys().hasOnly(['title', 'body', 'authorId', 'authorName', 'createdAt', 'expiresAt', 'image'])
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 120
         && d.body is string && d.body.size() <= 2000
         && d.authorId == request.auth.uid
         && d.authorName is string && d.authorName.size() <= 80
         && d.createdAt == request.time
         && d.expiresAt is timestamp && d.expiresAt > request.time
-        && d.expiresAt <= request.time + duration.value(30, 'd');
+        && d.expiresAt <= request.time + duration.value(30, 'd')
+        && (!('image' in d)
+            || (d.image is map && d.image.keys().hasOnly(['width', 'height'])
+                && d.image.width is int && d.image.width >= 1 && d.image.width <= 4000
+                && d.image.height is int && d.image.height >= 1 && d.image.height <= 4000));
     }
     match /notices/{noticeId} {
       allow read: if isActive();
       allow create: if isActive() && mayAnnounce() && validNotice(request.resource.data);
       allow delete: if isActive() && (isAdmin() || resource.data.authorId == request.auth.uid);
+
+      // The announcement's picture (PNG or JPEG, under 1 MB), saved in the same write as the announcement.
+      match /image/{imageId} {
+        allow read: if isActive();
+        allow create: if isActive() && mayAnnounce() && imageId == 'main'
+          && request.resource.data.keys().hasOnly(['data', 'contentType', 'uploadedBy'])
+          && request.resource.data.data is bytes && request.resource.data.data.size() >= 1 && request.resource.data.data.size() <= 900000
+          && request.resource.data.contentType in ['image/png', 'image/jpeg']
+          && request.resource.data.uploadedBy == request.auth.uid
+          && getAfter(/databases/$(database)/documents/notices/$(noticeId)).data.authorId == request.auth.uid
+          && 'image' in getAfter(/databases/$(database)/documents/notices/$(noticeId)).data;
+        allow update: if false;
+        allow delete: if isActive() && (isAdmin() || resource.data.uploadedBy == request.auth.uid);
+      }
     }
 
     match /announcements/{announcementId} {
