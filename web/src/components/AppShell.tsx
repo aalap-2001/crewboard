@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { CircleCheckBig, House, LayoutDashboard, LayoutGrid, LogOut, MessagesSquare, UserRound, Users } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { ROLE_LABELS } from "@/lib/types";
-import { Logo } from "./Logo";
+import { HeaderLogo } from "./celebration/HeaderLogo";
 import { Avatar } from "./Avatar";
 import { ProductsProvider } from "@/lib/products";
 import { UsersProvider } from "@/lib/users";
@@ -126,7 +126,7 @@ export function AppShell() {
       </a>
       <header className="sticky top-0 z-30 border-b border-white/60 bg-white/50 shadow-[0_1px_0_rgb(49_46_129/0.08),0_8px_24px_-12px_rgb(49_46_129/0.25)] backdrop-blur-2xl backdrop-saturate-150 dark:border-slate-800 dark:bg-slate-950/90">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:px-6">
-          <Link to="/" aria-label="OneDesk home"><Logo /></Link>
+          <Link to="/" aria-label="OneDesk home"><HeaderLogo /></Link>
           <nav aria-label="Main" className="hidden items-center gap-1 sm:flex">
             {nav.map((n) => (
               <NavLink key={n.to} to={n.to} end className={() => linkCls({ isActive: n.match(pathname) })}>
