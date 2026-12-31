@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { AlertTriangle, Bug, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, ListTodo, Package, Ticket, UserX } from "lucide-react";
@@ -51,29 +51,30 @@ function useColumns(boards: BoardDoc[]) {
   }, [byBoard]);
 }
 
-/** Latest activity for each task, refetched only when that task changes. */
-function useLatestActivity(tasks: TaskDoc[]) {
+/** What was found for each task or ticket, kept while OneDesk is open. Reading it again would use up the database's free daily limit. */
+const found = new Map<string, { at: number; latest: Promise<ActivityDoc | null> }>();
+
+/** The latest update for each task (or ticket), read again only for the ones that changed. */
+function useLatest(items: { id: string; updatedAt: TaskDoc["updatedAt"] | null }[], read: (id: string) => Promise<ActivityDoc | null>) {
   const [latest, setLatest] = useState<Map<string, ActivityDoc | null>>(new Map());
-  const seen = useRef(new Map<string, number>());
   useEffect(() => {
     let alive = true;
-    const stale = tasks.filter((t) => seen.current.get(t.id) !== (t.updatedAt?.toMillis() ?? 0));
-    stale.forEach((t) => seen.current.set(t.id, t.updatedAt?.toMillis() ?? 0));
-    if (!stale.length) return;
-    void Promise.all(
-      stale.map(async (t) => [t.id, await latestUpdate(t.id).catch(() => null)] as const)
-    ).then((pairs) => {
-      if (alive) setLatest((m) => { const n = new Map(m); pairs.forEach(([id, a]) => n.set(id, a)); return n; });
+    const all = items.map(async (t) => {
+      const at = t.updatedAt?.toMillis() ?? 0;
+      let f = found.get(t.id);
+      if (!f || f.at !== at) {
+        f = { at, latest: read(t.id).catch(() => (found.delete(t.id), null)) };
+        found.set(t.id, f);
+      }
+      return [t.id, await f.latest] as const;
     });
+    void Promise.all(all).then((pairs) => alive && setLatest(new Map(pairs)));
     return () => {
       alive = false;
-      // let a later run refetch anything this one didn't finish
-      stale.forEach((t) => seen.current.delete(t.id));
     };
-  }, [tasks]);
+  }, [items, read]);
   return latest;
 }
-
 
 // ---------- page ----------
 /** Everything the dashboard's pieces need to describe and open a task. */
@@ -132,7 +133,7 @@ export function DashboardPage() {
         .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.title.localeCompare(b.title)),
     [tasks, boardsById, boardFilter, columns]
   );
-  const latest = useLatestActivity(open);
+  const latest = useLatest(open, latestUpdate);
 
   const lists: Record<ListKey, TaskDoc[]> = useMemo(
     () => ({
@@ -700,26 +701,6 @@ const TICKET_LIST_TITLES: Record<TicketListKey, string> = {
   unassigned: "Open tickets with no assignee",
 };
 
-/** Latest creation or status change for each ticket, refetched only when that ticket changes. */
-function useLatestTicketEvents(tickets: TicketDoc[]) {
-  const [latest, setLatest] = useState<Map<string, ActivityDoc | null>>(new Map());
-  const seen = useRef(new Map<string, number>());
-  useEffect(() => {
-    let alive = true;
-    const stale = tickets.filter((t) => seen.current.get(t.id) !== (t.updatedAt?.toMillis() ?? 0));
-    stale.forEach((t) => seen.current.set(t.id, t.updatedAt?.toMillis() ?? 0));
-    if (!stale.length) return;
-    void Promise.all(stale.map(async (t) => [t.id, await latestTicketEvent(t.id).catch(() => null)] as const)).then((pairs) => {
-      if (alive) setLatest((m) => { const n = new Map(m); pairs.forEach(([id, a]) => n.set(id, a)); return n; });
-    });
-    return () => {
-      alive = false;
-      stale.forEach((t) => seen.current.delete(t.id));
-    };
-  }, [tickets]);
-  return latest;
-}
-
 function TicketsCard({ tickets, ctx }: { tickets: TicketDoc[]; ctx: Ctx }) {
   const navigate = useNavigate();
   const [list, setList] = useState<TicketListKey | null>(null);
@@ -737,7 +718,7 @@ function TicketsCard({ tickets, ctx }: { tickets: TicketDoc[]; ctx: Ctx }) {
     () => [...tickets].sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0)).slice(0, 6),
     [tickets]
   );
-  const latest = useLatestTicketEvents(recent);
+  const latest = useLatest(recent, latestTicketEvent);
   const boardName = (id: string) => ctx.boardsById.get(id)?.name ?? "a board";
   const openTicket = (t: TicketDoc) => { setList(null); navigate(`/tickets/${t.id}`); };
 
