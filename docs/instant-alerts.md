@@ -41,9 +41,9 @@ After changing `Code.gs` here, paste it in again, then **Deploy > Manage deploym
 
 The same script looks after check-outs (`checkOuts` in `Code.gs`):
 
-1. Ten minutes before someone has been checked in for 9 hours, it asks "Are you still working?" in their private Google Chat, with the buttons **Yes, still working** and **No, check me out**.
+1. Ten minutes before it is 9 hours since someone's first check-in of the day, it asks "Are you still working?" in their private Google Chat, with the buttons **Yes, still working** and **No, check me out**.
 2. **Yes** keeps them checked in, and it asks again 9 hours later. **No** checks them out at the time they pressed it.
-3. With no answer they are checked out at exactly 9 hours, marked as automatic. They get a new Chat message with **Check in again**, and an email.
+3. With no answer they are checked out at exactly 9 hours, marked as automatic. Breaks count, like in the hours OneDesk shows. They get a new Chat message with **Check in again**, and an email.
 
 The buttons run in the Apps Script project **OneDesk Chat app** (`alerts-script/chat-app/`). After changing that code: **Deploy > Manage deployments > Edit > New version**. People who don't have the app get the question by email, with a link that opens OneDesk to answer it.
 
