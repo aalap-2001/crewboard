@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { CircleCheckBig, House, LayoutDashboard, LayoutGrid, LogOut, MessagesSquare, UserRound, Users } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { ROLE_LABELS } from "@/lib/types";
+import { startInstantAlerts } from "@/lib/instantAlerts";
 import { HeaderLogo } from "./celebration/HeaderLogo";
 import { Avatar } from "./Avatar";
 import { ProductsProvider } from "@/lib/products";
@@ -71,6 +72,13 @@ function UserMenu() {
   );
 }
 
+/** Has the alerts this person causes sent within seconds. */
+function InstantAlerts() {
+  const { user } = useSignedIn();
+  useEffect(() => startInstantAlerts(user.uid), [user.uid]);
+  return null;
+}
+
 /** Admins only: keeps the shared workspace (epics, features, stories, bugs) open to every active person. */
 function WorkspaceKeeper() {
   const { user } = useSignedIn();
@@ -119,6 +127,7 @@ export function AppShell() {
     <ProductsProvider>
     <HuddleProvider>
     <GcalProvider>
+    <InstantAlerts />
     {role === "admin" && <WorkspaceKeeper />}
     <div className="min-h-screen">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">
