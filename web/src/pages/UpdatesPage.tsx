@@ -7,7 +7,8 @@ import { downloadHolidayCalendar, holidaySet, watchAnnouncements } from "@/lib/a
 import { errorMessage } from "@/lib/api";
 import { addDaysISO, formatDate, todayISO } from "@/lib/dates";
 import { PLACE_LABELS, dayRecord, formatWorked, openSession, punch, sessionsOf, watchPunches, type PunchDoc, type PunchPlace } from "@/lib/punches";
-import { approversOf, isSunday, watchLeaves } from "@/lib/leave";
+import { answerStillWorking } from "@/lib/stillWorking";
+import { approversOf, isRegularize, isSunday, watchRequests, workedHours } from "@/lib/leave";
 import { useUsers } from "@/lib/users";
 import type { AnnouncementDoc, LeaveDoc } from "@/lib/types";
 import { AnnouncementsAdmin } from "@/components/leave/AnnouncementsAdmin";
@@ -15,6 +16,7 @@ import { GoogleCalendarButton } from "@/components/gcal/GoogleCalendarModal";
 import { AttendanceModal } from "@/components/leave/AttendanceModal";
 import { ApplyLeaveModal } from "@/components/leave/ApplyLeaveModal";
 import { NoticeBoard } from "@/components/leave/NoticeBoard";
+import { RegularizeModal } from "@/components/leave/RegularizeModal";
 import { RequestMenu } from "@/components/leave/RequestMenu";
 import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
 import { LeaveFeed, LeaveRow } from "@/components/leave/LeaveFeed";
@@ -83,11 +85,14 @@ function TeamToday({ tabs, short }: { short: boolean; tabs: { label: string; cou
 export function UpdatesPage() {
   const { user, role } = useSignedIn();
   const { byId } = useUsers();
-  const [leaves, setLeaves] = useState<LeaveDoc[] | null>(null);
+  // Every request, and the ones that mean someone is away (all but attendance corrections).
+  const [requests, setRequests] = useState<LeaveDoc[] | null>(null);
+  const leaves = useMemo(() => requests?.filter((l) => !isRegularize(l)) ?? null, [requests]);
   const [announcements, setAnnouncements] = useState<AnnouncementDoc[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
-  // The Requests & decisions popup, opened from the Leaves menu.
+  const [regularizing, setRegularizing] = useState<{ day: string | null } | null>(null);
+  // The Requests & decisions popup, opened from the Request menu.
   const [requestsOpen, setRequestsOpen] = useState(false);
   // When this person last opened Requests & decisions, kept on this device. Decisions after it count as news.
   const seenKey = `onedesk.requestsSeen.${user.uid}`;
@@ -143,17 +148,17 @@ export function UpdatesPage() {
     } catch (e) { toast(errorMessage(e), "error"); } finally { setPunching(false); }
   }
 
-  useEffect(() => watchLeaves(isAdmin, user.uid, setLeaves, (e) => setError(errorMessage(e))), [isAdmin, user.uid]);
+  useEffect(() => watchRequests(isAdmin, user.uid, setRequests, (e) => setError(errorMessage(e))), [isAdmin, user.uid]);
   useEffect(() => watchAnnouncements(setAnnouncements, (e) => setError(errorMessage(e))), []);
 
   const holidays = useMemo(() => holidaySet(announcements ?? []), [announcements]);
   const waiting = useMemo(
-    () => (leaves ?? []).filter((l) => approversOf(l).includes(user.uid) && (l.status === "pending" || (l.status === "approved" && l.cancelRequested && l.endDate >= today))),
-    [leaves, user.uid, today]
+    () => (requests ?? []).filter((l) => approversOf(l).includes(user.uid) && (l.status === "pending" || (l.status === "approved" && l.cancelRequested && l.endDate >= today))),
+    [requests, user.uid, today]
   );
   const decidedForMe = useMemo(
-    () => (leaves ?? []).filter((l) => l.applicantId === user.uid && !!l.decidedAt && l.decidedAt.toMillis() > seenAt).length,
-    [leaves, user.uid, seenAt]
+    () => (requests ?? []).filter((l) => l.applicantId === user.uid && !!l.decidedAt && l.decidedAt.toMillis() > seenAt).length,
+    [requests, user.uid, seenAt]
   );
   const requestBadge = waiting.length + (requestsOpen ? 0 : decidedForMe);
   const openRequests = () => {
@@ -171,6 +176,25 @@ export function UpdatesPage() {
     setParams((p) => { p.delete("requests"); return p; }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantsRequests]);
+  // The email that asks "Are you still working?" leads here with ?still=<that check-in>. (In Google Chat the buttons answer it there.)
+  const [asked, setAsked] = useState<string | null>(null);
+  const stillFor = params.get("still");
+  useEffect(() => {
+    if (!stillFor) return;
+    setAsked(stillFor);
+    setParams((p) => { p.delete("still"); return p; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stillFor]);
+  const sayStillWorking = async () => {
+    setPunching(true);
+    try {
+      await answerStillWorking(user.uid, asked!);
+      setAsked(null);
+      toast("Thanks. You stay checked in.", "success");
+    } catch (e) { toast(errorMessage(e), "error"); } finally { setPunching(false); }
+  };
+
+  const myFixToday = (requests ?? []).find((l) => isRegularize(l) && l.applicantId === user.uid && l.startDate === today && (l.status === "pending" || l.status === "approved"));
   const awayToday = useMemo(
     () => (isSunday(today) ? [] : leaves ?? []).filter((l) => l.status === "approved" && l.startDate <= today && today <= l.endDate),
     [leaves, today]
@@ -225,7 +249,7 @@ export function UpdatesPage() {
         subtitle={isAdmin ? "Leave, birthdays and holidays for the whole team." : "Your leave, birthdays and holidays."}
         actions={
           <>
-            <RequestMenu count={requestBadge} onNew={() => setApplying(true)} onList={openRequests} />
+            <RequestMenu count={requestBadge} onNew={() => setApplying(true)} onRegularize={() => setRegularizing({ day: null })} onList={openRequests} />
             {isAdmin && <Button variant="secondary" icon={Download} onClick={() => setAttendanceOpen(true)}>Attendance</Button>}
             {signedIn && (
               <Button variant="danger" icon={LogOut} onClick={() => void doPunch("out")} disabled={punching} title={fromEarlier ? `Checked in since ${formatDate(mySession!.day)}, ${timeOf(mySession!.start)}` : undefined}>
@@ -269,7 +293,7 @@ export function UpdatesPage() {
           </div>
           <div className="flex min-w-0 flex-col gap-4 lg:col-span-4">
             {waiting.length > 0 && (
-              <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Open Leaves, then Requests & decisions, to see them all." scroll="max-h-64">
+              <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Open Request, then Requests & decisions, to see them all." scroll="max-h-64">
                 <ul className="divide-y divide-slate-200/70">
                   {waiting.map((l) => <LeaveRow key={l.id} leave={l} holidays={holidays} />)}
                 </ul>
@@ -284,7 +308,16 @@ export function UpdatesPage() {
                 ]}
               />
             ) : (
-              <Card title="Your attendance today" subtitle="First check-in to last check-out" scroll="max-h-[8.5rem]">{attendanceList}</Card>
+              <Card title="Your attendance today" subtitle="First check-in to last check-out" scroll="max-h-[8.5rem]">
+                {attendanceList}
+                <p className="border-t border-slate-200/70 px-4 py-2 text-xs text-slate-500">
+                  {myFixToday ? (
+                    <>Regularize: {workedHours(myFixToday)} · {myFixToday.status === "approved" ? "approved" : "waiting for approval"}</>
+                  ) : (
+                    <button type="button" onClick={() => setRegularizing({ day: today })} className="font-medium text-brand-700 hover:underline">Forgot to check in?</button>
+                  )}
+                </p>
+              </Card>
             )}
             <div className="lg:relative lg:min-h-[11rem] lg:flex-1">
               <div className="lg:absolute lg:inset-0"><NoticeBoard announcements={announcements} fill /></div>
@@ -294,7 +327,7 @@ export function UpdatesPage() {
       )}
 
       <Modal open={requestsOpen} onClose={() => setRequestsOpen(false)} title="Requests and decisions" description={isAdmin ? "Newest first." : "Your requests, and requests that name you. Newest first."} size="lg">
-        {leaves && (
+        {requests && (
           <div className="space-y-4">
             {waiting.length > 0 && (
               <Card tone="attention" title={`Waiting for you (${waiting.length})`} subtitle="Requests that name you as an approver.">
@@ -304,12 +337,31 @@ export function UpdatesPage() {
               </Card>
             )}
             <Card title="All requests">
-              <LeaveFeed leaves={leaves} holidays={holidays} actionsElsewhere={new Set(waiting.map((l) => l.id))} />
+              <LeaveFeed leaves={requests} holidays={holidays} actionsElsewhere={new Set(waiting.map((l) => l.id))} />
             </Card>
           </div>
         )}
       </Modal>
       <ApplyLeaveModal open={applying} onClose={() => setApplying(false)} holidays={holidays} optionalHolidays={(announcements ?? []).filter((a) => a.kind === "optional")} leaves={leaves ?? []} today={today} />
+      <RegularizeModal open={!!regularizing} day={regularizing?.day ?? null} onClose={() => setRegularizing(null)} requests={requests ?? []} today={today} />
+      <Modal
+        open={!!asked}
+        onClose={() => setAsked(null)}
+        title="Are you still working?"
+        description={mySession ? `You checked in at ${timeOf(mySession.start)}. If you don't answer, you'll be checked out 9 hours after that.` : "You're already checked out. If you're still working, check in again."}
+        footer={
+          mySession ? (
+            <>
+              <Button variant="secondary" loading={punching} onClick={() => void doPunch("out").then(() => setAsked(null))}>No, check me out</Button>
+              <Button loading={punching} onClick={() => void sayStillWorking()}>Yes, still working</Button>
+            </>
+          ) : (
+            <Button onClick={() => setAsked(null)}>Close</Button>
+          )
+        }
+      >
+        <p className="text-sm text-slate-600">{mySession ? "If you stay checked in, we'll ask again every 9 hours." : "Use the Check-In button on this page."}</p>
+      </Modal>
       {isAdmin && <AttendanceModal open={attendanceOpen} onClose={() => setAttendanceOpen(false)} />}
       {role === "admin" && <AnnouncementsAdmin open={managing} onClose={() => setManaging(false)} announcements={announcements ?? []} />}
     </>
