@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
+import { AlertTriangle, Download, LogIn, LogOut, Clock } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { downloadHolidayCalendar, holidaySet, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
@@ -56,7 +56,7 @@ function Card({
   );
 }
 
-/** Admins: attendance and who is away, one at a time in the same panel. `short` leaves room for another card above it. */
+/** Admins: attendance, who is on leave and who hasn't checked in, one at a time in the same panel. `short` leaves room for another card above it. */
 function TeamToday({ tabs, short }: { short: boolean; tabs: { label: string; count: number; title: string; body: React.ReactNode }[] }) {
   const [open, setOpen] = useState(0);
   return (
@@ -70,7 +70,7 @@ function TeamToday({ tabs, short }: { short: boolean; tabs: { label: string; cou
             aria-selected={open === i}
             title={t.title}
             onClick={() => setOpen(i)}
-            className={clsx("flex-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition", open === i ? "bg-brand-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900")}
+            className={clsx("flex-auto whitespace-nowrap rounded-lg px-1.5 py-1.5 text-xs font-semibold transition", open === i ? "bg-brand-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900")}
           >
             {t.label} · {t.count}
           </button>
@@ -84,7 +84,7 @@ function TeamToday({ tabs, short }: { short: boolean; tabs: { label: string; cou
 /** Home: the team calendar, attendance, leave requests waiting for a decision, and announcements. */
 export function UpdatesPage() {
   const { user, role } = useSignedIn();
-  const { byId } = useUsers();
+  const { users, byId } = useUsers();
   // Every request, and the ones that mean someone is away (all but attendance corrections).
   const [requests, setRequests] = useState<LeaveDoc[] | null>(null);
   const leaves = useMemo(() => requests?.filter((l) => !isRegularize(l)) ?? null, [requests]);
@@ -195,8 +195,9 @@ export function UpdatesPage() {
   };
 
   const myFixToday = (requests ?? []).find((l) => isRegularize(l) && l.applicantId === user.uid && l.startDate === today && (l.status === "pending" || l.status === "approved"));
-  const awayToday = useMemo(
-    () => (isSunday(today) ? [] : leaves ?? []).filter((l) => l.status === "approved" && l.startDate <= today && today <= l.endDate),
+  // On leave today. Working from home is not leave: those people check in, and show under Attendance.
+  const onLeave = useMemo(
+    () => (isSunday(today) ? [] : leaves ?? []).filter((l) => l.type !== "wfh" && l.status === "approved" && l.startDate <= today && today <= l.endDate),
     [leaves, today]
   );
   const attendanceList = byPerson.length ? (
@@ -221,24 +222,51 @@ export function UpdatesPage() {
   ) : (
     <p className="px-4 py-3 text-sm text-slate-500">{isAdmin ? "Nobody has checked in yet." : "You haven't checked in yet."}</p>
   );
-  const awayList = awayToday.length ? (
+  const leaveList = onLeave.length ? (
     <ul className="px-4 py-2 text-sm text-slate-800">
-      {awayToday.map((l) => (
+      {onLeave.map((l) => (
         <li key={l.id} className="flex items-center gap-2 py-1">
           <Avatar name={byId.get(l.applicantId)?.displayName ?? "?"} url={byId.get(l.applicantId)?.avatarUrl} seed={l.applicantId} size="sm" />
           <span className="min-w-0 flex-1 truncate font-semibold">{byId.get(l.applicantId)?.displayName ?? "Former teammate"}</span>
-          {l.type === "wfh" ? (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-teal-50 px-1.5 py-0.5 text-xs font-semibold text-teal-700"><Home className="h-3 w-3" aria-hidden />Home</span>
-          ) : l.type === "optional" ? (
+          {l.type === "optional" ? (
             <span className="shrink-0 whitespace-nowrap rounded-md bg-sky-50 px-1.5 py-0.5 text-xs font-semibold text-sky-700">Optional holiday</span>
           ) : (
-            <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">Leave</span>
+            <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">{l.halfDay ? "Half-day leave" : "Leave"}</span>
           )}
         </li>
       ))}
     </ul>
   ) : (
-    <p className="px-4 py-3 text-sm text-slate-500">{isSunday(today) ? "Today is the weekly off." : "Everyone is in today."}</p>
+    <p className="px-4 py-3 text-sm text-slate-500">{isSunday(today) ? "Today is the weekly off." : "Nobody is on leave today."}</p>
+  );
+  // Admins: everyone who should be in today and hasn't checked in. Not on Sundays and holidays, nor for a full day of leave.
+  const dayOff = isSunday(today) ? "Today is the weekly off." : holidays.has(today) ? "Today is a holiday." : null;
+  const notIn = useMemo(() => {
+    if (!isAdmin || dayOff) return [];
+    const seen = new Set(byPerson.map((x) => x.uid));
+    return (users ?? [])
+      .filter((u) => u.active && !seen.has(u.uid))
+      .map((u) => ({ user: u, asked: (requests ?? []).filter((l) => l.applicantId === u.uid && l.startDate <= today && today <= l.endDate && (l.status === "approved" || l.status === "pending")) }))
+      .filter(({ asked }) => !asked.some((l) => l.status === "approved" && l.type !== "wfh" && !l.halfDay))
+      .map(({ user: u, asked }) => {
+        const l = asked.find((x) => x.status === "approved") ?? asked[0];
+        const note = !l ? "" : l.status === "pending" ? (isRegularize(l) ? "Regularize requested" : l.type === "wfh" ? "WFH requested" : "Leave requested") : l.type === "wfh" ? "WFH" : "Half-day leave";
+        return { user: u, note };
+      })
+      .sort((a, b) => a.user.displayName.localeCompare(b.user.displayName));
+  }, [isAdmin, dayOff, byPerson, users, requests, today]);
+  const notInList = notIn.length ? (
+    <ul className="px-4 py-2 text-sm text-slate-800">
+      {notIn.map(({ user: u, note }) => (
+        <li key={u.uid} className="flex items-center gap-2 py-1">
+          <Avatar name={u.displayName} url={u.avatarUrl} seed={u.uid} size="sm" />
+          <span className="min-w-0 flex-1 truncate font-semibold">{u.uid === user.uid ? "You" : u.displayName}</span>
+          {note && <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">{note}</span>}
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <p className="px-4 py-3 text-sm text-slate-500">{dayOff ?? "Everyone who should be in today has checked in."}</p>
   );
   const downloadHolidays = () => void downloadHolidayCalendar(announcements ?? []).catch((e) => toast(errorMessage(e), "error"));
 
@@ -304,7 +332,8 @@ export function UpdatesPage() {
                 short={waiting.length > 0}
                 tabs={[
                   { label: "Attendance", count: byPerson.filter((x) => x.rec.open).length, title: "Checked in now. The list shows first check-in to last check-out.", body: attendanceList },
-                  { label: "Away or at home", count: awayToday.length, title: "On leave or working from home today", body: awayList },
+                  { label: "On leave", count: onLeave.length, title: "On leave today", body: leaveList },
+                  { label: "Not checked in", count: notIn.length, title: "Should be in today and hasn't checked in. People on leave are not listed.", body: notInList },
                 ]}
               />
             ) : (
