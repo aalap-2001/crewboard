@@ -58,7 +58,7 @@ function Card({
 
 /** Marks someone working from home, in the calendar's colour for it. */
 const WfhTag = () => (
-  <span title="Working from home" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-teal-700 px-1.5 py-0.5 text-xs font-semibold text-white">
+  <span title="Working from home" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-teal-600 px-1.5 py-0.5 text-xs font-semibold text-white">
     <Home className="h-3 w-3" aria-hidden />WFH
   </span>
 );
@@ -209,23 +209,26 @@ export function UpdatesPage() {
   );
   const attendanceList = byPerson.length ? (
     <ul className="divide-y divide-slate-200/70 px-4 text-sm text-slate-800">
-      {byPerson.map(({ uid, sessions, rec }) => (
+      {byPerson.map(({ uid, sessions, rec }) => {
+        const atHome = sessions[sessions.length - 1].place === "home";
+        return (
         <li key={uid} className="py-2">
           <div className="flex items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-2 font-medium">
               <span className={`h-2 w-2 shrink-0 rounded-full ${rec.open ? "bg-emerald-500" : "bg-slate-300"}`} aria-hidden />
               <span className="truncate">{uid === user.uid ? "You" : byId.get(uid)?.displayName ?? "Someone"}</span>
-              {sessions[sessions.length - 1].place === "home" && <WfhTag />}
+              {atHome && <WfhTag />}
             </span>
             <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{formatWorked(rec.spanMs)}</span>
           </div>
           <ul className="mt-0.5 space-y-0.5 pl-4 text-xs text-slate-500">
             {sessions.map((s, k) => (
-              <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : s.missed ? "no check-out" : "now"} · {PLACE_LABELS[s.place]}{s.auto ? " · checked out automatically" : ""}{s.day < calDay ? ` · since ${formatDate(s.day)}` : ""}</li>
+              <li key={k}>{timeOf(s.start)} – {s.end ? timeOf(s.end) : s.missed ? "no check-out" : "now"}{atHome && s.place === "home" ? "" : ` · ${PLACE_LABELS[s.place]}`}{s.auto ? " · checked out automatically" : ""}{s.day < calDay ? ` · since ${formatDate(s.day)}` : ""}</li>
             ))}
           </ul>
         </li>
-      ))}
+        );
+      })}
     </ul>
   ) : (
     <p className="px-4 py-3 text-sm text-slate-500">{isAdmin ? "Nobody has checked in yet." : "You haven't checked in yet."}</p>
