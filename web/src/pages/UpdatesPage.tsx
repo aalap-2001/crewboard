@@ -56,10 +56,10 @@ function Card({
   );
 }
 
-/** Marks someone working from home, in the calendar's colour for it. */
+/** Marks someone working from home. */
 const WfhTag = () => (
-  <span title="Working from home" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-teal-600 px-1.5 py-0.5 text-xs font-semibold text-white">
-    <Home className="h-3 w-3" aria-hidden />WFH
+  <span title="Working from home" className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded bg-yellow-300 px-1 py-px text-[10px] font-bold leading-4 text-yellow-950">
+    <Home className="h-2.5 w-2.5" strokeWidth={2.5} aria-hidden />WFH
   </span>
 );
 
@@ -90,7 +90,7 @@ function TeamToday({ tabs, short }: { short: boolean; tabs: { label: string; cou
 
 /** Home: the team calendar, attendance, leave requests waiting for a decision, and announcements. */
 export function UpdatesPage() {
-  const { user, role } = useSignedIn();
+  const { user, profile, role } = useSignedIn();
   const { users, byId } = useUsers();
   // Every request, and the ones that mean someone is away (all but attendance corrections).
   const [requests, setRequests] = useState<LeaveDoc[] | null>(null);
@@ -279,13 +279,15 @@ export function UpdatesPage() {
   ) : (
     <p className="px-4 py-3 text-sm text-slate-500">{dayOff ?? "Everyone who should be in today has checked in."}</p>
   );
+  const hour = new Date(tick).getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const downloadHolidays = () => void downloadHolidayCalendar(announcements ?? []).catch((e) => toast(errorMessage(e), "error"));
 
   return (
     <>
       <PageHeader
         title="Home"
-        subtitle={isAdmin ? "Leave, birthdays and holidays for the whole team." : "Your leave, birthdays and holidays."}
+        subtitle={`${greeting}, ${profile.displayName.split(" ")[0]}. Here's your day at a glance.`}
         actions={
           <>
             <RequestMenu count={requestBadge} onNew={() => setApplying(true)} onRegularize={() => setRegularizing({ day: null })} onList={openRequests} />
@@ -318,7 +320,6 @@ export function UpdatesPage() {
           <div className="min-w-0 lg:col-span-8 lg:self-start">
             <Card
               title="Team calendar"
-              subtitle="Photo: on leave · House: at home · Dashed: waiting"
               action={
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button variant="secondary" size="sm" icon={Download} className="w-9 !px-0" aria-label="Holiday calendar (PDF)" title="Holiday calendar (PDF)" onClick={downloadHolidays} />
