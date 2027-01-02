@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, Download, LogIn, LogOut, Clock } from "lucide-react";
+import { AlertTriangle, Download, Home, LogIn, LogOut, Clock } from "lucide-react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { downloadHolidayCalendar, holidaySet, watchAnnouncements } from "@/lib/announcements";
 import { errorMessage } from "@/lib/api";
@@ -55,6 +55,13 @@ function Card({
     </section>
   );
 }
+
+/** Marks someone working from home, in the calendar's colour for it. */
+const WfhTag = () => (
+  <span title="Working from home" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-teal-700 px-1.5 py-0.5 text-xs font-semibold text-white">
+    <Home className="h-3 w-3" aria-hidden />WFH
+  </span>
+);
 
 /** Admins: attendance, who is on leave and who hasn't checked in, one at a time in the same panel. `short` leaves room for another card above it. */
 function TeamToday({ tabs, short }: { short: boolean; tabs: { label: string; count: number; title: string; body: React.ReactNode }[] }) {
@@ -208,6 +215,7 @@ export function UpdatesPage() {
             <span className="flex min-w-0 items-center gap-2 font-medium">
               <span className={`h-2 w-2 shrink-0 rounded-full ${rec.open ? "bg-emerald-500" : "bg-slate-300"}`} aria-hidden />
               <span className="truncate">{uid === user.uid ? "You" : byId.get(uid)?.displayName ?? "Someone"}</span>
+              {sessions[sessions.length - 1].place === "home" && <WfhTag />}
             </span>
             <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{formatWorked(rec.spanMs)}</span>
           </div>
@@ -261,7 +269,7 @@ export function UpdatesPage() {
         <li key={u.uid} className="flex items-center gap-2 py-1">
           <Avatar name={u.displayName} url={u.avatarUrl} seed={u.uid} size="sm" />
           <span className="min-w-0 flex-1 truncate font-semibold">{u.uid === user.uid ? "You" : u.displayName}</span>
-          {note && <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">{note}</span>}
+          {note === "WFH" ? <WfhTag /> : note && <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">{note}</span>}
         </li>
       ))}
     </ul>
