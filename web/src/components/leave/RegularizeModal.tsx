@@ -1,26 +1,33 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSignedIn } from "@/auth/AuthProvider";
 import { errorMessage } from "@/lib/api";
 import { cycleContaining } from "@/lib/attendanceXlsx";
 import { formatDate } from "@/lib/dates";
-import { askToRegularize, isRegularize } from "@/lib/leave";
+import { askToRegularize, daysExpected, isRegularize } from "@/lib/leave";
+import { daysCheckedIn } from "@/lib/punches";
 import type { LeaveDoc } from "@/lib/types";
 import { useUsers } from "@/lib/users";
-import { DateButton } from "../DateButton";
 import { Modal } from "../Modal";
 import { useToast } from "../Toast";
-import { Alert, Button, RequiredMark, SelectField } from "../ui";
+import { Alert, Button, RequiredMark, SelectField, Spinner } from "../ui";
 import { ApproverPicker } from "./ApproverPicker";
 
 const boxCls = "h-10 w-full rounded-lg border-0 bg-white px-3 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-inset ring-slate-300 hover:ring-slate-400 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500";
 
-/** Forgot to check in or out? Ask for that day's hours to be corrected. Approved the same way as leave. */
-export function RegularizeModal({ open, onClose, requests, today, day }: { open: boolean; onClose: () => void; requests: LeaveDoc[]; today: string; day: string | null }) {
-  const { user } = useSignedIn();
+const weekday = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
+
+/**
+ * Forgot to check in? Ask for that day's hours to be added. Approved the same way as leave. Only the days that were missed can
+ * be chosen: the working days of this attendance sheet with no check-in, without Sundays, holidays and leave.
+ */
+export function RegularizeModal({ open, onClose, requests: loaded, holidays, today, day }: { open: boolean; onClose: () => void; /** null while leave and holidays are still loading */ requests: LeaveDoc[] | null; holidays: Set<string>; today: string; day: string | null }) {
+  const { user, profile } = useSignedIn();
+  const requests = useMemo(() => loaded ?? [], [loaded]);
+  const ready = loaded !== null;
   const { byId } = useUsers();
   const toast = useToast();
   const [approverIds, setApproverIds] = useState<string[]>([]);
-  const [date, setDate] = useState<string | null>(null);
+  const [date, setDate] = useState("");
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [place, setPlace] = useState<"office" | "home">("office");
@@ -31,25 +38,58 @@ export function RegularizeModal({ open, onClose, requests, today, day }: { open:
   useEffect(() => {
     if (!open) return;
     setApproverIds([]);
-    setDate(day);
+    setDate("");
     setCheckIn("");
     setCheckOut("");
     setPlace("office");
     setReason("");
     setError(null);
-  }, [open, day]);
+  }, [open]);
 
   // The attendance sheet runs from the 26th to the 25th. Days in a sheet that has closed can't be changed.
-  const first = cycleContaining(today).start;
+  // Nobody can forget to check in before they had an account.
+  const cycle = cycleContaining(today);
+  const joined = profile.createdAt?.toDate().toLocaleDateString("en-CA") ?? "";
+  const first = joined > cycle.start ? joined : cycle.start;
+  const expected = useMemo(
+    () => daysExpected(user.uid, cycle.dates.filter((d) => d >= first && d <= today), holidays, requests),
+    [user.uid, cycle.start, first, today, holidays, requests] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const waiting = requests.filter((l) => isRegularize(l) && l.applicantId === user.uid && l.status === "pending");
+
+  const [missed, setMissed] = useState<string[] | null>(null);
+  const expectedKey = expected.join();
+  useEffect(() => {
+    if (!open || !ready) return;
+    let on = true;
+    setMissed(null);
+    daysCheckedIn(user.uid, expected)
+      .then((seen) => on && setMissed(expected.filter((d) => !seen.has(d)).reverse()))
+      .catch((e) => { if (on) { setMissed([]); setError(errorMessage(e)); } });
+    return () => { on = false; };
+  }, [open, ready, user.uid, expectedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const choose = (d: string) => {
+    setDate(d);
+    // An approved day of work from home was most likely worked from home.
+    setPlace(requests.some((l) => l.applicantId === user.uid && l.type === "wfh" && l.status === "approved" && l.startDate <= d && d <= l.endDate) ? "home" : "office");
+  };
+  // Opened from "Forgot to check in?", or only one day was missed: it is chosen already.
+  useEffect(() => {
+    if (!missed) return;
+    if (day && missed.includes(day)) choose(day);
+    else if (missed.length === 1) choose(missed[0]);
+  }, [missed]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const isToday = date === today;
-  const already = requests.find((l) => isRegularize(l) && l.applicantId === user.uid && l.startDate === date && (l.status === "pending" || l.status === "approved"));
+  const waitingNote = waiting.length > 0 && (
+    <p className="mt-1.5 text-xs text-slate-500">Already sent, waiting for approval: {waiting.map((l) => formatDate(l.startDate)).join("; ")}.</p>
+  );
 
   const submit = async () => {
     setError(null);
     if (!approverIds.length) return setError("Choose at least one person to approve this.");
-    if (!date) return setError("Choose the date.");
-    if (date > today || date < first) return setError(`Choose a date from ${formatDate(first)} to today.`);
-    if (already) return setError(already.status === "pending" ? "You have already asked for this day. It is waiting for approval." : "This day has already been regularized.");
+    if (!missed?.includes(date)) return setError("Choose the date.");
     if (!checkIn) return setError("Add the check-in time.");
     if (!checkOut && !isToday) return setError("Add the check-out time.");
     if (checkOut && checkOut <= checkIn) return setError("The check-out time must be after the check-in time.");
@@ -74,21 +114,40 @@ export function RegularizeModal({ open, onClose, requests, today, day }: { open:
       open={open}
       onClose={onClose}
       title="Regularize attendance"
-      description="For a day you forgot to check in or check out. Your attendance changes only when one of the people you choose approves it."
+      description="For a day you forgot to check in. Your attendance changes only when one of the people you choose approves it."
       footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={busy} onClick={() => void submit()}>Send request</Button>
-        </>
+        missed?.length ? (
+          <>
+            <Button variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button loading={busy} onClick={() => void submit()}>Send request</Button>
+          </>
+        ) : (
+          <Button variant="secondary" onClick={onClose}>Close</Button>
+        )
       }
     >
+      {!missed ? (
+        <div className="grid place-items-center py-10"><Spinner /></div>
+      ) : !missed.length ? (
+        <div className="space-y-4">
+          {error ? (
+            <Alert>{error}</Alert>
+          ) : (
+            <Alert tone="success">Nothing to regularize. There are no {waiting.length ? "other " : ""}missed check-ins since {formatDate(first)}.</Alert>
+          )}
+          {waitingNote}
+        </div>
+      ) : (
       <div className="space-y-4">
         {error && <Alert>{error}</Alert>}
         <ApproverPicker value={approverIds} onChange={setApproverIds} />
         <div>
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">Date<RequiredMark /></span>
-          <DateButton label="Date" value={date} min={first} max={today} placeholder="Choose date" onChange={setDate} className={boxCls} />
-          <p className="mt-1.5 text-xs text-slate-500">Any day from {formatDate(first)}, when this attendance sheet started, to today.</p>
+          <SelectField label="Date you forgot to check in" required value={date} onChange={(e) => choose(e.target.value)}>
+            <option value="">Choose a date</option>
+            {missed.map((d) => <option key={d} value={d}>{`${weekday(d)}, ${formatDate(d)}${d === today ? " (today)" : ""}`}</option>)}
+          </SelectField>
+          <p className="mt-1.5 text-xs text-slate-500">Only working days without a check-in, since {formatDate(first)}. Sundays, holidays and leave are left out.</p>
+          {waitingNote}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -118,6 +177,7 @@ export function RegularizeModal({ open, onClose, requests, today, day }: { open:
           />
         </div>
       </div>
+      )}
     </Modal>
   );
 }
