@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, CircleDot, Info, MailPlus, Pencil, Search, ShieldCheck, Users } from "lucide-react";
+import { AlertTriangle, CircleDot, ClipboardPaste, Contact, Info, MailPlus, Pencil, Search, ShieldCheck, Users } from "lucide-react";
 import { appUrl, isAllowedEmail, useSignedIn } from "@/auth/AuthProvider";
 import { setUserAccess, updateUserDetails, watchUsers } from "@/lib/firestore";
 import { cancelInvite, inviteUser, resendInvite, watchInvites } from "@/lib/invites";
@@ -15,6 +15,8 @@ import { PageHeader } from "@/components/PageHeader";
 import { TodayTable } from "@/components/people/TodayTable";
 import { Badge, Button, SelectField, Spinner, StateMessage, Switch, TextField } from "@/components/ui";
 import { DesignationSeed } from "@/components/people/DesignationSeed";
+import { EmployeeDetailsModal, PasteDetailsModal } from "@/components/people/EmployeeDetails";
+import { watchEmployeeDetails, type EmployeeDetails } from "@/lib/employeeDetails";
 
 type StatusFilter = "all" | "active" | "deactivated";
 type Tab = "today" | "manage";
@@ -31,6 +33,11 @@ export function AdminUsersPage() {
   const [confirmTarget, setConfirmTarget] = useState<UserDoc | null>(null);
   const [editTarget, setEditTarget] = useState<UserDoc | null>(null);
   const [tab, setTab] = useState<Tab>("today");
+  // Personal details, for admins only. Read when Manage people is opened.
+  const [details, setDetails] = useState<Map<string, EmployeeDetails> | null>(null);
+  const [detailsOf, setDetailsOf] = useState<UserDoc | null>(null);
+  const [pasting, setPasting] = useState(false);
+  useEffect(() => (tab === "manage" ? watchEmployeeDetails(setDetails, (err) => toast(errorMessage(err), "error")) : undefined), [tab, toast]);
 
   const [invites, setInvites] = useState<InviteDoc[]>([]);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -133,7 +140,7 @@ export function AdminUsersPage() {
 
       {users && <DesignationSeed users={users} />}
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_auto_auto]">
+      <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
         <div className="relative">
           <label htmlFor="user-search" className="sr-only">Search people</label>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
@@ -155,6 +162,7 @@ export function AdminUsersPage() {
           <option value="deactivated">Deactivated</option>
           <option value="all">Everyone</option>
         </SelectField>
+        <Button variant="secondary" icon={ClipboardPaste} title="Mobile, addresses, family contact and date of birth. Only admins can see them." disabled={!details} onClick={() => setPasting(true)}>Add details from a sheet</Button>
       </div>
 
       <div className="mt-4 overflow-hidden rounded-2xl surface">
@@ -209,6 +217,7 @@ export function AdminUsersPage() {
                   </SelectField>
 
                   <div className="flex flex-wrap gap-2 sm:justify-end">
+                    <Button size="sm" variant="secondary" icon={Contact} title="Mobile, addresses, family contact and date of birth" disabled={!details} onClick={() => setDetailsOf(u)}>Details</Button>
                     <Button size="sm" variant="secondary" icon={Pencil} disabled={!!busy} onClick={() => setEditTarget(u)}>Edit</Button>
                     {!isMe &&
                       (u.active ? (
@@ -232,6 +241,8 @@ export function AdminUsersPage() {
       </>
       )}
 
+      <EmployeeDetailsModal person={detailsOf} details={detailsOf ? details?.get(detailsOf.uid) : undefined} onClose={() => setDetailsOf(null)} />
+      {details && <PasteDetailsModal open={pasting} onClose={() => setPasting(false)} users={users ?? []} saved={details} />}
       <EditPersonModal person={editTarget} onClose={() => setEditTarget(null)} />
 
       <InviteModal open={inviteOpen} onClose={() => setInviteOpen(false)} users={users ?? []} adminUid={me.uid} />
