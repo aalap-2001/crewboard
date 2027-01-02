@@ -241,6 +241,15 @@ export interface RegularizeInput {
   reason: string;
 }
 
+/**
+ * The days, out of these, this person was expected to check in on: not Sundays, holidays or full days of leave (asked for or
+ * approved), and not days they have already asked to regularize. Work from home and the other half of a half day still count.
+ */
+export function daysExpected(uid: string, days: string[], holidays: Set<string>, requests: LeaveDoc[]): string[] {
+  const off = requests.filter((l) => l.applicantId === uid && (l.status === "pending" || l.status === "approved") && l.type !== "wfh" && !l.halfDay);
+  return days.filter((d) => !isSunday(d) && !holidays.has(d) && !off.some((l) => l.startDate <= d && d <= l.endDate));
+}
+
 /** Asks for one day's attendance to be corrected. Nothing changes in the attendance until someone approves it. */
 export async function askToRegularize(uid: string, input: RegularizeInput) {
   const ref = doc(collection(db, "leaves"));

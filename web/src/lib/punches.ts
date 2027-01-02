@@ -1,4 +1,4 @@
-import { addDoc, collection, onSnapshot, query, serverTimestamp, where, type FirestoreError, type Timestamp, type Unsubscribe } from "firebase/firestore";
+import { addDoc, collection, getDocs, onSnapshot, query, serverTimestamp, where, type FirestoreError, type Timestamp, type Unsubscribe } from "firebase/firestore";
 import { db } from "./firebase";
 
 export type PunchKind = "in" | "out";
@@ -46,6 +46,13 @@ export function watchPunches(day: string | string[], uid: string | null, onNext:
  */
 export function punch(uid: string, day: string, kind: PunchKind, place: PunchPlace) {
   return addDoc(col, { userId: uid, kind, place, day, at: serverTimestamp() });
+}
+
+/** Which of these days (30 at most) this person checked in on. */
+export async function daysCheckedIn(uid: string, days: string[]): Promise<Set<string>> {
+  if (!days.length) return new Set();
+  const s = await getDocs(query(col, where("day", "in", days), where("userId", "==", uid)));
+  return new Set(s.docs.map((d) => d.data() as PunchDoc).filter((p) => p.kind === "in").map((p) => p.day));
 }
 
 export interface Session {
