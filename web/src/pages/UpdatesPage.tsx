@@ -310,13 +310,15 @@ export function UpdatesPage() {
             ) : (
               <Card title="Your attendance today" subtitle="First check-in to last check-out" scroll="max-h-[8.5rem]">
                 {attendanceList}
-                <p className="border-t border-slate-200/70 px-4 py-2 text-xs text-slate-500">
-                  {myFixToday ? (
-                    <>Regularize: {workedHours(myFixToday)} · {myFixToday.status === "approved" ? "approved" : "waiting for approval"}</>
-                  ) : (
-                    <button type="button" onClick={() => setRegularizing({ day: today })} className="font-medium text-brand-700 hover:underline">Forgot to check in?</button>
-                  )}
-                </p>
+                {(myFixToday || !mine.some((p) => p.kind === "in" && p.day === calDay)) && (
+                  <p className="border-t border-slate-200/70 px-4 py-2 text-xs text-slate-500">
+                    {myFixToday ? (
+                      <>Regularize: {workedHours(myFixToday)} · {myFixToday.status === "approved" ? "approved" : "waiting for approval"}</>
+                    ) : (
+                      <button type="button" onClick={() => setRegularizing({ day: today })} className="font-medium text-brand-700 hover:underline">Forgot to check in?</button>
+                    )}
+                  </p>
+                )}
               </Card>
             )}
             <div className="lg:relative lg:min-h-[11rem] lg:flex-1">
@@ -343,7 +345,7 @@ export function UpdatesPage() {
         )}
       </Modal>
       <ApplyLeaveModal open={applying} onClose={() => setApplying(false)} holidays={holidays} optionalHolidays={(announcements ?? []).filter((a) => a.kind === "optional")} leaves={leaves ?? []} today={today} />
-      <RegularizeModal open={!!regularizing} day={regularizing?.day ?? null} onClose={() => setRegularizing(null)} requests={requests ?? []} today={today} />
+      <RegularizeModal open={!!regularizing} day={regularizing?.day ?? null} onClose={() => setRegularizing(null)} requests={announcements ? requests : null} holidays={holidays} today={today} />
       <Modal
         open={!!asked}
         onClose={() => setAsked(null)}
